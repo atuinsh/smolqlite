@@ -1,0 +1,97 @@
+"""Lints over the repo's C and C++ sources.
+
+    buck2 bxl //bzl/lint.bxl:tidy
+    buck2 bxl //bzl/lint.bxl:format
+    buck2 bxl //bzl/lint.bxl:format -- --targets //some/package/...
+
+Both default to every target in the repo and cache results per file, so a rerun checks only what
+changed. `format` checks and does not rewrite; to format in bulk, from the repo root:
+
+    buck2 run 'toolchains//:llvm[clang-format]' -- -i \\
+      $(buck2 uquery 'inputs(//...)' | grep -E '\\.(c|cc|cpp|h|hpp)$')
+"""
+
+load("@prelude//cxx:comp_db.bzl", "CxxCompilationDbInfo")
+
+_SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".h", ".hpp")
+
+_TARGETS = cli_args.list(cli_args.string(), default = ["//..."], doc = "Target patterns to lint.")
+
+def _tidy_impl(ctx: bxl.Context):
+  targets = ctx.configured_targets(ctx.cli_args.targets, modifiers = ctx.modifiers)
+  headers = {}
+  for result in ctx.analysis(targets).values():
+    providers = result.providers()
+    check_all = providers[DefaultInfo].sub_targets.get("check-all")
+    if check_all:
+      ctx.output.ensure_multiple(check_all[DefaultInfo].default_outputs)
+    db = providers.get(CxxCompilationDbInfo)
+    if db:
+      for cc in db.info.values():
+        if cc.is_header:
+          headers[ctx.fs.project_rel_path(cc.src)] = (cc, db.toolchain)
+
+  # `[check-all]` covers only `srcs`, so a header-only library would go unchecked. Each header gets
+  # the action the prelude runs for a source, with the header's own compile command.
+  actions = ctx.bxl_actions().actions
+  checked = []
+  for path, (cc, toolchain) in headers.items():
+    diagnostics = actions.declare_output(path + ".clang-tidy.txt")
+    clang_tidy = toolchain.binary_utilities_info.custom_tools["clang-tidy"]
+    actions.run(
+      cmd_args(
+        toolchain.internal_tools.clang_tidy_wrapper,
+        cmd_args(diagnostics.as_output(), format = "--output={}"),
+        cmd_args(clang_tidy, format = "--clang-tidy={}"),
+        cmd_args(cc.src, format = "--source={}"),
+        "--",
+        cc.cxx_compile_cmd.base_compile_cmd,
+        cc.cxx_compile_cmd.argsfile.cmd_form,
+        cc.args,
+      ),
+      category = "clang_tidy",
+      identifier = path,
+    )
+    checked.append(diagnostics)
+  ctx.output.ensure_multiple(checked)
+
+tidy = bxl_main(
+  impl = _tidy_impl,
+  cli_args = {"targets": _TARGETS},
+  doc = "Run clang-tidy on every source and header of the targets.",
+)
+
+def _format_impl(ctx: bxl.Context):
+  llvm = ctx.analysis(ctx.configured_targets("toolchains//:llvm", modifiers = ctx.modifiers))
+  clang_format = llvm.providers()[DefaultInfo].sub_targets["clang-format"][RunInfo]
+
+  # Keyed by the path from the repo root: `short_path` is relative to the package, so two packages'
+  # `main.cpp` would collide and one would go unchecked.
+  sources = {
+    ctx.fs.project_rel_path(src): src
+    for target in ctx.configured_targets(ctx.cli_args.targets, modifiers = ctx.modifiers)
+    for src in target.sources()
+    if src.short_path.endswith(_SOURCE_SUFFIXES)
+  }
+
+  actions = ctx.bxl_actions().actions
+  checked = []
+  for path, src in sources.items():
+    ok = actions.declare_output(path + ".formatted")
+    actions.run(
+      # clang-format writes nothing on success, but an action must produce its output.
+      cmd_args(
+        "/bin/sh", "-c", 'out="$1"; shift; "$@" && : >"$out"', "clang-format", ok.as_output(),
+        clang_format, "--dry-run", "--Werror", src,
+      ),
+      category = "clang_format",
+      identifier = path,
+    )
+    checked.append(ok)
+  ctx.output.ensure_multiple(checked)
+
+format = bxl_main(
+  impl = _format_impl,
+  cli_args = {"targets": _TARGETS},
+  doc = "Fail on any source of the targets that clang-format would change.",
+)

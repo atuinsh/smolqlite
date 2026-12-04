@@ -1,0 +1,15 @@
+constraint(
+  name = "build_mode",
+  default = "debug",
+  values = ["debug", "release"],
+  visibility = ["PUBLIC"],
+)
+
+# ASan and UBSan share one build. TSan cannot run in a process with ASan, so it would get a value
+# of its own.
+constraint(
+  name = "sanitizer",
+  default = "none",
+  values = ["none", "asan_ubsan"],
+  visibility = ["PUBLIC"],
+)

@@ -1,0 +1,103 @@
+load("@prelude//tests:test_toolchain.bzl", "noop_test_toolchain")
+load("@prelude//toolchains:genrule.bzl", "system_genrule_toolchain")
+load("@prelude//toolchains:python.bzl", "system_python_bootstrap_toolchain")
+load("@prelude//toolchains:remote_test_execution.bzl", "remote_test_execution_toolchain")
+load(":llvm.bzl", "llvm")
+
+_LLVM_VERSION = read_root_config("llvm", "version")
+
+llvm(
+  name = "llvm",
+  clang_format_config = "root//:.clang-format",
+  clang_tidy_config = "root//:.clang-tidy",
+  # Where Homebrew and apt.llvm.org put a given major version.
+  root = read_root_config("llvm", "root") or select({
+    "config//os:linux": "/usr/lib/llvm-" + _LLVM_VERSION,
+    "config//os:macos": "/opt/homebrew/opt/llvm@" + _LLVM_VERSION,
+  }),
+  version = _LLVM_VERSION,
+)
+
+export_file(name = "check_llvm_version.sh")
+
+# Third-party targets opt out with `-w`.
+_WARNINGS = [
+  "-Wall",
+  "-Wextra",
+  "-Wpedantic",
+  "-Werror",
+  # The prelude's `[check]` subtarget passes `-c` alongside `-fsyntax-only`.
+  "-Wno-unused-command-line-argument",
+]
+
+_SANITIZE = select({
+  "constraints//:sanitizer[none]": [],
+  "constraints//:sanitizer[asan_ubsan]": ["-fsanitize=address,undefined"],
+})
+
+_COMPILE = ["-g"] + _WARNINGS + _SANITIZE + select({
+  "constraints//:build_mode[debug]": ["-O0"],
+  "constraints//:build_mode[release]": ["-O2", "-DNDEBUG"],
+}) + select({
+  "constraints//:sanitizer[none]": [],
+  "constraints//:sanitizer[asan_ubsan]": ["-fno-sanitize-recover=all", "-fno-omit-frame-pointer"],
+})
+
+cxx_toolchain(
+  name = "cxx",
+  archiver = ":llvm[llvm-ar]",
+  # llvm-ar reads @argfiles; the macOS `ar` the prelude otherwise assumes does not.
+  archiver_supports_argfiles = True,
+  archiver_type = "llvm",
+  assembler = ":llvm[clang]",
+  c_compiler = ":llvm[clang]",
+  c_compiler_flags = _COMPILE,
+  compiler_type = "clang",
+  # Gives each C++ target a `[check-all]` subtarget that runs clang-tidy on its sources.
+  custom_tools = {"clang-tidy": ":llvm[clang-tidy]"},
+  cxx_compiler = ":llvm[clang++]",
+  # libc++ on Linux too: one standard library on every platform, and the one clang's `<meta>`
+  # ships in.
+  cxx_compiler_flags = ["-std=c++26", "-stdlib=libc++"] + _COMPILE,
+  # Otherwise the macro selects on prelude//linker/constraints, which the bundled prelude lacks.
+  generate_linker_maps = False,
+  linker = ":llvm[clang++]",
+  linker_flags = ["-stdlib=libc++"] + _SANITIZE + select({
+    "config//os:linux": ["-fuse-ld=lld"],
+    "config//os:macos": [],
+  }),
+  linker_type = select({
+    "config//os:linux": "gnu",
+    "config//os:macos": "darwin",
+  }),
+  nm = ":llvm[llvm-nm]",
+  objcopy_for_shared_library_interface = ":llvm[llvm-objcopy]",
+  pic_behavior = select({
+    "config//os:linux": "supported",
+    "config//os:macos": "always_enabled",
+  }),
+  strip = ":llvm[llvm-strip]",
+  # Editing a header recompiles only the sources whose dep files name it.
+  use_dep_files = True,
+  visibility = ["PUBLIC"],
+)
+
+system_genrule_toolchain(
+  name = "genrule",
+  visibility = ["PUBLIC"],
+)
+
+system_python_bootstrap_toolchain(
+  name = "python_bootstrap",
+  visibility = ["PUBLIC"],
+)
+
+noop_test_toolchain(
+  name = "test",
+  visibility = ["PUBLIC"],
+)
+
+remote_test_execution_toolchain(
+  name = "remote_test_execution",
+  visibility = ["PUBLIC"],
+)

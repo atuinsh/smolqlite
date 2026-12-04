@@ -1,0 +1,15 @@
+cxx_library(
+  name = "sqlextpp",
+  srcs = glob(["src/**/*.cpp"]),
+  headers = {
+    path.removeprefix("src/"): path
+    for path in glob(["src/**/*.hpp"])
+  },
+  exported_deps = ["third_party//sqlite:sqlite3ext"],
+  exported_headers = {
+    path.removeprefix("include/"): path
+    for path in glob(["include/**/*.hpp"])
+  },
+  preferred_linkage = "static",
+  visibility = ["PUBLIC"],
+)

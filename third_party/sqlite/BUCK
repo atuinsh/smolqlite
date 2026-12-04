@@ -1,0 +1,20 @@
+_VERSION = "3540100"
+
+http_archive(
+  name = "autoconf",
+  sha256 = "926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e",
+  strip_prefix = "sqlite-autoconf-" + _VERSION,
+  sub_targets = ["sqlite3.h", "sqlite3ext.h"],
+  urls = ["https://sqlite.org/2026/sqlite-autoconf-{}.tar.gz".format(_VERSION)],
+)
+
+cxx_library(
+  name = "sqlite3ext",
+  exported_header_style = "system",
+  exported_headers = {
+    "sqlite3.h": ":autoconf[sqlite3.h]",
+    "sqlite3ext.h": ":autoconf[sqlite3ext.h]",
+  },
+  header_namespace = "",
+  visibility = ["PUBLIC"],
+)

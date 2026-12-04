@@ -1,0 +1,102 @@
+"""compile_commands.json for clangd, made from the build's own compile commands.
+
+From the repo root, and again after a BUCK file changes or `buck2 clean`:
+
+    ln -sf "$(buck2 bxl //bzl/clangd.bxl:compile_commands)" compile_commands.json
+
+clangd reloads the file by itself. For another mode's flags, pass the mode to the BXL, eg.
+`buck2 bxl -m release //bzl/clangd.bxl:compile_commands`.
+
+A file a target compiles gets that target's command, headers included. A file no target owns yet,
+such as a header written before its BUCK file, gets the toolchain's own flags, so clangd still
+reads it as C++26 against LLVM's libc++ rather than falling back to its defaults.
+"""
+
+load("@prelude//cxx:comp_db.bzl", "CxxCompilationDbInfo")
+load("@prelude//cxx:cxx_toolchain_types.bzl", "CxxToolchainInfo")
+
+# For a file no target owns: the toolchain compiler the prelude would use for its suffix, and the
+# `-x` language the prelude passes for a header.
+_UNOWNED = {
+  ".c": ("c_compiler_info", None),
+  ".cc": ("cxx_compiler_info", None),
+  ".cpp": ("cxx_compiler_info", None),
+  ".h": ("cxx_compiler_info", "c++-header"),
+  ".hpp": ("cxx_compiler_info", "c++-header"),
+}
+
+def _target_entries(ctx: bxl.Context, root: str) -> list[dict]:
+  targets = ctx.configured_targets(ctx.cli_args.targets, modifiers = ctx.modifiers)
+  entries = []
+  for result in ctx.analysis(targets).values():
+    db = result.providers().get(CxxCompilationDbInfo)
+    if not db:
+      continue
+    for cc in db.info.values():
+      args = cmd_args(
+        cc.cxx_compile_cmd.base_compile_cmd,
+        cc.cxx_compile_cmd.argsfile.cmd_form,
+        cc.args,
+      )
+      ctx.output.ensure_multiple(args)
+      path = ctx.fs.project_rel_path(cc.src)
+      entries.append({"arguments": args, "directory": root, "file": path})
+  return entries
+
+def _repo_files(fs: bxl.Filesystem, dir: str) -> list[str]:
+  """Every file under `dir` in the root cell, skipping hidden directories such as clangd's cache."""
+  files = []
+  for entry in fs.list(dir):
+    path = fs.project_rel_path(entry)
+    if not fs.is_dir(entry):
+      files.append(path)
+    elif not path.split("/")[-1].startswith("."):
+      files.extend(_repo_files(fs, path))
+  return files
+
+def _unowned_entries(ctx: bxl.Context, root: str, owned: set[str]) -> list[dict]:
+  toolchain = ctx.analysis(
+    ctx.configured_targets("toolchains//:cxx", modifiers = ctx.modifiers),
+  ).providers()[CxxToolchainInfo]
+  entries = []
+  for path in _repo_files(ctx.fs, ""):
+    suffix = "." + path.rsplit(".", 1)[-1]
+    if path in owned or suffix not in _UNOWNED:
+      continue
+    compiler, language = _UNOWNED[suffix]
+    info = getattr(toolchain, compiler)
+    args = cmd_args(
+      info.compiler,
+      info.preprocessor_flags,
+      info.compiler_flags,
+      ["-x", language] if language else [],
+      "-c",
+      path,
+    )
+    ctx.output.ensure_multiple(args)
+    entries.append({"arguments": args, "directory": root, "file": path})
+  return entries
+
+def _compile_commands_impl(ctx: bxl.Context):
+  root = ctx.fs.abs_path_unsafe(ctx.root())
+  owned = _target_entries(ctx, root)
+  unowned = _unowned_entries(ctx, root, set([entry["file"] for entry in owned]))
+
+  actions = ctx.bxl_actions().actions
+
+  # A path that does not depend on the contents, so an existing link stays valid on a rerun.
+  db = actions.declare_output("compile_commands.json", has_content_based_path = False)
+  actions.write_json(db.as_output(), owned + unowned, with_inputs = True)
+  ctx.output.print(ctx.output.ensure(db))
+
+compile_commands = bxl_main(
+  impl = _compile_commands_impl,
+  cli_args = {
+    "targets": cli_args.list(
+      cli_args.string(),
+      default = ["//..."],
+      doc = "Target patterns whose compile commands to include.",
+    ),
+  },
+  doc = "Write compile_commands.json for clangd and print its path.",
+)

@@ -1,0 +1,37 @@
+[cells]
+  root = .
+  prelude = prelude
+  toolchains = bzl/toolchains
+  constraints = bzl/constraints
+  third_party = third_party
+  none = none
+
+[cell_aliases]
+  config = prelude
+  ovr_config = prelude
+  fbcode = none
+  fbsource = none
+  fbcode_macros = none
+  buck = none
+
+# The prelude bundled into the buck2 binary, so the two never drift apart.
+[external_cells]
+  prelude = bundled
+
+[parser]
+  target_platform_detector_spec = target:root//...->prelude//platforms:default \
+    target:prelude//...->prelude//platforms:default \
+    target:toolchains//...->prelude//platforms:default \
+    target:third_party//...->prelude//platforms:default
+
+[build]
+  execution_platforms = prelude//platforms:default
+
+# The LLVM major version every machine builds with. The toolchain looks for it under the
+# platform's usual prefix (bzl/toolchains/BUCK); a machine that keeps it elsewhere sets `root` in
+# its untracked .buckconfig.local:
+#
+#   [llvm]
+#     root = /usr/lib/llvm-23
+[llvm]
+  version = 23
