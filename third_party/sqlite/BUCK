@@ -4,7 +4,7 @@ http_archive(
   name = "autoconf",
   sha256 = "926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e",
   strip_prefix = "sqlite-autoconf-" + _VERSION,
-  sub_targets = ["sqlite3.h", "sqlite3ext.h"],
+  sub_targets = ["shell.c", "sqlite3.c", "sqlite3.h", "sqlite3ext.h"],
   urls = ["https://sqlite.org/2026/sqlite-autoconf-{}.tar.gz".format(_VERSION)],
 )
 
@@ -16,5 +16,17 @@ cxx_library(
     "sqlite3ext.h": ":autoconf[sqlite3ext.h]",
   },
   header_namespace = "",
+  visibility = ["PUBLIC"],
+)
+
+cxx_binary(
+  name = "shell",
+  srcs = [":autoconf[shell.c]", ":autoconf[sqlite3.c]"],
+  compiler_flags = ["-w"],
+  linker_flags = select({
+    "config//os:linux": ["-ldl", "-lpthread"],
+    "config//os:macos": [],
+  }),
+  deps = [":sqlite3ext"],
   visibility = ["PUBLIC"],
 )

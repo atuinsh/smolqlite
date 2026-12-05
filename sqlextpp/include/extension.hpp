@@ -2,13 +2,13 @@
 #define SQLEXTPP_EXTENSION_HPP
 
 #include <concepts>
-#include "sqlite3.hpp"
+#include "sqlextpp/sql3/sqlite3.hpp"
 
 namespace sqlextpp {
 
 template <typename E>
-concept Extension = std::constructible_from<Sqlite3>;
+concept Extension = std::constructible_from<E, Sqlite3>;
 
-} // namespace sqlextpp
+}  // namespace sqlextpp
 
-#endif // SQLEXTPP_EXTENSION_HPP
+#endif  // SQLEXTPP_EXTENSION_HPP

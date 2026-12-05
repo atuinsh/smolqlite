@@ -2,16 +2,17 @@
 #define SQLEXTPP_SQLITE3_HPP
 
 #include "context.hpp"
-
-extern "C" {
-  struct sqlite3;
-}
+#include "client_data.hpp"
 
 namespace sqlextpp {
 
 struct Sqlite3 {
   [[nodiscard]] constexpr explicit Sqlite3(sqlite3* ptr) noexcept
       : inner_(ptr) {}
+
+  [[nodiscard]] constexpr auto ClientData() noexcept -> struct ClientData {
+    return sqlextpp::ClientData{inner_};
+  }
 
 private:
   struct sqlite3* inner_;

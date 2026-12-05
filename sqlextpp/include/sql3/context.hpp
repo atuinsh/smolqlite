@@ -9,7 +9,8 @@ namespace sqlextpp {
 
 struct Context {
  private:
-  struct sqlite3_context* inner_;
+  // TODO(markovejnovic): remove maybe_unused
+  [[maybe_unused]] struct sqlite3_context* inner_;
 };
 
 }  // namespace sqlextpp

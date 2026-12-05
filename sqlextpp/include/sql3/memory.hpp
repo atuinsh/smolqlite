@@ -12,6 +12,12 @@ SQLITE_EXTENSION_INIT3
 
 namespace sqlextpp::sql3 {
 
+inline constexpr std::size_t kMallocAlignment = 8;
+
+struct Heap {};
+
+inline constexpr Heap kHeap{};
+
 namespace detail {
 
 struct Freer {
@@ -27,8 +33,6 @@ using UniquePtr = std::unique_ptr<T, detail::Freer>;
 /// Allocator which allocates and frees inside of sqlite's memory space.
 template <typename T>
 class Allocator {
-  static constexpr std::size_t kMallocAlignment = 8;
-
  public:
   using value_type = T;
 
@@ -73,5 +77,19 @@ class Allocator {
 };
 
 }  // namespace sqlextpp::sql3
+
+[[nodiscard]] inline auto operator new(std::size_t size,
+                                       sqlextpp::sql3::Heap /*heap*/) -> void* {
+  void* const ptr = sqlite3_malloc64(size);
+  if (ptr == nullptr) {
+    throw std::bad_alloc{};
+  }
+
+  return ptr;
+}
+
+inline void operator delete(void* ptr, sqlextpp::sql3::Heap /*heap*/) noexcept {
+  sqlite3_free(ptr);
+}
 
 #endif  // SQLEXTPP_SQL3_MEMORY_HPP

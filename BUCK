@@ -24,3 +24,9 @@ cxx_library(
     "third_party//sqlite:sqlite3ext",
   ],
 )
+
+command_alias(
+  name = "sqlite",
+  args = ["-cmd", ".load $(location :sqlite_pack[shared]) sqlite3_sqlitemerge_init"],
+  exe = "third_party//sqlite:shell",
+)

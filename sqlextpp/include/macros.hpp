@@ -1,14 +1,15 @@
 #ifndef SQLEXTPP_MACROS_HPP
 #define SQLEXTPP_MACROS_HPP
 
-#include <sqlite3.h>
-#include <algorithm>
-#include <exception>
+#include <sqlite3ext.h>
+
 #include <expected>
-#include <new>
-#include <stdexcept>
-#include "sqlite3.hpp"
-#include "extension.hpp"
+
+#include "sqlextpp/exception.hpp"
+#include "sqlextpp/extension.hpp"
+#include "sqlextpp/sql3/sqlite3.hpp"
+
+SQLITE_EXTENSION_INIT3
 
 #ifdef _WIN32
 #define SQLEXTPP_EXPORT __declspec(dllexport)
@@ -16,39 +17,39 @@
 #define SQLEXTPP_EXPORT
 #endif
 
-namespace sqlextpp {
+namespace sqlextpp::detail {
 
-template <Extension E>
-auto Init(
-  sqlite3* pDb,
-  char** pzErrMsg,
-  const sqlite3_api_routines* pApi,
-) -> std::expected<E, int> {
-  sqlextpp::Sqlite3 database{pDb};
-  try {
-    return E{database};
-  } catch (const std::bad_alloc& err) {
-    return std::unexpected{SQLITE_NOMEM};
-  } catch (const std::exception& err) {
-    return std::unexpected{SQLITE_ERROR};
-  } catch (...) {
-    return std::unexpected{SQLITE_ERROR};
+constexpr void AssertSqliteVersion() {
+  constexpr int kMinimumVersion = 3044000;
+  constexpr const char* kMinimumVersionStr = "3.44.0";
+
+  if (sqlite3_libversion_number() < kMinimumVersion) {
+    throw exception::OutdatedSqlite{kMinimumVersionStr};
   }
 }
 
-} // namespace sqlextpp
+template <Extension E>
+auto Init(sqlite3* pDb, char** pzErrMsg, const sqlite3_api_routines* pApi,
+          const char* extName)
+    -> std::expected<void, int> {
+  SQLITE_EXTENSION_INIT2(pApi)
 
-#define SQLEXTPP(name, impl)                           \
-namespace {                                            \
-  impl gExtension;                                     \
-}                                                      \
-                                                       \
-SQLEXTPP_EXPORT extern "C" auto sqlite3_##name##_init( \
-  sqlite3* db,                                         \
-  char** pzErrMsg,                                     \
-  const sqlite3_api_routines *pApi                     \
-) -> int {                                             \
-  return Init<Impl>(db, pzErrMsg, pApi);               \
+  return TryExcept([&] -> void {
+    AssertSqliteVersion();
+    sqlextpp::Sqlite3 database{pDb};
+
+    auto [extension, _] = database.ClientData().TryEmplace<E>(extName,
+                                                              database);
+  }, pzErrMsg);
 }
 
-#endif // SQLEXTPP_MACROS_HPP
+}  // namespace sqlextpp::detail
+
+#define SQLEXTPP(name, impl)                                                   \
+  extern "C" SQLEXTPP_EXPORT auto sqlite3_##name##_init(                       \
+      sqlite3* db, char** pzErrMsg, const sqlite3_api_routines* pApi) -> int { \
+    auto is_ok = sqlextpp::detail::Init<impl>(db, pzErrMsg, pApi, #name);      \
+    return is_ok ? SQLITE_OK : is_ok.error();                                  \
+  }
+
+#endif  // SQLEXTPP_MACROS_HPP
