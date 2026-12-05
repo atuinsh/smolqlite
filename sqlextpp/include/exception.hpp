@@ -39,12 +39,9 @@ struct Internal : public Base {
 /// The sqlite version is too low.
 struct OutdatedSqlite : public Base {
   template <typename T>
-  [[nodiscard]] constexpr explicit OutdatedSqlite(const T& expected) noexcept
-      : Base(
-          std::format("sqlite version too low. {} < {}",
-                      sqlite3_libversion(),
-                      expected))
-  {}
+  [[nodiscard]] constexpr explicit OutdatedSqlite(const T& expected)
+      : Base(std::format("sqlite version too low. {} < {}",
+                         sqlite3_libversion(), expected)) {}
 };
 
 struct TypeMismatch : public Base {
@@ -79,7 +76,7 @@ struct FunctionRegistration : public Base {
       : Base(std::format("failed to register {}: {}", name, reason)) {}
 };
 
-} // namespace exception
+}  // namespace exception
 
 template <typename F>
 auto TryExcept(F&& callable, char** pzErrMsg = nullptr) noexcept

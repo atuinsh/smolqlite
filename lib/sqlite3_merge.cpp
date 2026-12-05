@@ -10,6 +10,6 @@ auto VersionFxn::operator()() const noexcept -> std::string_view {
   return sp::kVersionStr;
 }
 
-} // namespace sp
+}  // namespace sp
 
 SQLEXTPP(sqlitemerge, sp::Sql3Pack);

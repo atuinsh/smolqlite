@@ -15,18 +15,21 @@ namespace sp {
 //};
 
 struct VersionFxn {
-  constexpr static sqlextpp::FunctionFlags kFunctionFlags = {};
+  constexpr static sqlextpp::FunctionFlags kFunctionFlags = {
+      .Deterministic = true,
+      .Innocuous = true,
+  };
+
   constexpr static auto kName = "merge_version";
 
-  auto operator()() const noexcept -> std::string_view ;
+  auto operator()() const noexcept -> std::string_view;
 };
 
 struct Sql3Pack {
   using Functions = sqlextpp::Functions<VersionFxn>;
 
-  [[nodiscard]] constexpr explicit Sql3Pack(
-    sqlextpp::Sqlite3 /*db*/
-  ) noexcept {}
+  [[nodiscard]] constexpr explicit Sql3Pack(sqlextpp::Sqlite3 /*db*/
+                                            ) noexcept {}
 };
 
 }  // namespace sp

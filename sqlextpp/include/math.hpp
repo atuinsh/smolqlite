@@ -24,10 +24,8 @@ using LargestTypeT = LargestType<Ts...>::Type;
 struct MulOverflowError {};
 
 template <typename T, typename U>
-[[nodiscard]] constexpr auto MulOverflow(
-  T op1,
-  U op2
-) noexcept -> std::expected<LargestTypeT<T, U>, MulOverflowError> {
+[[nodiscard]] constexpr auto MulOverflow(T op1, U op2) noexcept
+    -> std::expected<LargestTypeT<T, U>, MulOverflowError> {
   LargestTypeT<T, U> result{};
 
   if (__builtin_mul_overflow(op1, op2, &result)) [[unlikely]] {
@@ -37,6 +35,6 @@ template <typename T, typename U>
   return result;
 }
 
-} // namespace sqlextpp
+}  // namespace sqlextpp
 
-#endif // SQLEXTHPP_MATH_HPP
+#endif  // SQLEXTHPP_MATH_HPP

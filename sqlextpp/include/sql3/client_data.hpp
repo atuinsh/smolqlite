@@ -7,8 +7,8 @@
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
-#include "sqlextpp/sql3/memory.hpp"
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/sql3/memory.hpp"
 
 namespace sqlextpp {
 

@@ -59,10 +59,10 @@ struct Sqlite3 {
                nullptr, nullptr) == SQLITE_OK;
   }
 
-private:
+ private:
   struct sqlite3* inner_;
 };
 
-} // namespace sqlextpp
+}  // namespace sqlextpp
 
-#endif // SQLEXTPP_SQLITE3_HPP
+#endif  // SQLEXTPP_SQLITE3_HPP

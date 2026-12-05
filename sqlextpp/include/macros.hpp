@@ -45,27 +45,28 @@ void CreateFunctions(Sqlite3 database, Functions<Fs...> /*functions*/) {
 
 template <Extension E>
 auto Init(sqlite3* pDb, char** pzErrMsg, const sqlite3_api_routines* pApi,
-          const char* extName)
-    -> std::expected<void, int> {
+          const char* extName) -> std::expected<void, int> {
   SQLITE_EXTENSION_INIT2(pApi)
 
-  return TryExcept([&] -> void {
-    AssertSqliteVersion();
-    sqlextpp::Sqlite3 database{pDb};
+  return TryExcept(
+      [&] -> void {
+        AssertSqliteVersion();
+        sqlextpp::Sqlite3 database{pDb};
 
-    const bool inserted =
-        database.ClientData().TryEmplace<E>(extName, database).second;
-    if (!inserted) {
-      return;
-    }
+        const bool inserted =
+            database.ClientData().TryEmplace<E>(extName, database).second;
+        if (!inserted) {
+          return;
+        }
 
-    try {
-      CreateFunctions(database, typename E::Functions{});
-    } catch (...) {
-      database.ClientData().Erase(extName);
-      throw;
-    }
-  }, pzErrMsg);
+        try {
+          CreateFunctions(database, typename E::Functions{});
+        } catch (...) {
+          database.ClientData().Erase(extName);
+          throw;
+        }
+      },
+      pzErrMsg);
 }
 
 }  // namespace sqlextpp::detail
