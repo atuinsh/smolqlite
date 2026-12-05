@@ -4,12 +4,14 @@
 
 #include <sqlite3ext.h>
 
+#include <cstddef>
 #include <exception>
 #include <expected>
 #include <format>
 #include <functional>
 #include <new>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -43,6 +45,38 @@ struct OutdatedSqlite : public Base {
                       sqlite3_libversion(),
                       expected))
   {}
+};
+
+struct TypeMismatch : public Base {
+  [[nodiscard]] TypeMismatch(int expected, int actual)
+      : Base(std::format("expected {}, got {}", StorageClass(expected),
+                         StorageClass(actual))) {}
+
+  [[nodiscard]] TypeMismatch(std::size_t argument, const TypeMismatch& cause)
+      : Base(std::format("argument {}: {}", argument, cause.what())) {}
+
+ private:
+  static constexpr auto StorageClass(int type) noexcept -> std::string_view {
+    switch (type) {
+      case SQLITE_INTEGER:
+        return "INTEGER";
+      case SQLITE_FLOAT:
+        return "REAL";
+      case SQLITE_TEXT:
+        return "TEXT";
+      case SQLITE_BLOB:
+        return "BLOB";
+      case SQLITE_NULL:
+        return "NULL";
+      default:
+        return "UNKNOWN";
+    }
+  }
+};
+
+struct FunctionRegistration : public Base {
+  [[nodiscard]] FunctionRegistration(const char* name, const char* reason)
+      : Base(std::format("failed to register {}: {}", name, reason)) {}
 };
 
 } // namespace exception

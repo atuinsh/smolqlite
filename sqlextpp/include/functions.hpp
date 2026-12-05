@@ -69,6 +69,10 @@ template <typename... Args>
 struct SqlArguments<TypeList<Context&, Args...>> : ArgumentPack<Args...> {};
 
 template <typename F>
+inline constexpr std::size_t kArity =
+    SqlArguments<typename CallOperatorOf<F>::Arguments>::kArity;
+
+template <typename F>
 concept Stateless = std::is_empty_v<F> && std::default_initializable<F>;
 
 template <typename F>
