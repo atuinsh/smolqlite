@@ -5,6 +5,7 @@
 #include <sqlite3ext.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <expected>
 #include <format>
@@ -70,6 +71,16 @@ struct TypeMismatch : public Base {
         return "UNKNOWN";
     }
   }
+};
+
+struct OutOfRange : public Base {
+  template <typename T>
+  [[nodiscard]] constexpr OutOfRange(std::int64_t value, T min, T max)
+      : Base(std::format("{} out of range [{}, {}]", value, min, max)) {}
+
+  [[nodiscard]] constexpr OutOfRange(std::size_t argument,
+                                     const OutOfRange& cause)
+      : Base(std::format("argument {}: {}", argument, cause.what())) {}
 };
 
 struct FunctionRegistration final : public Base {

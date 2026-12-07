@@ -5,12 +5,15 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <new>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/types.hpp"
 
 SQLITE_EXTENSION_INIT3
@@ -28,9 +31,32 @@ struct Value {
         return std::nullopt;
       }
       return As<typename T::value_type>();
-    } else if constexpr (std::same_as<T, std::int64_t>) {
+    } else if constexpr (std::same_as<T, AnyValue>) {
+      switch (sqlite3_value_type(inner_)) {
+        case SQLITE_INTEGER:
+          return AnyValue{As<std::int64_t>()};
+        case SQLITE_FLOAT:
+          return AnyValue{As<double>()};
+        case SQLITE_TEXT:
+          return AnyValue{As<std::string_view>()};
+        case SQLITE_BLOB:
+          return AnyValue{As<std::span<const std::byte>>()};
+        case SQLITE_NULL:
+          return AnyValue{};
+        default:
+          throw exception::Internal{};
+      }
+    } else if constexpr (detail::Integer<T>) {
       Expect(SQLITE_INTEGER);
-      return sqlite3_value_int64(inner_);
+      const std::int64_t value = sqlite3_value_int64(inner_);
+      if (!std::in_range<T>(value)) {
+        throw exception::OutOfRange{
+            value,
+            std::numeric_limits<T>::min(),
+            std::numeric_limits<T>::max(),
+        };
+      }
+      return static_cast<T>(value);
     } else if constexpr (std::same_as<T, double>) {
       Expect(SQLITE_FLOAT);
       return sqlite3_value_double(inner_);

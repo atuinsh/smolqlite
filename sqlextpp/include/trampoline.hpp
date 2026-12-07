@@ -21,6 +21,8 @@ auto ReadArgument(sqlite3_value** argv, std::size_t index) -> T {
     return Value{argv[index]}.As<T>();
   } catch (const exception::TypeMismatch& err) {
     throw exception::TypeMismatch{index + 1, err};
+  } catch (const exception::OutOfRange& err) {
+    throw exception::OutOfRange{index + 1, err};
   }
 }
 

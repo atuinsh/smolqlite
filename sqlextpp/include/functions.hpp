@@ -7,6 +7,7 @@
 #include <string_view>
 #include <type_traits>
 
+#include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/context.hpp"
 #include "sqlextpp/sql3/types.hpp"
 
@@ -24,8 +25,12 @@ inline constexpr std::size_t kMaxNameBytes = 255;
 inline constexpr std::size_t kMaxArity = 127;
 
 template <typename T>
+concept ArgumentValue = SqlValue<T> || Integer<T>;
+
+template <typename T>
 concept ScalarArgument =
-    SqlValue<T> || (kIsOptional<T> && SqlValue<typename T::value_type>);
+    ArgumentValue<T> || std::same_as<T, AnyValue> ||
+    (kIsOptional<T> && ArgumentValue<typename T::value_type>);
 
 template <typename T>
 concept ResultValue = SqlValue<T> || std::same_as<T, std::string>;

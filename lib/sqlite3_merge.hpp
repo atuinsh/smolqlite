@@ -2,6 +2,7 @@
 #define SQLITE3_MERGE_HPP
 
 #include "fxns/fxns.hpp"
+#include "sqlextpp/sql3/sqlite3.hpp"
 
 namespace sqlmerg {
 
