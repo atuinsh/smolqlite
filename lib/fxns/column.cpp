@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,9 +18,6 @@
 namespace smolqlite::fxns {
 
 namespace {
-
-using Options = MergeColumn::OptionsView;
-using Tier = Options::Tier;
 
 constexpr std::string_view kGroup = "group";
 constexpr std::string_view kOrder = "order";
@@ -35,112 +33,109 @@ constexpr std::array kTierKeys = {kIdleTimeMs, kChunkSizeBytes, kLevel};
 constexpr auto kMaxIdleTimeMs =
     static_cast<std::uint64_t>(std::chrono::milliseconds::max().count());
 
-auto CheckName(std::string name, std::string_view path) -> std::string {
-  if (name.empty()) {
-    throw json::Error{path, "must not be empty"};
-  }
-
-  if (name.contains('\0')) {
-    throw json::Error{path, "must not contain a NUL character"};
-  }
-
-  return name;
-}
-
-auto ReadName(const json::Object& object, std::string_view key) -> std::string {
-  return CheckName(object.Field<std::string>(key), object.Path(key));
-}
-
-template <std::uint64_t Min, std::uint64_t Max>
-auto ReadBounded(const json::Object& object, std::string_view key)
-    -> std::uint64_t {
-  const auto value = object.Field<std::uint64_t>(key);
-  if (value < Min || value > Max) {
-    throw json::Error{
-        object.Path(key),
-        std::format("expected between {} and {}, got {}", Min, Max, value),
-    };
-  }
-
-  return value;
-}
-
-auto ReadTier(const json::Object& object) -> Tier {
-  object.RejectUnknownKeys(kTierKeys);
-  return {
-      .IdleTime =
-          std::chrono::milliseconds{static_cast<std::chrono::milliseconds::rep>(
-              ReadBounded<0, kMaxIdleTimeMs>(object, kIdleTimeMs))},
-      .ChunkSizeBytes = static_cast<std::size_t>(
-          ReadBounded<Tier::kMinSizeBytes, Tier::kMaxSizeBytes>(
-              object, kChunkSizeBytes)),
-      .Level = static_cast<std::int8_t>(
-          ReadBounded<Tier::kMinLevel, Tier::kMaxLevel>(object, kLevel)),
-  };
-}
-
-void CheckOrder(const json::Object& previous_object, const Tier& previous,
-                const json::Object& object, const Tier& tier) {
-  if (tier.IdleTime <= previous.IdleTime) {
-    throw json::Error{
-        object.Path(kIdleTimeMs),
-        std::format("expected more than {} ({}), got {}",
-                    previous_object.Path(kIdleTimeMs),
-                    previous.IdleTime.count(), tier.IdleTime.count()),
-    };
-  }
-
-  if (tier.ChunkSizeBytes < previous.ChunkSizeBytes) {
-    throw json::Error{
-        object.Path(kChunkSizeBytes),
-        std::format("expected at least {} ({}), got {}",
-                    previous_object.Path(kChunkSizeBytes),
-                    previous.ChunkSizeBytes, tier.ChunkSizeBytes),
-    };
-  }
-}
-
-auto ReadTiers(const json::Array& array) -> std::vector<Tier> {
-  if (array.Size() == 0 || array.Size() > Options::kMaxTiers) {
-    throw json::Error{
-        array.Path(),
-        std::format("expected between 1 and {} entries, got {}",
-                    Options::kMaxTiers, array.Size()),
-    };
-  }
-
-  const std::vector<json::Object> objects = array.Elements<json::Object>();
-  std::vector<Tier> tiers;
-  tiers.reserve(objects.size());
-  for (const json::Object& object : objects) {
-    const Tier tier = ReadTier(object);
-    if (!tiers.empty()) {
-      CheckOrder(objects[tiers.size() - 1], tiers.back(), object, tier);
-    }
-
-    tiers.push_back(tier);
-  }
-
-  return tiers;
-}
-
 }  // namespace
 
 auto MergeColumn::OptionsView::FromJson(std::string_view json) -> OptionsView {
+  const auto check_name = [](std::string name,
+                             std::string_view path) -> std::string {
+    if (name.empty()) {
+      throw json::Error{path, "must not be empty"};
+    }
+
+    if (name.contains('\0')) {
+      throw json::Error{path, "must not contain a NUL character"};
+    }
+
+    return name;
+  };
+
+  const auto read_name = [&check_name](const json::Object& object,
+                                       std::string_view key) -> std::string {
+    return check_name(object.Field<std::string>(key), object.Path(key));
+  };
+
+  const auto read_bounded = [](const json::Object& object, std::string_view key,
+                               std::uint64_t min,
+                               std::uint64_t max) -> std::uint64_t {
+    const auto value = object.Field<std::uint64_t>(key);
+    if (value < min || value > max) {
+      throw json::Error{
+          object.Path(key),
+          std::format("expected between {} and {}, got {}", min, max, value),
+      };
+    }
+
+    return value;
+  };
+
+  const auto read_tier = [&read_bounded](const json::Object& object) -> Tier {
+    object.RejectUnknownKeys(kTierKeys);
+    return {
+        .IdleTime =
+            std::chrono::milliseconds{
+                static_cast<std::chrono::milliseconds::rep>(
+                    read_bounded(object, kIdleTimeMs, 0, kMaxIdleTimeMs))},
+        .ChunkSizeBytes = static_cast<std::size_t>(read_bounded(
+            object, kChunkSizeBytes, Tier::kMinSizeBytes, Tier::kMaxSizeBytes)),
+        .Level = static_cast<std::int8_t>(
+            read_bounded(object, kLevel, Tier::kMinLevel, Tier::kMaxLevel)),
+    };
+  };
+
+  const auto read_tiers =
+      [&read_tier](const json::Array& array) -> std::vector<Tier> {
+    if (array.Size() == 0 || array.Size() > kMaxTiers) {
+      throw json::Error{
+          array.Path(),
+          std::format("expected between 1 and {} entries, got {}", kMaxTiers,
+                      array.Size()),
+      };
+    }
+
+    const auto objects =
+        array | std::views::transform(&json::Value::As<json::Object>);
+    auto tiers = objects | std::views::transform(read_tier) |
+                 std::ranges::to<std::vector>();
+    for (const auto& [previous, current] :
+         std::views::zip(objects, tiers) | std::views::pairwise) {
+      const auto& [previous_object, previous_tier] = previous;
+      const auto& [object, tier] = current;
+      if (tier.IdleTime <= previous_tier.IdleTime) {
+        throw json::Error{
+            object.Path(kIdleTimeMs),
+            std::format("expected more than {} ({}), got {}",
+                        previous_object.Path(kIdleTimeMs),
+                        previous_tier.IdleTime.count(), tier.IdleTime.count()),
+        };
+      }
+
+      if (tier.ChunkSizeBytes < previous_tier.ChunkSizeBytes) {
+        throw json::Error{
+            object.Path(kChunkSizeBytes),
+            std::format("expected at least {} ({}), got {}",
+                        previous_object.Path(kChunkSizeBytes),
+                        previous_tier.ChunkSizeBytes, tier.ChunkSizeBytes),
+        };
+      }
+    }
+
+    return tiers;
+  };
+
   try {
     const json::Document doc = json::Document::Parse(json);
     const auto root = doc.Root<json::Object>();
     root.RejectUnknownKeys(kOptionKeys);
 
     OptionsView options;
-    options.Group = ReadName(root, kGroup);
-    options.Order = ReadName(root, kOrder);
+    options.Group = read_name(root, kGroup);
+    options.Order = read_name(root, kOrder);
     if (auto counter = root.Field<std::optional<std::string>>(kCounter)) {
-      options.Counter = CheckName(std::move(*counter), root.Path(kCounter));
+      options.Counter = check_name(std::move(*counter), root.Path(kCounter));
     }
 
     if (const auto tiers = root.Field<std::optional<json::Array>>(kTiers)) {
-      options.Tiers = ReadTiers(*tiers);
+      options.Tiers = read_tiers(*tiers);
     }
 
     return options;

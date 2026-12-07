@@ -7,12 +7,10 @@
 #include <iterator>
 #include <memory>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
 struct yyjson_doc;
@@ -110,15 +108,24 @@ struct Object {
 
 struct Array {
   struct Iterator {
-    using iterator_concept = std::input_iterator_tag;
+    using iterator_concept = std::forward_iterator_tag;
     using value_type = Value;
     using difference_type = std::ptrdiff_t;
 
+    Iterator() = default;
     explicit Iterator(const Array& array) noexcept;
 
     [[nodiscard]] auto operator*() const -> Value;
     auto operator++() noexcept -> Iterator&;
-    void operator++(int) noexcept { ++*this; }
+
+    auto operator++(int) noexcept -> Iterator {
+      auto previous = *this;
+      ++*this;
+      return previous;
+    }
+
+    [[nodiscard]] auto operator==(const Iterator& other) const noexcept
+        -> bool = default;
 
     [[nodiscard]] auto operator==(
         std::default_sentinel_t /*end*/) const noexcept -> bool {
@@ -126,10 +133,10 @@ struct Array {
     }
 
    private:
-    const Array* parent_;
-    yyjson_val* element_;
+    const Array* parent_ = nullptr;
+    yyjson_val* element_ = nullptr;
     std::size_t index_ = 0;
-    std::size_t size_;
+    std::size_t size_ = 0;
   };
 
   Array(const yyjson_val* value, std::string path);
@@ -144,13 +151,6 @@ struct Array {
 
   [[nodiscard]] auto Size() const noexcept -> std::size_t;
   [[nodiscard]] auto Path() const noexcept -> const std::string&;
-
-  template <typename T>
-  [[nodiscard]] auto Elements() const -> std::vector<T> {
-    return *this | std::views::transform([](const Value& value) -> T {
-      return value.As<T>();
-    }) | std::ranges::to<std::vector>();
-  }
 
  private:
   const yyjson_val* array_;
