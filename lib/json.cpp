@@ -14,7 +14,7 @@
 #include <string_view>
 #include <utility>
 
-namespace sqlmerg::json {
+namespace smolqlite::json {
 
 namespace {
 
@@ -204,4 +204,4 @@ auto Document::RootValue() const -> Value {
   return Value{yyjson_doc_get_root(doc_.get()), {}};
 }
 
-}  // namespace sqlmerg::json
+}  // namespace smolqlite::json

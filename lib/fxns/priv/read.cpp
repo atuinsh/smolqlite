@@ -1,7 +1,7 @@
 #include "read.hpp"
 #include <stdexcept>
 
-namespace sqlmerg::fxns::priv {
+namespace smolqlite::fxns::priv {
 
 auto Read::operator()(sqlextpp::Context& /*ctx*/, std::int64_t /*rowId*/,
                       std::optional<std::string_view> inlineColumn,
@@ -17,4 +17,4 @@ auto Read::operator()(sqlextpp::Context& /*ctx*/, std::int64_t /*rowId*/,
   throw std::runtime_error{"not implemented"};
 }
 
-}  // namespace sqlmerg::fxns::priv
+}  // namespace smolqlite::fxns::priv

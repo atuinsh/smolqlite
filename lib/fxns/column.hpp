@@ -1,5 +1,5 @@
-#ifndef SQLITE3_MERGE_FXNS_MERGE_COLUMN_HPP
-#define SQLITE3_MERGE_FXNS_MERGE_COLUMN_HPP
+#ifndef SMOLQLITE_FXNS_COLUMN_HPP
+#define SMOLQLITE_FXNS_COLUMN_HPP
 
 #include <chrono>
 #include <ranges>
@@ -8,7 +8,7 @@
 #include <vector>
 #include "sqlextpp/functions.hpp"
 
-namespace sqlmerg::fxns {
+namespace smolqlite::fxns {
 
 struct MergeColumn {
   constexpr static sqlextpp::FunctionFlags kFunctionFlags = {
@@ -72,12 +72,12 @@ struct MergeColumn {
     static auto FromJson(std::string_view json) -> OptionsView;
   };
 
-  constexpr static auto kName = "merge_column";
+  constexpr static auto kName = "smolqlite_column";
 
   auto operator()(std::string_view table, std::string_view column,
                   std::string_view options_json) const -> std::string_view;
 };
 
-}  // namespace sqlmerg::fxns
+}  // namespace smolqlite::fxns
 
-#endif  // SQLITE3_MERGE_FXNS_MERGE_COLUMN_HPP
+#endif  // SMOLQLITE_FXNS_COLUMN_HPP

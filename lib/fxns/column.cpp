@@ -14,7 +14,7 @@
 #include "../json.hpp"
 #include "sqlextpp/exception.hpp"
 
-namespace sqlmerg::fxns {
+namespace smolqlite::fxns {
 
 namespace {
 
@@ -158,4 +158,4 @@ auto MergeColumn::operator()(std::string_view /*table*/,
   return "";
 }
 
-}  // namespace sqlmerg::fxns
+}  // namespace smolqlite::fxns

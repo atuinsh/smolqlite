@@ -1,5 +1,5 @@
-#ifndef SQLITE3_MERGE_JSON_HPP
-#define SQLITE3_MERGE_JSON_HPP
+#ifndef SMOLQLITE_JSON_HPP
+#define SMOLQLITE_JSON_HPP
 
 #include <concepts>
 #include <cstddef>
@@ -19,7 +19,7 @@ struct yyjson_doc;
 struct yyjson_val;
 // NOLINTEND(readability-identifier-naming)
 
-namespace sqlmerg::json {
+namespace smolqlite::json {
 
 struct Error final : public std::runtime_error {
   Error(std::string_view path, std::string_view message);
@@ -192,6 +192,6 @@ struct Document {
   std::unique_ptr<yyjson_doc, Free> doc_;
 };
 
-}  // namespace sqlmerg::json
+}  // namespace smolqlite::json
 
-#endif  // SQLITE3_MERGE_JSON_HPP
+#endif  // SMOLQLITE_JSON_HPP

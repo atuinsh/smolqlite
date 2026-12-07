@@ -1,6 +1,6 @@
 #include "version.hpp"
 
-namespace sqlmerg::fxns {
+namespace smolqlite::fxns {
 
 constexpr auto kVersionStr = "0.1.0";
 // TODO(markovejnovic): remove
@@ -10,4 +10,4 @@ auto Version::operator()() const noexcept -> std::string_view {
   return kVersionStr;
 }
 
-}  // namespace sqlmerg::fxns
+}  // namespace smolqlite::fxns

@@ -1,17 +1,17 @@
-#ifndef SQLITE_MERGE_FXNS_PRIV_READ_HPP
-#define SQLITE_MERGE_FXNS_PRIV_READ_HPP
+#ifndef SMOLQLITE_FXNS_PRIV_READ_HPP
+#define SMOLQLITE_FXNS_PRIV_READ_HPP
 
 #include <cstdint>
 #include <optional>
 #include <string_view>
 #include "sqlextpp/functions.hpp"
 
-namespace sqlmerg::fxns::priv {
+namespace smolqlite::fxns::priv {
 
 struct Read {
   constexpr static sqlextpp::FunctionFlags kFunctionFlags = {};
 
-  constexpr static auto kName = "_merge_read";
+  constexpr static auto kName = "_smolqlite_read";
 
   auto operator()(sqlextpp::Context& ctx, std::int64_t rowId,
                   std::optional<std::string_view> inlineColumn,
@@ -19,6 +19,6 @@ struct Read {
       -> std::optional<std::string_view>;
 };
 
-}  // namespace sqlmerg::fxns::priv
+}  // namespace smolqlite::fxns::priv
 
-#endif  // SQLITE_MERGE_FXNS_PRIV_READ_HPP
+#endif  // SMOLQLITE_FXNS_PRIV_READ_HPP

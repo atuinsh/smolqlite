@@ -44,7 +44,7 @@ local function format(buf)
 end
 
 vim.api.nvim_create_autocmd("BufWritePre", {
-  group = vim.api.nvim_create_augroup("sqlite_pack_format", {}),
+  group = vim.api.nvim_create_augroup("smolqlite_format", {}),
   pattern = { "*.c", "*.cc", "*.cpp", "*.h", "*.hpp" },
   callback = function(args)
     if not vim.fs.relpath(root, vim.api.nvim_buf_get_name(args.buf)) then
