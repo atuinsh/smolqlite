@@ -3,10 +3,12 @@
 
 #include <sqlite3ext.h>
 
+#include <cstddef>
 #include <expected>
 
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/extension.hpp"
+#include "sqlextpp/functions.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
 SQLITE_EXTENSION_INIT3
@@ -28,19 +30,43 @@ constexpr void AssertSqliteVersion() {
   }
 }
 
+template <Function... Fs>
+void CreateFunctions(Sqlite3 database, Functions<Fs...> /*functions*/) {
+  std::size_t created = 0;
+  try {
+    (..., (database.CreateFunction<Fs>(), ++created));
+  } catch (...) {
+    std::size_t index = 0;
+    (..., (index++ < created ? static_cast<void>(database.DeleteFunction<Fs>())
+                             : void()));
+    throw;
+  }
+}
+
 template <Extension E>
 auto Init(sqlite3* pDb, char** pzErrMsg, const sqlite3_api_routines* pApi,
-          const char* extName)
-    -> std::expected<void, int> {
+          const char* extName) -> std::expected<void, int> {
   SQLITE_EXTENSION_INIT2(pApi)
 
-  return TryExcept([&] -> void {
-    AssertSqliteVersion();
-    sqlextpp::Sqlite3 database{pDb};
+  return TryExcept(
+      [&] -> void {
+        AssertSqliteVersion();
+        sqlextpp::Sqlite3 database{pDb};
 
-    auto [extension, _] = database.ClientData().TryEmplace<E>(extName,
-                                                              database);
-  }, pzErrMsg);
+        const bool inserted =
+            database.ClientData().TryEmplace<E>(extName, database).second;
+        if (!inserted) {
+          return;
+        }
+
+        try {
+          CreateFunctions(database, typename E::Functions{});
+        } catch (...) {
+          database.ClientData().Erase(extName);
+          throw;
+        }
+      },
+      pzErrMsg);
 }
 
 }  // namespace sqlextpp::detail

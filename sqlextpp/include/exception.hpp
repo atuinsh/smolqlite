@@ -4,12 +4,15 @@
 
 #include <sqlite3ext.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <expected>
 #include <format>
 #include <functional>
 #include <new>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -37,15 +40,63 @@ struct Internal : public Base {
 /// The sqlite version is too low.
 struct OutdatedSqlite : public Base {
   template <typename T>
-  [[nodiscard]] constexpr explicit OutdatedSqlite(const T& expected) noexcept
-      : Base(
-          std::format("sqlite version too low. {} < {}",
-                      sqlite3_libversion(),
-                      expected))
-  {}
+  [[nodiscard]] constexpr explicit OutdatedSqlite(const T& expected)
+      : Base(std::format("sqlite version too low. {} < {}",
+                         sqlite3_libversion(), expected)) {}
 };
 
-} // namespace exception
+struct TypeMismatch : public Base {
+  [[nodiscard]] constexpr TypeMismatch(int expected, int actual)
+      : Base(std::format("expected {}, got {}", StorageClass(expected),
+                         StorageClass(actual))) {}
+
+  [[nodiscard]] constexpr TypeMismatch(std::size_t argument,
+                                       const TypeMismatch& cause)
+      : Base(std::format("argument {}: {}", argument, cause.what())) {}
+
+ private:
+  static constexpr auto StorageClass(int type) noexcept -> std::string_view {
+    switch (type) {
+      case SQLITE_INTEGER:
+        return "INTEGER";
+      case SQLITE_FLOAT:
+        return "REAL";
+      case SQLITE_TEXT:
+        return "TEXT";
+      case SQLITE_BLOB:
+        return "BLOB";
+      case SQLITE_NULL:
+        return "NULL";
+      default:
+        return "UNKNOWN";
+    }
+  }
+};
+
+struct OutOfRange : public Base {
+  template <typename T>
+  [[nodiscard]] constexpr OutOfRange(std::int64_t value, T min, T max)
+      : Base(std::format("{} out of range [{}, {}]", value, min, max)) {}
+
+  [[nodiscard]] constexpr OutOfRange(std::size_t argument,
+                                     const OutOfRange& cause)
+      : Base(std::format("argument {}: {}", argument, cause.what())) {}
+};
+
+struct FunctionRegistration final : public Base {
+  [[nodiscard]] FunctionRegistration(const char* name, const char* reason)
+      : Base(std::format("failed to register {}: {}", name, reason)) {}
+};
+
+struct InvalidFunctionArgument final : public Base {
+  template <typename MsgT>
+  [[nodiscard]] constexpr explicit InvalidFunctionArgument(
+      std::string_view function, std::string_view argument, MsgT&& msg)
+      : Base(std::format("invalid value for {}({}): {}", function, argument,
+                         msg)) {}
+};
+
+}  // namespace exception
 
 template <typename F>
 auto TryExcept(F&& callable, char** pzErrMsg = nullptr) noexcept

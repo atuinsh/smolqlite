@@ -10,23 +10,24 @@ export_file(
 )
 
 cxx_library(
-  name = "sqlite_pack",
+  name = "smolqlite",
   srcs = glob(["lib/**/*.cpp"]),
-  header_namespace = "sqlite_pack",
+  header_namespace = "smolqlite",
   headers = {
     path.removeprefix("lib/"): path
     for path in glob(["lib/**/*.hpp"])
   },
   preferred_linkage = "shared",
-  soname = "sqlite_pack.$(ext)",
+  soname = "smolqlite.$(ext)",
   deps = [
     "//sqlextpp:sqlextpp",
     "third_party//sqlite:sqlite3ext",
+    "third_party//yyjson:yyjson",
   ],
 )
 
 command_alias(
   name = "sqlite",
-  args = ["-cmd", ".load $(location :sqlite_pack[shared]) sqlite3_sqlitemerge_init"],
+  args = ["-cmd", ".load $(location :smolqlite[shared]) sqlite3_smolqlite_init"],
   exe = "third_party//sqlite:shell",
 )

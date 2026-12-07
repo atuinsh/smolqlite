@@ -39,9 +39,8 @@ class Allocator {
   constexpr Allocator() noexcept = default;
 
   template <typename U>
-  constexpr explicit(false) Allocator(
-      const Allocator<U>& /*other*/
-  ) noexcept {}
+  constexpr explicit(false) Allocator(const Allocator<U>& /*other*/
+                                      ) noexcept {}
 
   [[nodiscard]] constexpr auto allocate(std::size_t num) -> T* {
     static_assert(alignof(T) <= kMallocAlignment,
@@ -53,7 +52,7 @@ class Allocator {
 
     const auto num_bytes = MulOverflow(sizeof(T), num);
     if (!num_bytes) [[unlikely]] {
-        throw std::bad_array_new_length{};
+      throw std::bad_array_new_length{};
     }
 
     void* const ptr = sqlite3_malloc64(*num_bytes);
@@ -69,8 +68,7 @@ class Allocator {
   }
 
   template <typename U>
-  [[nodiscard]] constexpr auto operator==(
-      const Allocator<U>& /*other*/
+  [[nodiscard]] constexpr auto operator==(const Allocator<U>& /*other*/
   ) const noexcept -> bool {
     return true;
   }

@@ -1,0 +1,29 @@
+_VERSION = "0.13.0"
+
+http_archive(
+  name = "archive",
+  sha256 = "34e0f62a2bc11ab20d601e8ca1cc2b2079503aa45119a19133d89d19b94a0fae",
+  strip_prefix = "yyjson-" + _VERSION,
+  sub_targets = ["src/yyjson.c", "src/yyjson.h"],
+  urls = ["https://github.com/ibireme/yyjson/archive/refs/tags/{}.tar.gz".format(_VERSION)],
+)
+
+cxx_library(
+  name = "yyjson",
+  srcs = [":archive[src/yyjson.c]"],
+  compiler_flags = ["-fvisibility=hidden", "-w"],
+  exported_header_style = "system",
+  exported_headers = {"yyjson.h": ":archive[src/yyjson.h]"},
+  exported_preprocessor_flags = [
+    "-DYYJSON_DISABLE_FAST_FP_CONV=1",
+    "-DYYJSON_DISABLE_FILE=1",
+    "-DYYJSON_DISABLE_INCR_READER=1",
+    "-DYYJSON_DISABLE_NON_STANDARD=1",
+    "-DYYJSON_DISABLE_UTILS=1",
+    "-DYYJSON_DISABLE_WRITER=1",
+    "-Dyyjson_api=",
+  ],
+  header_namespace = "",
+  preferred_linkage = "static",
+  visibility = ["PUBLIC"],
+)
