@@ -22,6 +22,7 @@ cxx_library(
   deps = [
     "//sqlextpp:sqlextpp",
     "third_party//sqlite:sqlite3ext",
+    "third_party//yyjson:yyjson",
   ],
 )
 

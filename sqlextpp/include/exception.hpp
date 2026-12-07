@@ -45,11 +45,12 @@ struct OutdatedSqlite : public Base {
 };
 
 struct TypeMismatch : public Base {
-  [[nodiscard]] TypeMismatch(int expected, int actual)
+  [[nodiscard]] constexpr TypeMismatch(int expected, int actual)
       : Base(std::format("expected {}, got {}", StorageClass(expected),
                          StorageClass(actual))) {}
 
-  [[nodiscard]] TypeMismatch(std::size_t argument, const TypeMismatch& cause)
+  [[nodiscard]] constexpr TypeMismatch(std::size_t argument,
+                                       const TypeMismatch& cause)
       : Base(std::format("argument {}: {}", argument, cause.what())) {}
 
  private:
@@ -71,9 +72,17 @@ struct TypeMismatch : public Base {
   }
 };
 
-struct FunctionRegistration : public Base {
+struct FunctionRegistration final : public Base {
   [[nodiscard]] FunctionRegistration(const char* name, const char* reason)
       : Base(std::format("failed to register {}: {}", name, reason)) {}
+};
+
+struct InvalidFunctionArgument final : public Base {
+  template <typename MsgT>
+  [[nodiscard]] constexpr explicit InvalidFunctionArgument(
+      std::string_view function, std::string_view argument, MsgT&& msg)
+      : Base(std::format("invalid value for {}({}): {}", function, argument,
+                         msg)) {}
 };
 
 }  // namespace exception

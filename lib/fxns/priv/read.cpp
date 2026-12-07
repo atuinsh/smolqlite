@@ -1,0 +1,19 @@
+#include "read.hpp"
+#include <stdexcept>
+
+namespace sqlmerg::fxns::priv {
+
+auto Read::operator()(sqlextpp::Context& ctx, std::int64_t rowId,
+                      std::optional<std::string_view> inlineColumn,
+                      std::any group, std::any ord) const
+    -> std::optional<std::string_view> {
+  // If the inline value contains data, let's just return that.
+  if (inlineColumn.has_value()) {
+    return inlineColumn;
+  }
+
+  // TODO(markovejnovic): implement
+  throw std::runtime_error{"not implemented"};
+}
+
+}  // namespace sqlmerg::fxns::priv
