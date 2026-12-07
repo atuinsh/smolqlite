@@ -7,7 +7,6 @@
 #include <iterator>
 #include <memory>
 #include <optional>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -94,8 +93,7 @@ struct Object {
     }
   }
 
-  void RejectUnknownKeys(std::span<const std::string_view> known) const;
-
+  [[nodiscard]] auto Path() const noexcept -> const std::string&;
   [[nodiscard]] auto Path(std::string_view key) const -> std::string;
 
  private:

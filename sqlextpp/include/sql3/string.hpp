@@ -1,11 +1,9 @@
 #ifndef SQLEXTPP_SQL3_STRING_HPP
 #define SQLEXTPP_SQL3_STRING_HPP
 
-#include <algorithm>
 #include <compare>
 #include <cstddef>
 #include <format>
-#include <numeric>
 #include <string_view>
 #include <utility>
 
@@ -22,10 +20,7 @@ struct String {
  public:
   constexpr String() noexcept = default;
 
-  constexpr explicit String(std::string_view text)
-      : String(Uninitialized(text.size())) {
-    std::ranges::copy(text, ptr_);
-  }
+  explicit String(std::string_view text);
 
   template <typename... Args>
   [[nodiscard]] static constexpr auto Format(
@@ -53,11 +48,7 @@ struct String {
     return *this;
   }
 
-  constexpr ~String() {
-    if (ptr_ != nullptr) {
-      sql3::Allocator<char>{}.deallocate(ptr_, len_ + 1);
-    }
-  }
+  ~String();
 
   [[nodiscard]] constexpr auto size() const noexcept -> std::size_t {
     return len_;
@@ -84,13 +75,7 @@ struct String {
     return view();
   }
 
-  [[nodiscard]] constexpr auto release() -> char* {
-    if (ptr_ == nullptr) {
-      *this = Uninitialized(0);
-    }
-    len_ = 0;
-    return std::exchange(ptr_, nullptr);
-  }
+  [[nodiscard]] auto release() -> char*;
 
   friend constexpr void swap(String& lhs, String& rhs) noexcept {
     std::swap(lhs.ptr_, rhs.ptr_);
@@ -125,13 +110,7 @@ struct String {
   constexpr String(char* ptr, std::size_t len) noexcept
       : ptr_(ptr), len_(len) {}
 
-  [[nodiscard]] static constexpr auto Uninitialized(std::size_t len) -> String {
-    String result{sql3::Allocator<char>{}.allocate(
-                      std::saturating_add(len, std::size_t{1})),
-                  len};
-    result.ptr_[len] = '\0';
-    return result;
-  }
+  [[nodiscard]] static auto Uninitialized(std::size_t len) -> String;
 
   char* ptr_ = nullptr;
   std::size_t len_ = 0;

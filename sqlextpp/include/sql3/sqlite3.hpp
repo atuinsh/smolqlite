@@ -6,9 +6,11 @@
 #include <new>
 
 #include "client_data.hpp"
+#include "db_config.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/trampoline.hpp"
+#include "statement.hpp"
 
 SQLITE_EXTENSION_INIT3
 
@@ -36,6 +38,29 @@ struct Sqlite3 {
     return sqlextpp::ClientData{inner_};
   }
 
+  [[nodiscard]] constexpr auto
+  Statements() const noexcept -> struct Statements {
+    return sqlextpp::Statements{inner_};
+  }
+
+  [[nodiscard]] auto
+  IsAutocommit() const noexcept -> bool;
+
+  void Exec(const char* sql);
+
+  [[nodiscard]] auto TryExec(const char* sql) noexcept -> bool;
+
+  template <typename T>
+  [[nodiscard]] constexpr auto DbConfig(DbConfigKey<T> key) const -> T {
+    constexpr int kUnchanged = -1;
+    return ExchangeDbConfig(key, kUnchanged);
+  }
+
+  template <typename T>
+  constexpr auto SetDbConfig(DbConfigKey<T> key, T value) -> T {
+    return ExchangeDbConfig(key, static_cast<int>(value));
+  }
+
   template <Function F>
   constexpr void CreateFunction() {
     switch (sqlite3_create_function_v2(
@@ -60,6 +85,17 @@ struct Sqlite3 {
   }
 
  private:
+  template <typename T>
+  [[nodiscard]] constexpr auto ExchangeDbConfig(DbConfigKey<T> key,
+                                                int value) const -> T {
+    int current = 0;
+    if (sqlite3_db_config(inner_, key.Option, value, &current) != SQLITE_OK) {
+      throw exception::UnsupportedDbConfig{key.Option};
+    }
+
+    return static_cast<T>(current);
+  }
+
   struct sqlite3* inner_;
 };
 

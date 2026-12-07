@@ -46,31 +46,9 @@ struct OutdatedSqlite : public Base {
 };
 
 struct TypeMismatch : public Base {
-  [[nodiscard]] constexpr TypeMismatch(int expected, int actual)
-      : Base(std::format("expected {}, got {}", StorageClass(expected),
-                         StorageClass(actual))) {}
+  [[nodiscard]] TypeMismatch(int expected, int actual);
 
-  [[nodiscard]] constexpr TypeMismatch(std::size_t argument,
-                                       const TypeMismatch& cause)
-      : Base(std::format("argument {}: {}", argument, cause.what())) {}
-
- private:
-  static constexpr auto StorageClass(int type) noexcept -> std::string_view {
-    switch (type) {
-      case SQLITE_INTEGER:
-        return "INTEGER";
-      case SQLITE_FLOAT:
-        return "REAL";
-      case SQLITE_TEXT:
-        return "TEXT";
-      case SQLITE_BLOB:
-        return "BLOB";
-      case SQLITE_NULL:
-        return "NULL";
-      default:
-        return "UNKNOWN";
-    }
-  }
+  [[nodiscard]] TypeMismatch(std::size_t argument, const TypeMismatch& cause);
 };
 
 struct OutOfRange : public Base {
@@ -78,14 +56,11 @@ struct OutOfRange : public Base {
   [[nodiscard]] constexpr OutOfRange(std::int64_t value, T min, T max)
       : Base(std::format("{} out of range [{}, {}]", value, min, max)) {}
 
-  [[nodiscard]] constexpr OutOfRange(std::size_t argument,
-                                     const OutOfRange& cause)
-      : Base(std::format("argument {}: {}", argument, cause.what())) {}
+  [[nodiscard]] OutOfRange(std::size_t argument, const OutOfRange& cause);
 };
 
 struct FunctionRegistration final : public Base {
-  [[nodiscard]] FunctionRegistration(const char* name, const char* reason)
-      : Base(std::format("failed to register {}: {}", name, reason)) {}
+  [[nodiscard]] FunctionRegistration(const char* name, const char* reason);
 };
 
 struct InvalidFunctionArgument final : public Base {
@@ -96,7 +71,17 @@ struct InvalidFunctionArgument final : public Base {
                          msg)) {}
 };
 
+struct Sqlite final : public Base {
+  [[nodiscard]] explicit Sqlite(sqlite3* db);
+};
+
+struct UnsupportedDbConfig final : public Base {
+  [[nodiscard]] explicit UnsupportedDbConfig(int option);
+};
+
 }  // namespace exception
+
+void ConsumeSqliteError(sqlite3* db, int err);
 
 template <typename F>
 auto TryExcept(F&& callable, char** pzErrMsg = nullptr) noexcept

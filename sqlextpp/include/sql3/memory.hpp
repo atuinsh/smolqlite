@@ -21,7 +21,7 @@ inline constexpr Heap kHeap{};
 namespace detail {
 
 struct Freer {
-  constexpr void operator()(char* ptr) const noexcept { sqlite3_free(ptr); }
+  void operator()(char* ptr) const noexcept;
 };
 
 }  // namespace detail
@@ -76,18 +76,9 @@ class Allocator {
 
 }  // namespace sqlextpp::sql3
 
-[[nodiscard]] inline auto operator new(std::size_t size,
-                                       sqlextpp::sql3::Heap /*heap*/) -> void* {
-  void* const ptr = sqlite3_malloc64(size);
-  if (ptr == nullptr) {
-    throw std::bad_alloc{};
-  }
+[[nodiscard]] auto operator new(std::size_t size, sqlextpp::sql3::Heap heap)
+    -> void*;
 
-  return ptr;
-}
-
-inline void operator delete(void* ptr, sqlextpp::sql3::Heap /*heap*/) noexcept {
-  sqlite3_free(ptr);
-}
+void operator delete(void* ptr, sqlextpp::sql3::Heap heap) noexcept;
 
 #endif  // SQLEXTPP_SQL3_MEMORY_HPP

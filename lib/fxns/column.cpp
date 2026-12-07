@@ -1,5 +1,6 @@
 #include "column.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -7,6 +8,7 @@
 #include <format>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,6 +16,10 @@
 
 #include "../json.hpp"
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/sql3/db_config.hpp"
+#include "sqlextpp/sql3/sqlite3.hpp"
+#include "sqlextpp/sql3/statement.hpp"
+#include "sqlextpp/sql3/transaction.hpp"
 
 namespace smolqlite::fxns {
 
@@ -33,9 +39,27 @@ constexpr std::array kTierKeys = {kIdleTimeMs, kChunkSizeBytes, kLevel};
 constexpr auto kMaxIdleTimeMs =
     static_cast<std::uint64_t>(std::chrono::milliseconds::max().count());
 
+void RejectUnknownKeys(const json::Object& object,
+                       std::span<const std::string_view> known) {
+  const auto is_known = [known](std::string_view key) -> bool {
+    return std::ranges::contains(known, key);
+  };
+
+  const auto unknown =
+      std::ranges::find_if_not(object, is_known, &json::Member::Key);
+  if (unknown == std::default_sentinel) {
+    return;
+  }
+
+  throw json::Error{
+      object.Path(),
+      std::format("unknown key {:?}", (*unknown).Key),
+  };
+}
+
 }  // namespace
 
-auto MergeColumn::OptionsView::FromJson(std::string_view json) -> OptionsView {
+auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
   const auto check_name = [](std::string name,
                              std::string_view path) -> std::string {
     if (name.empty()) {
@@ -69,7 +93,7 @@ auto MergeColumn::OptionsView::FromJson(std::string_view json) -> OptionsView {
   };
 
   const auto read_tier = [&read_bounded](const json::Object& object) -> Tier {
-    object.RejectUnknownKeys(kTierKeys);
+    RejectUnknownKeys(object, kTierKeys);
     return {
         .IdleTime =
             std::chrono::milliseconds{
@@ -125,9 +149,9 @@ auto MergeColumn::OptionsView::FromJson(std::string_view json) -> OptionsView {
   try {
     const json::Document doc = json::Document::Parse(json);
     const auto root = doc.Root<json::Object>();
-    root.RejectUnknownKeys(kOptionKeys);
+    RejectUnknownKeys(root, kOptionKeys);
 
-    OptionsView options;
+    Options options;
     options.Group = read_name(root, kGroup);
     options.Order = read_name(root, kOrder);
     if (auto counter = root.Field<std::optional<std::string>>(kCounter)) {
@@ -145,11 +169,29 @@ auto MergeColumn::OptionsView::FromJson(std::string_view json) -> OptionsView {
   }
 }
 
-auto MergeColumn::operator()(std::string_view /*table*/,
+auto MergeColumn::operator()(sqlextpp::Context& ctx, std::string_view /*table*/,
                              std::string_view /*column*/,
-                             std::string_view /*options_json*/
-) const -> std::string_view {
-  // TODO(markovejnovic): implement
+                             std::string_view options_json) const
+    -> std::string_view {
+  const auto db = ctx.Db();
+  const auto statements = db.Statements();
+  const auto writer = std::ranges::find_if(
+      statements, [](const sqlextpp::Statement& stmt) -> bool {
+        return stmt.IsBusy() && !stmt.IsReadOnly();
+      });
+  if (writer != statements.end()) {
+    throw WriteInProgress{(*writer).Sql()};
+  }
+
+  if (!db.DbConfig(sqlextpp::db_config::kEnableTrigger)) {
+    throw TriggersNotEnabled{};
+  }
+
+  const auto options = Options::FromJson(options_json);
+
+  sqlextpp::Transaction transaction{db};
+  transaction.Commit();
+
   return "";
 }
 

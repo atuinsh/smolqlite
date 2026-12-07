@@ -16,10 +16,7 @@ struct ClientData {
   [[nodiscard]] constexpr explicit ClientData(struct sqlite3* db) noexcept
       : db_(db) {}
 
-  [[nodiscard]] constexpr auto Contains(const char* key) const noexcept
-      -> bool {
-    return sqlite3_get_clientdata(db_, key) != nullptr;
-  }
+  [[nodiscard]] auto Contains(const char* key) const noexcept -> bool;
 
   /// @throws std::out_of_range if value not found.
   ///
@@ -60,9 +57,7 @@ struct ClientData {
     }
   }
 
-  constexpr void Erase(const char* key) noexcept {
-    sqlite3_set_clientdata(db_, key, nullptr, nullptr);
-  }
+  void Erase(const char* key) noexcept;
 
  private:
   template <typename T>

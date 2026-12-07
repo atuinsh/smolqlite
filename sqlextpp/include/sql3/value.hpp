@@ -81,16 +81,9 @@ struct Value {
   }
 
  private:
-  void Expect(int type) const {
-    const int actual = sqlite3_value_type(inner_);
-    if (actual != type) {
-      throw exception::TypeMismatch{type, actual};
-    }
-  }
+  void Expect(int type) const;
 
-  [[nodiscard]] auto Bytes() const noexcept -> std::size_t {
-    return static_cast<std::size_t>(sqlite3_value_bytes(inner_));
-  }
+  [[nodiscard]] auto Bytes() const noexcept -> std::size_t;
 
   sqlite3_value* inner_;
 };

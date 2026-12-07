@@ -21,14 +21,7 @@ SQLITE_EXTENSION_INIT3
 
 namespace sqlextpp::detail {
 
-constexpr void AssertSqliteVersion() {
-  constexpr int kMinimumVersion = 3044000;
-  constexpr const char* kMinimumVersionStr = "3.44.0";
-
-  if (sqlite3_libversion_number() < kMinimumVersion) {
-    throw exception::OutdatedSqlite{kMinimumVersionStr};
-  }
-}
+void AssertSqliteVersion();
 
 template <Function... Fs>
 void CreateFunctions(Sqlite3 database, Functions<Fs...> /*functions*/) {

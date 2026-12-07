@@ -2,13 +2,31 @@
 #define SMOLQLITE_FXNS_COLUMN_HPP
 
 #include <chrono>
+#include <format>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <vector>
+#include "sqlextpp/exception.hpp"
 #include "sqlextpp/functions.hpp"
 
 namespace smolqlite::fxns {
+
+struct WriteInProgress final : public sqlextpp::exception::Base {
+  [[nodiscard]] constexpr explicit WriteInProgress(std::string_view sql)
+      : sqlextpp::exception::Base(
+            std::format("cannot invoke merge_column while a write is in "
+                        "progress ({}); call it "
+                        "from its own SELECT",
+                        sql)) {}
+};
+
+struct TriggersNotEnabled final : public sqlextpp::exception::Base {
+  [[nodiscard]] constexpr TriggersNotEnabled()
+      : sqlextpp::exception::Base(
+            "SQLITE_DBCONFIG_ENABLE_TRIGGER is not "
+            "enabled on this database. cannot proceed.") {}
+};
 
 struct MergeColumn {
   constexpr static sqlextpp::FunctionFlags kFunctionFlags = {
@@ -17,7 +35,7 @@ struct MergeColumn {
       .DirectOnly = true,
   };
 
-  struct OptionsView {
+  struct Options {
     struct Tier {
       static constexpr std::size_t kMinSizeBytes = 4UZ * 1024;
       static constexpr std::size_t kMaxSizeBytes = 64UZ * 1024 * 1024;
@@ -69,13 +87,14 @@ struct MergeColumn {
     std::vector<Tier> Tiers = std::ranges::to<std::vector>(kDefaultTiers);
 
     /// Parse the options from a JSON.
-    static auto FromJson(std::string_view json) -> OptionsView;
+    static auto FromJson(std::string_view json) -> Options;
   };
 
   constexpr static auto kName = "smolqlite_column";
 
-  auto operator()(std::string_view table, std::string_view column,
-                  std::string_view options_json) const -> std::string_view;
+  auto operator()(sqlextpp::Context& ctx, std::string_view table,
+                  std::string_view column, std::string_view options_json) const
+      -> std::string_view;
 };
 
 }  // namespace smolqlite::fxns

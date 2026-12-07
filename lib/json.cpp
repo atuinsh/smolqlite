@@ -2,13 +2,11 @@
 
 #include <yyjson.h>
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <format>
 #include <new>
 #include <optional>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -106,12 +104,8 @@ Object::Object(const yyjson_val* value, std::string path)
   }
 }
 
-void Object::RejectUnknownKeys(std::span<const std::string_view> known) const {
-  for (const Member& member : *this) {
-    if (!std::ranges::contains(known, member.Key)) {
-      Fail(path_, "unknown key {:?}", member.Key);
-    }
-  }
+auto Object::Path() const noexcept -> const std::string& {
+  return path_;
 }
 
 auto Object::Path(std::string_view key) const -> std::string {
