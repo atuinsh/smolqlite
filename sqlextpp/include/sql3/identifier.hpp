@@ -10,6 +10,8 @@ namespace sqlextpp {
 struct Identifier {
   [[nodiscard]] explicit Identifier(std::string name);
 
+  [[nodiscard]] auto Quoted() const -> std::string;
+
   // NOLINTNEXTLINE(*-explicit-constructor)
   constexpr explicit(false) operator std::string_view() const noexcept {
     return name_;

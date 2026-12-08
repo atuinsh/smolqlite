@@ -369,8 +369,13 @@ void MergeColumn::operator()(
 
   const std::int64_t config_id = insert_config();
 
-  const std::string inline_column = sqlextpp::QuoteIdentifier(
-      std::format(kInlineColumnName, target.Merged.Name));
+  const std::string table_name =
+      sqlextpp::Identifier{target.Table.Name}.Quoted();
+  const std::string merged_column =
+      sqlextpp::Identifier{target.Merged.Name}.Quoted();
+  const std::string inline_column =
+      sqlextpp::Identifier{std::format(kInlineColumnName, target.Merged.Name)}
+          .Quoted();
 
   const auto read_entries = [&db, &target] -> std::vector<SchemaEntry> {
     const auto read_entry = [](const sqlextpp::Query& row) -> SchemaEntry {
@@ -401,10 +406,8 @@ void MergeColumn::operator()(
   const auto entries_before = read_entries();
   const auto mentions_before = count_mentions();
 
-  db.Exec(std::format("ALTER TABLE main.{} RENAME COLUMN {} TO {}",
-                      sqlextpp::QuoteIdentifier(target.Table.Name),
-                      sqlextpp::QuoteIdentifier(target.Merged.Name),
-                      inline_column)
+  db.Exec(std::format("ALTER TABLE main.{} RENAME COLUMN {} TO {}", table_name,
+                      merged_column, inline_column)
               .c_str());
 
   const auto entries_after = read_entries();
@@ -424,25 +427,24 @@ void MergeColumn::operator()(
 
   const std::string type =
       target.Merged.Type
-          .transform([](std::string_view type) -> std::string {
-            return std::format(" {}", sqlextpp::QuoteIdentifier(type));
+          .transform([](const std::string& type) -> std::string {
+            return std::format(" {}", sqlextpp::Identifier{type}.Quoted());
           })
           .value_or("");
   const std::string collation =
       target.Merged.Collation
-          .transform([](std::string_view collation) -> std::string {
+          .transform([](const std::string& collation) -> std::string {
             return std::format(" COLLATE {}",
-                               sqlextpp::QuoteIdentifier(collation));
+                               sqlextpp::Identifier{collation}.Quoted());
           })
           .value_or("");
 
   db.Exec(std::format("ALTER TABLE main.{} ADD COLUMN {}{}{} GENERATED ALWAYS "
                       "AS (_merge_read({}, {}, {}, {})) VIRTUAL",
-                      sqlextpp::QuoteIdentifier(target.Table.Name),
-                      sqlextpp::QuoteIdentifier(target.Merged.Name), type,
-                      collation, config_id, inline_column,
-                      sqlextpp::QuoteIdentifier(target.Group.Name),
-                      sqlextpp::QuoteIdentifier(target.Order.Name))
+                      table_name, merged_column, type, collation, config_id,
+                      inline_column,
+                      sqlextpp::Identifier{target.Group.Name}.Quoted(),
+                      sqlextpp::Identifier{target.Order.Name}.Quoted())
               .c_str());
 
   std::move(transaction).Commit();
