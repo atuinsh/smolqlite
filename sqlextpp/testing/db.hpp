@@ -25,6 +25,11 @@ class Db final {
 
   [[nodiscard]] auto Get() const noexcept -> sqlite3*;
 
+  /// Load the extension at `path` through its `entry` point.
+  ///
+  /// @throws std::runtime_error with sqlite's message if loading fails.
+  void Load(const char* path, const char* entry) const;
+
   /// @throws std::runtime_error with sqlite's message if `sql` fails.
   void Exec(const char* sql) const;
 

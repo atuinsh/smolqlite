@@ -9,7 +9,7 @@ sources.
 
 _TARGETS = cli_args.list(cli_args.string(), default = ["//..."], doc = "Target patterns to test.")
 
-_IGNORED = "^buck-out/|(^|/)test(ing)?/"
+_IGNORED = "^buck-out/|(^|/)(test|testing)/"
 
 def _report_impl(ctx: bxl.Context):
   modifiers = ctx.modifiers + ["constraints//:coverage[llvm]"]
@@ -26,10 +26,10 @@ def _report_impl(ctx: bxl.Context):
     if not test:
       continue
     path = [label.cell, label.package, label.name + ".profraw"]
-    profile = actions.declare_output("/".join([part for part in path if part]))
+    profile = actions.declare_output("/".join([part for part in path if part]), dir = True)
     actions.run(
       test.command,
-      env = dict(test.env, LLVM_PROFILE_FILE = profile.as_output()),
+      env = dict(test.env, LLVM_PROFILE_FILE = cmd_args(profile.as_output(), format = "{}/%m.profraw")),
       category = "coverage_test",
       identifier = str(label.raw_target()),
     )
@@ -38,6 +38,11 @@ def _report_impl(ctx: bxl.Context):
 
   if not binaries:
     fail("no tests in {}".format(ctx.cli_args.targets))
+
+  query = ctx.cquery()
+  shared = query.attrfilter("preferred_linkage", "shared", query.kind("cxx_library", query.deps(targets)))
+  for result in ctx.analysis(shared).values():
+    binaries.append(result.providers()[DefaultInfo].sub_targets["shared"][DefaultInfo].default_outputs[0])
 
   profdata = actions.declare_output("coverage.profdata")
   actions.run(

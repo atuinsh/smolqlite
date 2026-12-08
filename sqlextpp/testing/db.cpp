@@ -16,6 +16,10 @@ namespace sqlextpp::testing {
 
 namespace {
 
+struct Free {
+  void operator()(char* ptr) const noexcept { sqlite3_free(ptr); }
+};
+
 struct Finalize {
   void operator()(sqlite3_stmt* stmt) const noexcept { sqlite3_finalize(stmt); }
 };
@@ -46,6 +50,20 @@ Db::~Db() {
 
 auto Db::Get() const noexcept -> sqlite3* {
   return db_;
+}
+
+void Db::Load(const char* path, const char* entry) const {
+  if (sqlite3_db_config(db_, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 1,
+                        nullptr) != SQLITE_OK) {
+    throw std::runtime_error{sqlite3_errmsg(db_)};
+  }
+
+  char* raw = nullptr;
+  const int err = sqlite3_load_extension(db_, path, entry, &raw);
+  const std::unique_ptr<char, Free> error{raw};
+  if (err != SQLITE_OK) {
+    throw std::runtime_error{error ? error.get() : sqlite3_errstr(err)};
+  }
 }
 
 void Db::Exec(const char* sql) const {

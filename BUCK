@@ -52,3 +52,17 @@ cxx_test(
     "third_party//catch2:catch2",
   ],
 )
+
+cxx_test(
+  name = "e2e",
+  srcs = glob(["test/e2e/**/*.cpp"]),
+  env = {"SMOLQLITE_EXTENSION": "$(location :smolqlite[shared])"},
+  headers = {
+    path.removeprefix("test/"): path
+    for path in glob(["test/e2e/**/*.hpp"])
+  },
+  deps = [
+    "//sqlextpp:testing",
+    "third_party//catch2:catch2",
+  ],
+)
