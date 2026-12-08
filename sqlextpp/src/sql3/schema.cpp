@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/utils.hpp"
@@ -36,6 +38,12 @@ SELECT name, origin, "unique", partial FROM pragma_index_list(?2, ?1)
 
 constexpr std::string_view kIndexKeysSql = R"(
 SELECT cid, coll FROM pragma_index_xinfo(?2, ?1) WHERE key ORDER BY seqno)";
+
+constexpr std::string_view kDatabasesSql =
+    "SELECT name FROM pragma_database_list ORDER BY seq";
+
+constexpr std::string_view kObjectsSql =
+    "SELECT type, name, sql FROM {}.sqlite_schema ORDER BY type, name";
 
 constexpr std::array kTableKinds = {
     TableKind::kTable,
@@ -259,6 +267,64 @@ auto TableSchema::EnforcesUnique(
   const auto alias = RowidAlias();
   return (alias.has_value() && std::ranges::contains(columns, alias->Idx)) ||
          std::ranges::any_of(Indexes, covers);
+}
+
+auto DatabaseSchema::FromDb(const Sqlite3& db) -> DatabaseSchema {
+  const auto read_objects =
+      [&db](const Query& database) -> std::vector<SchemaObject> {
+    const std::string schema{database.Text(0).value_or("")};
+    const auto read_object = [&schema](const Query& row) -> SchemaObject {
+      return {
+          .Schema = schema,
+          .Type = std::string{row.Text(0).value_or("")},
+          .Name = std::string{row.Text(1).value_or("")},
+          .Sql = row.Text(2).transform([](std::string_view sql) -> std::string {
+            return std::string{sql};
+          }),
+      };
+    };
+
+    auto objects =
+        db.Prepare(std::format(kObjectsSql, Identifier{schema}.Quoted()));
+    return objects.Rows() | std::views::transform(read_object) |
+           std::ranges::to<std::vector>();
+  };
+
+  auto databases = db.Prepare(kDatabasesSql);
+  return {
+      .Objects = databases.Rows() | std::views::transform(read_objects) |
+                 std::views::join | std::ranges::to<std::vector>(),
+  };
+}
+
+auto DatabaseSchema::Changed(const DatabaseSchema& after) const
+    -> std::vector<SchemaChange> {
+  const auto change =
+      [&after](const SchemaObject& before) -> std::optional<SchemaChange> {
+    const auto found = std::ranges::find_if(
+        after.Objects, [&before](const SchemaObject& object) -> bool {
+          return object.Schema == before.Schema && object.Type == before.Type &&
+                 object.Name == before.Name;
+        });
+    if (found == after.Objects.end() || found->Sql == before.Sql) {
+      return std::nullopt;
+    }
+
+    return SchemaChange{.Before = before, .After = *found};
+  };
+
+  const auto is_change = [](const std::optional<SchemaChange>& change) -> bool {
+    return change.has_value();
+  };
+
+  const auto unwrap =
+      [](const std::optional<SchemaChange>& change) -> SchemaChange {
+    return *change;
+  };
+
+  return Objects | std::views::transform(change) |
+         std::views::filter(is_change) | std::views::transform(unwrap) |
+         std::ranges::to<std::vector>();
 }
 
 }  // namespace sqlextpp

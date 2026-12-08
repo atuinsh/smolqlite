@@ -106,6 +106,27 @@ struct TableSchema {
       std::span<const ColumnIdx> columns) const noexcept -> bool;
 };
 
+struct SchemaObject {
+  std::string Schema;
+  std::string Type;
+  std::string Name;
+  std::optional<std::string> Sql;
+};
+
+struct SchemaChange {
+  const SchemaObject& Before;
+  const SchemaObject& After;
+};
+
+struct DatabaseSchema {
+  std::vector<SchemaObject> Objects;
+
+  [[nodiscard]] static auto FromDb(const Sqlite3& db) -> DatabaseSchema;
+
+  [[nodiscard]] auto Changed(const DatabaseSchema& after) const
+      -> std::vector<SchemaChange>;
+};
+
 }  // namespace sqlextpp
 
 #endif  // SQLEXTPP_SQL3_SCHEMA_HPP
