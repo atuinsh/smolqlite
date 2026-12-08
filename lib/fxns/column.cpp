@@ -48,7 +48,7 @@ constexpr std::string_view kRowid = "rowid";
 constexpr std::string_view kInlineColumnName = "{}_inline";
 
 constexpr const char* kCreateConfigSql = R"(
-CREATE TABLE IF NOT EXISTS main._merge_config(
+CREATE TABLE IF NOT EXISTS main._smolqlite_config(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tbl TEXT NOT NULL COLLATE NOCASE,
   col TEXT NOT NULL COLLATE NOCASE,
@@ -57,10 +57,10 @@ CREATE TABLE IF NOT EXISTS main._merge_config(
   UNIQUE (tbl, col)))";
 
 constexpr std::string_view kMergedSelectSql =
-    "SELECT id FROM main._merge_config WHERE tbl = ?1 AND col = ?2";
+    "SELECT id FROM main._smolqlite_config WHERE tbl = ?1 AND col = ?2";
 
 constexpr std::string_view kInsertConfigSql = R"(
-INSERT INTO main._merge_config(tbl, col, options, format)
+INSERT INTO main._smolqlite_config(tbl, col, options, format)
 VALUES (?1, ?2, ?3, 1)
 RETURNING id)";
 
@@ -359,8 +359,8 @@ void MergeColumn::operator()(
   if (auto merged = db.Prepare(kMergedSelectSql);
       merged.Bind(schema->Name, column).Step()) {
     throw UnsupportedTable{*schema,
-                           "{} is already merged (_merge_config id {})", column,
-                           merged.Int(0)};
+                           "{} is already merged (_smolqlite_config id {})",
+                           column, merged.Int(0)};
   }
 
   const auto target = Target::Resolve(*schema, column, options);
@@ -370,8 +370,8 @@ void MergeColumn::operator()(
     auto insert = db.Prepare(kInsertConfigSql);
     if (!insert.Bind(target.Table.Name, target.Merged.Name, stored_options)
              .Step()) {
-      throw UnsupportedTable{target.Table,
-                             "a trigger on _merge_config ignored the insert"};
+      throw UnsupportedTable{
+          target.Table, "a trigger on _smolqlite_config ignored the insert"};
     }
 
     return insert.Int(0);
