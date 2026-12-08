@@ -64,6 +64,36 @@ INSERT INTO main._merge_config(tbl, col, options, format)
 VALUES (?1, ?2, ?3, 1)
 RETURNING id)";
 
+constexpr std::string_view kCreateMergeObjectsSql = R"(
+CREATE TABLE main._smolqlite_{0}_chunks(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  grp,
+  first_ord INTEGER NOT NULL,
+  last_ord INTEGER NOT NULL,
+  tier INTEGER NOT NULL,
+  data BLOB NOT NULL);
+CREATE INDEX main._smolqlite_{0}_chunks_grp
+  ON _smolqlite_{0}_chunks(grp, first_ord);
+CREATE TABLE main._smolqlite_{0}_dead(grp, ord INTEGER NOT NULL);
+CREATE INDEX main._smolqlite_{0}_inline ON {1}({2}, {3}) WHERE {4} IS NOT NULL;
+CREATE TRIGGER main._smolqlite_{0}_delete AFTER DELETE ON {1}
+WHEN OLD.{4} IS NULL
+BEGIN
+  INSERT INTO _smolqlite_{0}_dead(grp, ord) VALUES (OLD.{2}, OLD.{3});
+END;
+CREATE TRIGGER main._smolqlite_{0}_update AFTER UPDATE OF {4} ON {1}
+WHEN OLD.{4} IS NULL AND NEW.{4} IS NOT NULL
+BEGIN
+  INSERT INTO _smolqlite_{0}_dead(grp, ord) VALUES (OLD.{2}, OLD.{3});
+END;
+CREATE TRIGGER main._smolqlite_{0}_rekey BEFORE UPDATE OF {2}, {3} ON {1}
+WHEN OLD.{4} IS NULL
+ AND (NEW.{2} IS NOT OLD.{2} COLLATE BINARY
+      OR NEW.{3} IS NOT OLD.{3} COLLATE BINARY)
+BEGIN
+  SELECT RAISE(ABORT, 'smolqlite: cannot change the group or order of a merged row');
+END;)";
+
 using ColumnRef = std::reference_wrapper<const sqlextpp::ColumnSchema>;
 
 struct Rowid {};
@@ -354,6 +384,8 @@ void MergeColumn::operator()(
   const std::string inline_column =
       sqlextpp::Identifier{std::format(kInlineColumnName, target.Merged.Name)}
           .Quoted();
+  const std::string group_column = target.Group.Name.Quoted();
+  const std::string order_column = target.Order.Name.Quoted();
 
   const auto before = sqlextpp::DatabaseSchema::FromDb(db);
   db.Exec(std::format("ALTER TABLE main.{} RENAME COLUMN {} TO {}", table_name,
@@ -415,8 +447,11 @@ void MergeColumn::operator()(
   db.Exec(std::format("ALTER TABLE main.{} ADD COLUMN {}{}{} GENERATED ALWAYS "
                       "AS (_smolqlite_read({}, {}, {}, {})) VIRTUAL",
                       table_name, merged_column, type, collation, config_id,
-                      inline_column, target.Group.Name.Quoted(),
-                      target.Order.Name.Quoted())
+                      inline_column, group_column, order_column)
+              .c_str());
+
+  db.Exec(std::format(kCreateMergeObjectsSql, config_id, table_name,
+                      group_column, order_column, inline_column)
               .c_str());
 
   std::move(transaction).Commit();
