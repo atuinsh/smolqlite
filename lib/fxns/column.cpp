@@ -59,6 +59,11 @@ CREATE TABLE IF NOT EXISTS main._merge_config(
 constexpr std::string_view kMergedSelectSql =
     "SELECT id FROM main._merge_config WHERE tbl = ?1 AND col = ?2";
 
+constexpr std::string_view kInsertConfigSql = R"(
+INSERT INTO main._merge_config(tbl, col, options, format)
+VALUES (?1, ?2, ?3, 1)
+RETURNING id)";
+
 using ColumnRef = std::reference_wrapper<const sqlextpp::ColumnSchema>;
 
 struct Rowid {};
@@ -328,8 +333,21 @@ auto MergeColumn::operator()(
                            merged.Int(0)};
   }
 
-  [[maybe_unused]] const auto target =
-      Target::Resolve(*schema, column, options);
+  const auto target = Target::Resolve(*schema, column, options);
+
+  const auto insert_config = [&db, &target, &options] -> std::int64_t {
+    const std::string stored_options = options.ToJson();
+    auto insert = db.Prepare(kInsertConfigSql);
+    if (!insert.Bind(target.Table.Name, target.Merged.Name, stored_options)
+             .Step()) {
+      throw UnsupportedTable{target.Table,
+                             "a trigger on _merge_config ignored the insert"};
+    }
+
+    return insert.Int(0);
+  };
+
+  [[maybe_unused]] const std::int64_t config_id = insert_config();
 
   std::move(transaction).Commit();
 
