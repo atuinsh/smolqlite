@@ -6,19 +6,30 @@
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/functions.hpp"
+#include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/schema.hpp"
 
 namespace smolqlite::fxns {
 
-struct WriteInProgress final : public sqlextpp::exception::Base {
-  [[nodiscard]] constexpr explicit WriteInProgress(std::string_view sql)
+struct UnsupportedTable final : public sqlextpp::exception::Base {
+  template <typename... Args>
+  [[nodiscard]] constexpr UnsupportedTable(std::string_view table,
+                                           std::format_string<Args...> reason,
+                                           Args&&... args)
       : sqlextpp::exception::Base(
-            std::format("cannot invoke merge_column while a write is in "
-                        "progress ({}); call it "
-                        "from its own SELECT",
-                        sql)) {}
+            std::format("cannot merge a column of {}: {}", table,
+                        std::format(reason, std::forward<Args>(args)...))) {}
+
+  template <typename... Args>
+  [[nodiscard]] constexpr UnsupportedTable(const sqlextpp::TableSchema& table,
+                                           std::format_string<Args...> reason,
+                                           Args&&... args)
+      : UnsupportedTable(std::string_view{table.Name}, reason,
+                         std::forward<Args>(args)...) {}
 };
 
 struct TriggersNotEnabled final : public sqlextpp::exception::Base {
@@ -53,6 +64,8 @@ struct MergeColumn {
 
     static constexpr std::size_t kMaxTiers = 8;
 
+    static constexpr std::string_view kDefaultCounter = "rowid";
+
     static constexpr std::array kDefaultTiers = {
         Tier{
             .IdleTime = std::chrono::days{1},
@@ -71,17 +84,17 @@ struct MergeColumn {
     /// Rows are merged in chunks only if the group field is identical. In
     /// other words, no two rows will get merged into the same chunk unless
     /// they share the value of this column.
-    std::string Group;
+    sqlextpp::Identifier Group;
 
     /// Column that sorts rows within a group.
     ///
     /// `(Group, Order)` must be `UNIQUE NOT NULL`.
-    std::string Order;
+    sqlextpp::Identifier Order;
 
     /// A monotonically increasing column in the table.
     ///
     /// You must provide this value for tables `WITHOUT ROWID`.
-    std::string Counter = "rowid";
+    sqlextpp::Identifier Counter{std::string{kDefaultCounter}};
 
     /// The different storage tiers.
     std::vector<Tier> Tiers = std::ranges::to<std::vector>(kDefaultTiers);

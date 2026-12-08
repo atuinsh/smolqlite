@@ -40,3 +40,4 @@ CheckOptions:
   - { key: readability-function-cognitive-complexity.IgnoreMacros,  value: 1   }
   - { key: readability-identifier-length.IgnoredParameterNames,  value: '^(n|db)$' }
   - { key: readability-identifier-length.IgnoredVariableNames,   value: '^db$'     }
+  - { key: misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic, value: 1 }

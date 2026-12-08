@@ -1,0 +1,32 @@
+#ifndef SQLEXTPP_SQL3_IDENTIFIER_HPP
+#define SQLEXTPP_SQL3_IDENTIFIER_HPP
+
+#include <format>
+#include <string>
+#include <string_view>
+
+namespace sqlextpp {
+
+struct Identifier {
+  [[nodiscard]] explicit Identifier(std::string name);
+
+  // NOLINTNEXTLINE(*-explicit-constructor)
+  constexpr explicit(false) operator std::string_view() const noexcept {
+    return name_;
+  }
+
+ private:
+  std::string name_;
+};
+
+}  // namespace sqlextpp
+
+template <>
+struct std::formatter<sqlextpp::Identifier> : std::formatter<std::string_view> {
+  constexpr auto format(const sqlextpp::Identifier& identifier,
+                        auto& ctx) const {
+    return std::formatter<std::string_view>::format(identifier, ctx);
+  }
+};
+
+#endif  // SQLEXTPP_SQL3_IDENTIFIER_HPP

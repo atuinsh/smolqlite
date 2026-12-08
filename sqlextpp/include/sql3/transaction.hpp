@@ -16,7 +16,7 @@ struct Transaction {
 
   ~Transaction();
 
-  void Commit();
+  void Commit() &&;
 
  private:
   struct Sql {

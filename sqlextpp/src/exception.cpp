@@ -7,6 +7,8 @@
 #include <new>
 #include <string_view>
 
+#include "sqlextpp/sql3/statement.hpp"
+
 namespace sqlextpp {
 
 namespace exception {
@@ -31,6 +33,15 @@ constexpr auto StorageClass(int type) noexcept -> std::string_view {
 }
 
 }  // namespace
+
+InvalidIdentifier::InvalidIdentifier(std::string_view reason)
+    : Base(std::format("invalid identifier: {}", reason)) {}
+
+WriteInProgress::WriteInProgress(std::string_view function,
+                                 const Statement& writer)
+    : Base(std::format("cannot invoke {} while a write is in progress ({}); "
+                       "call it from its own SELECT",
+                       function, writer.Sql())) {}
 
 TypeMismatch::TypeMismatch(int expected, int actual)
     : Base(std::format("expected {}, got {}", StorageClass(expected),

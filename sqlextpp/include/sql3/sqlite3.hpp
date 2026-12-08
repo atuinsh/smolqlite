@@ -4,9 +4,12 @@
 #include <sqlite3ext.h>
 
 #include <new>
+#include <optional>
+#include <string_view>
 
 #include "client_data.hpp"
 #include "db_config.hpp"
+#include "query.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/trampoline.hpp"
@@ -44,11 +47,15 @@ struct Sqlite3 {
   }
 
   [[nodiscard]] auto
-  IsAutocommit() const noexcept -> bool;
+  ActiveWriter() const noexcept -> std::optional<Statement>;
+
+  [[nodiscard]] auto IsAutocommit() const noexcept -> bool;
 
   void Exec(const char* sql);
 
   [[nodiscard]] auto TryExec(const char* sql) noexcept -> bool;
+
+  [[nodiscard]] auto Prepare(std::string_view sql) const -> Query;
 
   template <typename T>
   [[nodiscard]] constexpr auto DbConfig(DbConfigKey<T> key) const -> T {
@@ -85,6 +92,8 @@ struct Sqlite3 {
   }
 
  private:
+  friend struct TableSchema;
+
   template <typename T>
   [[nodiscard]] constexpr auto ExchangeDbConfig(DbConfigKey<T> key,
                                                 int value) const -> T {

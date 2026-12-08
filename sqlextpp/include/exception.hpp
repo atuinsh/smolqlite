@@ -20,6 +20,8 @@
 
 namespace sqlextpp {
 
+struct Statement;
+
 namespace exception {
 
 /// Base error for all sqlextpp errors.
@@ -77,6 +79,22 @@ struct Sqlite final : public Base {
 
 struct UnsupportedDbConfig final : public Base {
   [[nodiscard]] explicit UnsupportedDbConfig(int option);
+};
+
+struct InvalidIdentifier final : public Base {
+  [[nodiscard]] explicit InvalidIdentifier(std::string_view reason);
+};
+
+struct WriteInProgress final : public Base {
+  [[nodiscard]] WriteInProgress(std::string_view function,
+                                const Statement& writer);
+};
+
+struct UnknownPragmaValue final : public Base {
+  template <typename T>
+  [[nodiscard]] constexpr UnknownPragmaValue(std::string_view column,
+                                             const T& value)
+      : Base(std::format("unknown {} '{}'", column, value)) {}
 };
 
 }  // namespace exception
