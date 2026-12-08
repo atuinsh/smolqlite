@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include "sqlextpp/sql3/identifier.hpp"
+
 namespace sqlextpp {
 
 struct Sqlite3;
@@ -57,7 +59,7 @@ struct ColumnIdx {
 
 struct ColumnSchema {
   ColumnIdx Idx;
-  std::string Name;
+  Identifier Name;
   std::optional<std::string> Type;
   std::optional<std::string> Collation;
   bool NotNull;
@@ -86,7 +88,7 @@ struct IndexSchema {
 
 struct TableSchema {
   std::string Schema;
-  std::string Name;
+  Identifier Name;
   TableKind Kind;
   bool WithoutRowid;
   std::vector<ColumnSchema> Columns;
@@ -104,6 +106,27 @@ struct TableSchema {
 
   [[nodiscard]] auto EnforcesUnique(
       std::span<const ColumnIdx> columns) const noexcept -> bool;
+};
+
+struct SchemaObject {
+  std::string Schema;
+  std::string Type;
+  std::string Name;
+  std::optional<std::string> Sql;
+};
+
+struct SchemaChange {
+  const SchemaObject& Before;
+  const SchemaObject& After;
+};
+
+struct DatabaseSchema {
+  std::vector<SchemaObject> Objects;
+
+  [[nodiscard]] static auto FromDb(const Sqlite3& db) -> DatabaseSchema;
+
+  [[nodiscard]] auto Changed(const DatabaseSchema& after) const
+      -> std::vector<SchemaChange>;
 };
 
 }  // namespace sqlextpp

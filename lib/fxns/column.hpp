@@ -101,13 +101,14 @@ struct MergeColumn {
 
     /// Parse the options from a JSON.
     static auto FromJson(std::string_view json) -> Options;
+
+    [[nodiscard]] auto ToJson() const -> std::string;
   };
 
   constexpr static auto kName = "smolqlite_column";
 
-  auto operator()(sqlextpp::Context& ctx, std::string_view table,
-                  std::string_view column, std::string_view options_json) const
-      -> std::string_view;
+  void operator()(sqlextpp::Context& ctx, std::string_view table,
+                  std::string_view column, std::string_view options_json) const;
 };
 
 }  // namespace smolqlite::fxns

@@ -1,20 +1,21 @@
 #include "read.hpp"
-#include <stdexcept>
+
+#include <optional>
 
 namespace smolqlite::fxns::priv {
 
-auto Read::operator()(sqlextpp::Context& /*ctx*/, std::int64_t /*rowId*/,
-                      std::optional<std::string_view> inlineColumn,
-                      sqlextpp::AnyValue /*group*/,
-                      sqlextpp::AnyValue /*ord*/) const
-    -> std::optional<std::string_view> {
+auto Read::operator()(sqlextpp::Context& /*ctx*/, std::int64_t /*configId*/,
+                      std::optional<sqlextpp::AnyValue> inlineColumn,
+                      std::optional<sqlextpp::AnyValue> /*group*/,
+                      std::optional<sqlextpp::AnyValue> /*ord*/) const
+    -> std::optional<sqlextpp::AnyValue> {
   // If the inline value contains data, let's just return that.
-  if (inlineColumn.has_value()) {
+  if (inlineColumn) {
     return inlineColumn;
   }
 
   // TODO(markovejnovic): implement
-  throw std::runtime_error{"not implemented"};
+  return std::nullopt;
 }
 
 }  // namespace smolqlite::fxns::priv

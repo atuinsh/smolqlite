@@ -50,6 +50,8 @@ struct OutdatedSqlite : public Base {
 struct TypeMismatch : public Base {
   [[nodiscard]] TypeMismatch(int expected, int actual);
 
+  [[nodiscard]] TypeMismatch(std::string_view expected, int actual);
+
   [[nodiscard]] TypeMismatch(std::size_t argument, const TypeMismatch& cause);
 };
 

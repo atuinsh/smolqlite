@@ -48,7 +48,7 @@ constexpr std::string_view kRowid = "rowid";
 constexpr std::string_view kInlineColumnName = "{}_inline";
 
 constexpr const char* kCreateConfigSql = R"(
-CREATE TABLE IF NOT EXISTS main._merge_config(
+CREATE TABLE IF NOT EXISTS main._smolqlite_config(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tbl TEXT NOT NULL COLLATE NOCASE,
   col TEXT NOT NULL COLLATE NOCASE,
@@ -57,7 +57,44 @@ CREATE TABLE IF NOT EXISTS main._merge_config(
   UNIQUE (tbl, col)))";
 
 constexpr std::string_view kMergedSelectSql =
-    "SELECT id FROM main._merge_config WHERE tbl = ?1 AND col = ?2";
+    "SELECT id FROM main._smolqlite_config WHERE tbl = ?1 AND col = ?2";
+
+constexpr std::string_view kInsertConfigSql = R"(
+INSERT INTO main._smolqlite_config(tbl, col, options, format)
+VALUES (?1, ?2, ?3, 1)
+RETURNING id)";
+
+constexpr std::string_view kCreateMergeObjectsSql = R"(
+CREATE TABLE main._smolqlite_{0}_chunks(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  grp,
+  first_ord INTEGER NOT NULL,
+  last_ord INTEGER NOT NULL,
+  tier INTEGER NOT NULL,
+  data BLOB NOT NULL);
+CREATE INDEX main._smolqlite_{0}_chunks_grp
+  ON _smolqlite_{0}_chunks(grp, first_ord);
+CREATE TABLE main._smolqlite_{0}_dead(grp, ord INTEGER NOT NULL);
+CREATE INDEX main._smolqlite_{0}_inline ON {1}({2}, {3}) WHERE {4} IS NOT NULL;
+CREATE TRIGGER main._smolqlite_{0}_delete AFTER DELETE ON {1}
+WHEN OLD.{4} IS NULL
+BEGIN
+  INSERT INTO _smolqlite_{0}_dead(grp, ord) VALUES (OLD.{2}, OLD.{3});
+END;
+CREATE TRIGGER main._smolqlite_{0}_update AFTER UPDATE OF {4} ON {1}
+WHEN OLD.{4} IS NULL AND NEW.{4} IS NOT NULL
+BEGIN
+  INSERT INTO _smolqlite_{0}_dead(grp, ord) VALUES (OLD.{2}, OLD.{3});
+END;
+CREATE TRIGGER main._smolqlite_{0}_rekey BEFORE UPDATE OF {2}, {3} ON {1}
+WHEN OLD.{4} IS NULL
+ AND (NEW.{2} IS NOT OLD.{2} COLLATE BINARY
+      OR NEW.{3} IS NOT OLD.{3} COLLATE BINARY)
+ AND EXISTS (SELECT 1 FROM _smolqlite_{0}_chunks
+             WHERE grp = OLD.{2} AND OLD.{3} BETWEEN first_ord AND last_ord)
+BEGIN
+  SELECT RAISE(ABORT, 'smolqlite: cannot change the group or order of a merged row');
+END;)";
 
 using ColumnRef = std::reference_wrapper<const sqlextpp::ColumnSchema>;
 
@@ -278,10 +315,30 @@ auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
   }
 }
 
-auto MergeColumn::operator()(
+auto MergeColumn::Options::ToJson() const -> std::string {
+  json::Writer writer;
+
+  const auto write_tier = [&writer](const Tier& tier) -> json::Writer::Value {
+    const auto idle_time_ms = static_cast<std::uint64_t>(tier.IdleTime.count());
+    return writer.Object({
+        {kIdleTimeMs, writer.Number(idle_time_ms)},
+        {kChunkSizeBytes, writer.Number(tier.ChunkSizeBytes)},
+        {kLevel, writer.Number(static_cast<std::uint64_t>(tier.Level))},
+    });
+  };
+
+  return writer.Write(writer.Object({
+      {kGroup, writer.String(Group)},
+      {kOrder, writer.String(Order)},
+      {kCounter, writer.String(Counter)},
+      {kTiers, writer.Array(Tiers | std::views::transform(write_tier))},
+  }));
+}
+
+void MergeColumn::operator()(
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     sqlextpp::Context& ctx, std::string_view table, std::string_view column,
-    std::string_view options_json) const -> std::string_view {
+    std::string_view options_json) const {
   auto db = ctx.Db();
   if (const auto writer = db.ActiveWriter()) {
     throw sqlextpp::exception::WriteInProgress{kName, *writer};
@@ -304,16 +361,102 @@ auto MergeColumn::operator()(
   if (auto merged = db.Prepare(kMergedSelectSql);
       merged.Bind(schema->Name, column).Step()) {
     throw UnsupportedTable{*schema,
-                           "{} is already merged (_merge_config id {})", column,
-                           merged.Int(0)};
+                           "{} is already merged (_smolqlite_config id {})",
+                           column, merged.Int(0)};
   }
 
-  [[maybe_unused]] const auto target =
-      Target::Resolve(*schema, column, options);
+  const auto target = Target::Resolve(*schema, column, options);
+
+  const auto insert_config = [&db, &target, &options] -> std::int64_t {
+    const std::string stored_options = options.ToJson();
+    auto insert = db.Prepare(kInsertConfigSql);
+    if (!insert.Bind(target.Table.Name, target.Merged.Name, stored_options)
+             .Step()) {
+      throw UnsupportedTable{
+          target.Table, "a trigger on _smolqlite_config ignored the insert"};
+    }
+
+    return insert.Int(0);
+  };
+
+  const std::int64_t config_id = insert_config();
+
+  const std::string table_name = target.Table.Name.Quoted();
+  const std::string merged_column = target.Merged.Name.Quoted();
+  const std::string inline_column =
+      sqlextpp::Identifier{std::format(kInlineColumnName, target.Merged.Name)}
+          .Quoted();
+  const std::string group_column = target.Group.Name.Quoted();
+  const std::string order_column = target.Order.Name.Quoted();
+
+  const auto before = sqlextpp::DatabaseSchema::FromDb(db);
+  db.Exec(std::format("ALTER TABLE main.{} RENAME COLUMN {} TO {}", table_name,
+                      merged_column, inline_column)
+              .c_str());
+  const auto after = sqlextpp::DatabaseSchema::FromDb(db);
+
+  const auto is_table =
+      [&target](const sqlextpp::SchemaChange& change) -> bool {
+    return change.Before.Schema == "main" && change.Before.Type == "table" &&
+           change.Before.Name == std::string_view{target.Table.Name};
+  };
+
+  const auto changes = before.Changed(after);
+  if (const auto other = std::ranges::find_if_not(changes, is_table);
+      other != changes.end()) {
+    const auto& [schema, type, name, sql] = other->After;
+    if (type == "table") {
+      throw UnsupportedTable{target.Table, "table {}.{} uses {}", schema, name,
+                             target.Merged.Name};
+    }
+
+    throw UnsupportedTable{
+        target.Table, "{} {}.{} uses {}; drop it, merge, then create it again",
+        type,         schema,
+        name,         target.Merged.Name};
+  }
+
+  const auto mentions =
+      [&inline_column](const sqlextpp::SchemaObject& object) -> std::ptrdiff_t {
+    return std::ranges::distance(std::views::split(
+               object.Sql.value_or(""), std::string_view{inline_column})) -
+           1;
+  };
+
+  if (const auto table = std::ranges::find_if(changes, is_table);
+      table == changes.end() ||
+      mentions(table->After) != mentions(table->Before) + 1) {
+    throw UnsupportedTable{
+        target.Table,
+        "{} is used by a generated column, constraint or foreign key",
+        target.Merged.Name};
+  }
+
+  const std::string type =
+      target.Merged.Type
+          .transform([](const std::string& type) -> std::string {
+            return std::format(" {}", sqlextpp::Identifier{type}.Quoted());
+          })
+          .value_or("");
+  const std::string collation =
+      target.Merged.Collation
+          .transform([](const std::string& collation) -> std::string {
+            return std::format(" COLLATE {}",
+                               sqlextpp::Identifier{collation}.Quoted());
+          })
+          .value_or("");
+
+  db.Exec(std::format("ALTER TABLE main.{} ADD COLUMN {}{}{} GENERATED ALWAYS "
+                      "AS (_smolqlite_read({}, {}, {}, {})) VIRTUAL",
+                      table_name, merged_column, type, collation, config_id,
+                      inline_column, group_column, order_column)
+              .c_str());
+
+  db.Exec(std::format(kCreateMergeObjectsSql, config_id, table_name,
+                      group_column, order_column, inline_column)
+              .c_str());
 
   std::move(transaction).Commit();
-
-  return "";
 }
 
 }  // namespace smolqlite::fxns

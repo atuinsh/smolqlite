@@ -9,8 +9,8 @@
 
 namespace sqlextpp {
 
-struct AnyValue : std::variant<std::monostate, std::int64_t, double,
-                               std::string_view, std::span<const std::byte>> {
+struct AnyValue : std::variant<std::int64_t, double, std::string_view,
+                               std::span<const std::byte>> {
   using variant::variant;
 };
 
