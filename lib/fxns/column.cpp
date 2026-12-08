@@ -367,7 +367,7 @@ auto MergeColumn::operator()(
     return insert.Int(0);
   };
 
-  [[maybe_unused]] const std::int64_t config_id = insert_config();
+  const std::int64_t config_id = insert_config();
 
   const std::string inline_column = sqlextpp::QuoteIdentifier(
       std::format(kInlineColumnName, target.Merged.Name));
@@ -421,6 +421,29 @@ auto MergeColumn::operator()(
         "{} is used by a generated column, constraint or foreign key",
         target.Merged.Name};
   }
+
+  const std::string type =
+      target.Merged.Type
+          .transform([](std::string_view type) -> std::string {
+            return std::format(" {}", sqlextpp::QuoteIdentifier(type));
+          })
+          .value_or("");
+  const std::string collation =
+      target.Merged.Collation
+          .transform([](std::string_view collation) -> std::string {
+            return std::format(" COLLATE {}",
+                               sqlextpp::QuoteIdentifier(collation));
+          })
+          .value_or("");
+
+  db.Exec(std::format("ALTER TABLE main.{} ADD COLUMN {}{}{} GENERATED ALWAYS "
+                      "AS (_merge_read({}, {}, {}, {})) VIRTUAL",
+                      sqlextpp::QuoteIdentifier(target.Table.Name),
+                      sqlextpp::QuoteIdentifier(target.Merged.Name), type,
+                      collation, config_id, inline_column,
+                      sqlextpp::QuoteIdentifier(target.Group.Name),
+                      sqlextpp::QuoteIdentifier(target.Order.Name))
+              .c_str());
 
   std::move(transaction).Commit();
 
