@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -310,7 +311,7 @@ auto MergeColumn::operator()(
   [[maybe_unused]] const auto target =
       Target::Resolve(*schema, column, options);
 
-  transaction.Commit();
+  std::move(transaction).Commit();
 
   return "";
 }

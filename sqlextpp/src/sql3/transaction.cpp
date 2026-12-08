@@ -21,7 +21,7 @@ Transaction::~Transaction() {
   static_cast<void>(db_.TryExec(sql_.Rollback.c_str()));
 }
 
-void Transaction::Commit() {
+void Transaction::Commit() && {
   db_.Exec(sql_.Commit.c_str());
   committed_ = true;
 }
