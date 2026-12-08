@@ -47,7 +47,7 @@ constexpr std::string_view kRowid = "rowid";
 constexpr std::string_view kInlineColumnName = "{}_inline";
 
 constexpr const char* kCreateConfigSql = R"(
-CREATE TABLE IF NOT EXISTS _merge_config(
+CREATE TABLE IF NOT EXISTS main._merge_config(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tbl TEXT NOT NULL COLLATE NOCASE,
   col TEXT NOT NULL COLLATE NOCASE,
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS _merge_config(
   UNIQUE (tbl, col)))";
 
 constexpr std::string_view kMergedSelectSql =
-    "SELECT id FROM _merge_config WHERE tbl = ?1 AND col = ?2";
+    "SELECT id FROM main._merge_config WHERE tbl = ?1 AND col = ?2";
 
 using ColumnRef = std::reference_wrapper<const sqlextpp::ColumnSchema>;
 
