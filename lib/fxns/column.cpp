@@ -43,40 +43,8 @@ constexpr std::array kTierKeys = {kIdleTimeMs, kChunkSizeBytes, kLevel};
 constexpr auto kMaxIdleTimeMs =
     static_cast<std::uint64_t>(std::chrono::milliseconds::max().count());
 
-void RejectUnorderedTiers(const json::Array& array,
-                          std::span<const MergeColumn::Options::Tier> tiers) {
-  const auto objects =
-      array | std::views::transform(&json::Value::As<json::Object>);
-
-  for (const auto& [previous, current] :
-       std::views::zip(objects, tiers) | std::views::pairwise) {
-    const auto& [previous_object, previous_tier] = previous;
-    const auto& [object, tier] = current;
-
-    if (tier.IdleTime <= previous_tier.IdleTime) {
-      throw json::Error{
-          object.Path(kIdleTimeMs),
-          "expected more than {} ({}), got {}",
-          previous_object.Path(kIdleTimeMs),
-          previous_tier.IdleTime.count(),
-          tier.IdleTime.count(),
-      };
-    }
-
-    if (tier.ChunkSizeBytes < previous_tier.ChunkSizeBytes) {
-      throw json::Error{
-          object.Path(kChunkSizeBytes),
-          "expected at least {} ({}), got {}",
-          previous_object.Path(kChunkSizeBytes),
-          previous_tier.ChunkSizeBytes,
-          tier.ChunkSizeBytes,
-      };
-    }
-  }
-}
-
 constexpr std::string_view kRowid = "rowid";
-constexpr std::string_view kInlineSuffix = "_inline";
+constexpr std::string_view kInlineColumnName = "{}_inline";
 
 constexpr const char* kCreateConfigSql = R"(
 CREATE TABLE IF NOT EXISTS _merge_config(
@@ -87,7 +55,7 @@ CREATE TABLE IF NOT EXISTS _merge_config(
   format INTEGER NOT NULL,
   UNIQUE (tbl, col)))";
 
-constexpr std::string_view kMergedSql =
+constexpr std::string_view kMergedSelectSql =
     "SELECT id FROM _merge_config WHERE tbl = ?1 AND col = ?2";
 
 using ColumnRef = std::reference_wrapper<const sqlextpp::ColumnSchema>;
@@ -140,6 +108,7 @@ struct Target {
         .Counter = read_counter(),
     };
     target.RejectUnsupported();
+
     return target;
   }
 
@@ -176,20 +145,22 @@ struct Target {
                              Merged.Name};
     }
 
-    if (Table.Column(std::format("{}{}", Merged.Name, kInlineSuffix))) {
-      throw UnsupportedTable{Table, "a column named {}{} already exists",
-                             Merged.Name, kInlineSuffix};
+    if (const auto inline_column = std::format(kInlineColumnName, Merged.Name);
+        Table.Column(inline_column)) {
+      throw UnsupportedTable{Table, "a column named {} already exists",
+                             inline_column};
     }
 
-    const std::array keys = {&Group, &Order};
+    const std::array<ColumnRef, 2> keys = {Group, Order};
     const auto* const nullable = std::ranges::find_if(
-        keys, [&is_rowid](const sqlextpp::ColumnSchema* key) -> bool {
-          return !key->NotNull && !is_rowid(*key);
+        keys, [&is_rowid](const sqlextpp::ColumnSchema& key) -> bool {
+          return !key.NotNull && !is_rowid(key);
         });
+
     if (nullable != keys.end()) {
       throw UnsupportedTable{Table,
                              "{} allows NULL; group and order must be NOT NULL",
-                             (*nullable)->Name};
+                             nullable->get().Name};
     }
 
     if (!Table.EnforcesUnique(std::array{Group.Idx, Order.Idx})) {
@@ -236,8 +207,40 @@ auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
     };
   };
 
-  const auto read_tiers =
-      [&read_tier](const json::Array& array) -> std::vector<Tier> {
+  const auto reject_unordered_tiers = [](const json::Array& array,
+                                         std::span<const Tier> tiers) -> void {
+    const auto objects =
+        array | std::views::transform(&json::Value::As<json::Object>);
+
+    for (const auto& [previous, current] :
+         std::views::zip(objects, tiers) | std::views::pairwise) {
+      const auto& [previous_object, previous_tier] = previous;
+      const auto& [object, tier] = current;
+
+      if (tier.IdleTime <= previous_tier.IdleTime) {
+        throw json::Error{
+            object.Path(kIdleTimeMs),
+            "expected more than {} ({}), got {}",
+            previous_object.Path(kIdleTimeMs),
+            previous_tier.IdleTime.count(),
+            tier.IdleTime.count(),
+        };
+      }
+
+      if (tier.ChunkSizeBytes < previous_tier.ChunkSizeBytes) {
+        throw json::Error{
+            object.Path(kChunkSizeBytes),
+            "expected at least {} ({}), got {}",
+            previous_object.Path(kChunkSizeBytes),
+            previous_tier.ChunkSizeBytes,
+            tier.ChunkSizeBytes,
+        };
+      }
+    }
+  };
+
+  const auto read_tiers = [&read_tier, &reject_unordered_tiers](
+                              const json::Array& array) -> std::vector<Tier> {
     if (array.Size() == 0 || array.Size() > kMaxTiers) {
       throw json::Error{
           array.Path(),
@@ -250,7 +253,7 @@ auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
     auto tiers = array | std::views::transform(&json::Value::As<json::Object>) |
                  std::views::transform(read_tier) |
                  std::ranges::to<std::vector>();
-    RejectUnorderedTiers(array, tiers);
+    reject_unordered_tiers(array, tiers);
     return tiers;
   };
 
@@ -297,7 +300,7 @@ auto MergeColumn::operator()(
   }
 
   db.Exec(kCreateConfigSql);
-  if (auto merged = db.Prepare(kMergedSql);
+  if (auto merged = db.Prepare(kMergedSelectSql);
       merged.Bind(schema->Name, column).Step()) {
     throw UnsupportedTable{*schema,
                            "{} is already merged (_merge_config id {})", column,
