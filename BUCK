@@ -10,26 +10,44 @@ export_file(
 )
 
 cxx_library(
-  name = "smolqlite",
-  srcs = glob(["lib/**/*.cpp"]),
-  header_namespace = "smolqlite",
-  headers = {
+  name = "lib",
+  srcs = glob(["lib/**/*.cpp"], exclude = ["lib/smolqlite.cpp"]),
+  exported_deps = [
+    "//sqlextpp:sqlextpp",
+    "//tpac:tpac",
+  ],
+  exported_headers = {
     path.removeprefix("lib/"): path
     for path in glob(["lib/**/*.hpp"])
   },
-  preferred_linkage = "shared",
-  soname = "smolqlite.$(ext)",
+  header_namespace = "smolqlite",
+  preferred_linkage = "static",
   deps = [
-    "//sqlextpp:sqlextpp",
-    "//tpac:tpac",
     "third_party//sqlite:sqlite3ext",
     "third_party//yyjson:yyjson",
     "third_party//zstd:zstd",
   ],
 )
 
+cxx_library(
+  name = "smolqlite",
+  srcs = ["lib/smolqlite.cpp"],
+  preferred_linkage = "shared",
+  soname = "smolqlite.$(ext)",
+  deps = [":lib"],
+)
+
 command_alias(
   name = "sqlite",
   args = ["-cmd", ".load $(location :smolqlite[shared]) sqlite3_smolqlite_init"],
   exe = "third_party//sqlite:shell",
+)
+
+cxx_test(
+  name = "test",
+  srcs = glob(["test/**/*.cpp"]),
+  deps = [
+    ":lib",
+    "third_party//catch2:catch2",
+  ],
 )
