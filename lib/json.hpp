@@ -4,12 +4,17 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
+
+#include "sqlextpp/sql3/identifier.hpp"
 
 // NOLINTBEGIN(readability-identifier-naming)
 struct yyjson_doc;
@@ -19,7 +24,15 @@ struct yyjson_val;
 namespace smolqlite::json {
 
 struct Error final : public std::runtime_error {
-  Error(std::string_view path, std::string_view message);
+  template <typename... Args>
+  Error(std::string_view path, std::format_string<Args...> message,
+        Args&&... args)
+      : std::runtime_error(
+            Message(path, std::format(message, std::forward<Args>(args)...))) {}
+
+ private:
+  [[nodiscard]] static auto Message(std::string_view path,
+                                    std::string_view message) -> std::string;
 };
 
 namespace detail {
@@ -92,6 +105,21 @@ struct Object {
       return Require(key).As<T>();
     }
   }
+
+  template <typename T>
+  [[nodiscard]] auto BoundedField(std::string_view key, T min, T max) const
+      -> T {
+    const auto value = Field<T>(key);
+    if (value < min || value > max) {
+      throw Error{
+          Path(key), "expected between {} and {}, got {}", min, max, value,
+      };
+    }
+
+    return value;
+  }
+
+  void RequireKeys(std::span<const std::string_view> known) const;
 
   [[nodiscard]] auto Path() const noexcept -> const std::string&;
   [[nodiscard]] auto Path(std::string_view key) const -> std::string;
@@ -169,6 +197,9 @@ auto Value::As<Object>() const -> Object;
 
 template <>
 auto Value::As<Array>() const -> Array;
+
+template <>
+auto Value::As<sqlextpp::Identifier>() const -> sqlextpp::Identifier;
 
 struct Document {
   static auto Parse(std::string_view json) -> Document;

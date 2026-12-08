@@ -2,31 +2,28 @@
 
 #include <yyjson.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <format>
 #include <new>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "sqlextpp/exception.hpp"
+#include "sqlextpp/sql3/identifier.hpp"
+
 namespace smolqlite::json {
 
-namespace {
-
-template <typename... Args>
-[[noreturn]] void Fail(std::string_view path, std::format_string<Args...> fmt,
-                       Args&&... args) {
-  throw Error{path, std::format(fmt, std::forward<Args>(args)...)};
+auto Error::Message(std::string_view path, std::string_view message)
+    -> std::string {
+  return path.empty() ? std::string{message}
+                      : std::format("{}: {}", path, message);
 }
-
-}  // namespace
-
-Error::Error(std::string_view path, std::string_view message)
-    : std::runtime_error(path.empty() ? std::string{message}
-                                      : std::format("{}: {}", path, message)) {}
 
 Value::Value(const yyjson_val* value, std::string path)
     : value_(value), path_(std::move(path)) {}
@@ -34,7 +31,7 @@ Value::Value(const yyjson_val* value, std::string path)
 template <>
 auto Value::As<std::string_view>() const -> std::string_view {
   if (!yyjson_is_str(value_)) {
-    Fail(path_, "expected a string");
+    throw Error{path_, "expected a string"};
   }
 
   return {yyjson_get_str(value_), yyjson_get_len(value_)};
@@ -46,6 +43,15 @@ auto Value::As<std::string>() const -> std::string {
 }
 
 template <>
+auto Value::As<sqlextpp::Identifier>() const -> sqlextpp::Identifier {
+  try {
+    return sqlextpp::Identifier{As<std::string>()};
+  } catch (const sqlextpp::exception::InvalidIdentifier& err) {
+    throw Error{path_, "{}", err.what()};
+  }
+}
+
+template <>
 auto Value::As<std::uint64_t>() const -> std::uint64_t {
   if (yyjson_is_uint(value_)) {
     return yyjson_get_uint(value_);
@@ -54,18 +60,19 @@ auto Value::As<std::uint64_t>() const -> std::uint64_t {
   if (yyjson_is_sint(value_)) {
     const std::int64_t number = yyjson_get_sint(value_);
     if (number < 0) {
-      Fail(path_, "expected a non-negative integer, got {}", number);
+      throw Error{path_, "expected a non-negative integer, got {}", number};
     }
 
     return static_cast<std::uint64_t>(number);
   }
 
   if (yyjson_is_raw(value_)) {
-    Fail(path_, "expected a 64-bit integer, got {}",
-         std::string_view{yyjson_get_raw(value_), yyjson_get_len(value_)});
+    throw Error{
+        path_, "expected a 64-bit integer, got {}",
+        std::string_view{yyjson_get_raw(value_), yyjson_get_len(value_)}};
   }
 
-  Fail(path_, "expected an integer");
+  throw Error{path_, "expected an integer"};
 }
 
 template <>
@@ -100,8 +107,21 @@ auto Object::Iterator::operator++() noexcept -> Iterator& {
 Object::Object(const yyjson_val* value, std::string path)
     : obj_(value), path_(std::move(path)) {
   if (!yyjson_is_obj(obj_)) {
-    Fail(path_, "expected an object");
+    throw Error{path_, "expected an object"};
   }
+}
+
+void Object::RequireKeys(std::span<const std::string_view> known) const {
+  const auto is_known = [known](std::string_view key) -> bool {
+    return std::ranges::contains(known, key);
+  };
+
+  const auto unknown = std::ranges::find_if_not(*this, is_known, &Member::Key);
+  if (unknown == std::default_sentinel) {
+    return;
+  }
+
+  throw Error{path_, "unknown key {:?}", (*unknown).Key};
 }
 
 auto Object::Path() const noexcept -> const std::string& {
@@ -120,7 +140,7 @@ auto Object::Find(std::string_view key) const -> std::optional<Value> {
     }
 
     if (found) {
-      Fail(path_, "duplicate key {:?}", key);
+      throw Error{path_, "duplicate key {:?}", key};
     }
 
     found = member.Val;
@@ -132,7 +152,7 @@ auto Object::Find(std::string_view key) const -> std::optional<Value> {
 auto Object::Require(std::string_view key) const -> Value {
   std::optional<Value> value = Find(key);
   if (!value) {
-    Fail(path_, "missing key {:?}", key);
+    throw Error{path_, "missing key {:?}", key};
   }
 
   return *std::move(value);
@@ -156,7 +176,7 @@ auto Array::Iterator::operator++() noexcept -> Iterator& {
 Array::Array(const yyjson_val* value, std::string path)
     : array_(value), path_(std::move(path)) {
   if (!yyjson_is_arr(array_)) {
-    Fail(path_, "expected an array");
+    throw Error{path_, "expected an array"};
   }
 }
 
@@ -170,7 +190,7 @@ auto Array::Path() const noexcept -> const std::string& {
 
 auto Document::Parse(std::string_view json) -> Document {
   if (json.empty()) {
-    Fail({}, "invalid JSON: input is empty");
+    throw Error{std::string_view{}, "invalid JSON: input is empty"};
   }
 
   yyjson_read_err error{};
@@ -185,7 +205,8 @@ auto Document::Parse(std::string_view json) -> Document {
     throw std::bad_alloc{};
   }
 
-  Fail({}, "invalid JSON at byte {}: {}", error.pos, error.msg);
+  throw Error{std::string_view{}, "invalid JSON at byte {}: {}", error.pos,
+              error.msg};
 }
 
 void Document::Free::operator()(yyjson_doc* doc) const noexcept {

@@ -1,0 +1,106 @@
+#ifndef SQLEXTPP_SQL3_SCHEMA_HPP
+#define SQLEXTPP_SQL3_SCHEMA_HPP
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace sqlextpp {
+
+struct Sqlite3;
+
+enum class TableKind : std::uint8_t { kTable, kView, kVirtual, kShadow };
+
+enum class ColumnKind : std::uint8_t {
+  kOrdinary,
+  kHidden,
+  kGeneratedVirtual,
+  kGeneratedStored,
+};
+
+enum class IndexOrigin : std::uint8_t { kCreateIndex, kUnique, kPrimaryKey };
+
+/// The word `pragma_table_list` uses for `kind`.
+[[nodiscard]] constexpr auto PragmaName(TableKind kind) noexcept
+    -> std::string_view {
+  switch (kind) {
+    case TableKind::kTable:
+      return "table";
+    case TableKind::kView:
+      return "view";
+    case TableKind::kVirtual:
+      return "virtual";
+    case TableKind::kShadow:
+      return "shadow";
+  }
+
+  std::unreachable();
+}
+
+struct ColumnIdx {
+  std::size_t Value;
+
+  [[nodiscard]] static constexpr auto FromCid(std::int64_t cid) noexcept
+      -> std::optional<ColumnIdx> {
+    return cid >= 0 ? std::optional{ColumnIdx{static_cast<std::size_t>(cid)}}
+                    : std::nullopt;
+  }
+
+  [[nodiscard]] constexpr auto operator==(const ColumnIdx&) const noexcept
+      -> bool = default;
+};
+
+struct ColumnSchema {
+  ColumnIdx Idx;
+  std::string Name;
+  std::optional<std::string> Type;
+  std::optional<std::string> Collation;
+  bool NotNull;
+  std::optional<std::size_t> PrimaryKeyPosition;
+  ColumnKind Kind;
+
+  [[nodiscard]] constexpr auto IsGenerated() const noexcept -> bool {
+    return Kind == ColumnKind::kGeneratedVirtual ||
+           Kind == ColumnKind::kGeneratedStored;
+  }
+};
+
+struct IndexSchema {
+  std::string Name;
+  IndexOrigin Origin;
+  bool Unique;
+  bool Partial;
+  /// The key columns, `std::nullopt` for an expression.
+  std::vector<std::optional<ColumnIdx>> Columns;
+};
+
+struct TableSchema {
+  std::string Schema;
+  std::string Name;
+  TableKind Kind;
+  bool WithoutRowid;
+  std::vector<ColumnSchema> Columns;
+  std::vector<IndexSchema> Indexes;
+
+  [[nodiscard]] static auto FromDb(const Sqlite3& db, std::string_view schema,
+                                   std::string_view table)
+      -> std::optional<TableSchema>;
+
+  [[nodiscard]] auto Column(std::string_view name) const noexcept
+      -> std::optional<const ColumnSchema&>;
+
+  [[nodiscard]] auto RowidAlias() const noexcept
+      -> std::optional<const ColumnSchema&>;
+
+  [[nodiscard]] auto EnforcesUnique(
+      std::span<const ColumnIdx> columns) const noexcept -> bool;
+};
+
+}  // namespace sqlextpp
+
+#endif  // SQLEXTPP_SQL3_SCHEMA_HPP

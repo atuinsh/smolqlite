@@ -6,20 +6,24 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <optional>
 #include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
+#include <variant>
 #include <vector>
 
 #include "../json.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/db_config.hpp"
+#include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/query.hpp"
+#include "sqlextpp/sql3/schema.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
-#include "sqlextpp/sql3/statement.hpp"
 #include "sqlextpp/sql3/transaction.hpp"
+#include "sqlextpp/utils.hpp"
 
 namespace smolqlite::fxns {
 
@@ -39,70 +43,199 @@ constexpr std::array kTierKeys = {kIdleTimeMs, kChunkSizeBytes, kLevel};
 constexpr auto kMaxIdleTimeMs =
     static_cast<std::uint64_t>(std::chrono::milliseconds::max().count());
 
-void RejectUnknownKeys(const json::Object& object,
-                       std::span<const std::string_view> known) {
-  const auto is_known = [known](std::string_view key) -> bool {
-    return std::ranges::contains(known, key);
+void RejectUnorderedTiers(const json::Array& array,
+                          std::span<const MergeColumn::Options::Tier> tiers) {
+  const auto objects =
+      array | std::views::transform(&json::Value::As<json::Object>);
+
+  for (const auto& [previous, current] :
+       std::views::zip(objects, tiers) | std::views::pairwise) {
+    const auto& [previous_object, previous_tier] = previous;
+    const auto& [object, tier] = current;
+
+    if (tier.IdleTime <= previous_tier.IdleTime) {
+      throw json::Error{
+          object.Path(kIdleTimeMs),
+          "expected more than {} ({}), got {}",
+          previous_object.Path(kIdleTimeMs),
+          previous_tier.IdleTime.count(),
+          tier.IdleTime.count(),
+      };
+    }
+
+    if (tier.ChunkSizeBytes < previous_tier.ChunkSizeBytes) {
+      throw json::Error{
+          object.Path(kChunkSizeBytes),
+          "expected at least {} ({}), got {}",
+          previous_object.Path(kChunkSizeBytes),
+          previous_tier.ChunkSizeBytes,
+          tier.ChunkSizeBytes,
+      };
+    }
+  }
+}
+
+constexpr std::string_view kRowid = "rowid";
+constexpr std::string_view kInlineSuffix = "_inline";
+
+constexpr const char* kCreateConfigSql = R"(
+CREATE TABLE IF NOT EXISTS _merge_config(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tbl TEXT NOT NULL COLLATE NOCASE,
+  col TEXT NOT NULL COLLATE NOCASE,
+  options TEXT NOT NULL,
+  format INTEGER NOT NULL,
+  UNIQUE (tbl, col)))";
+
+constexpr std::string_view kMergedSql =
+    "SELECT id FROM _merge_config WHERE tbl = ?1 AND col = ?2";
+
+using ColumnRef = std::reference_wrapper<const sqlextpp::ColumnSchema>;
+
+struct Rowid {};
+
+struct Target {
+  const sqlextpp::TableSchema& Table;
+  const sqlextpp::ColumnSchema& Merged;
+  const sqlextpp::ColumnSchema& Group;
+  const sqlextpp::ColumnSchema& Order;
+  std::variant<Rowid, ColumnRef> Counter;
+
+  [[nodiscard]] static auto Resolve(const sqlextpp::TableSchema& table,
+                                    std::string_view column,
+                                    const MergeColumn::Options& options)
+      -> Target;
+};
+
+void RejectUnsupported(const Target& target) {
+  const auto& [table, merged, group, order, counter] = target;
+
+  const auto alias = table.RowidAlias();
+  const auto is_rowid = [&alias](const sqlextpp::ColumnSchema& key) -> bool {
+    return alias.has_value() && alias->Idx == key.Idx;
   };
 
-  const auto unknown =
-      std::ranges::find_if_not(object, is_known, &json::Member::Key);
-  if (unknown == std::default_sentinel) {
-    return;
+  if (merged.Idx == group.Idx || merged.Idx == order.Idx) {
+    throw UnsupportedTable{table, "{} is also the group or order column",
+                           merged.Name};
   }
 
-  throw json::Error{
-      object.Path(),
-      std::format("unknown key {:?}", (*unknown).Key),
+  if (group.Idx == order.Idx) {
+    throw UnsupportedTable{table, "group and order are both {}", group.Name};
+  }
+
+  if (merged.IsGenerated()) {
+    throw UnsupportedTable{
+        table, "{} is a generated column, so it stores nothing to merge",
+        merged.Name};
+  }
+
+  if (merged.NotNull) {
+    throw UnsupportedTable{
+        table, "{} is NOT NULL, but merged rows store NULL in it", merged.Name};
+  }
+
+  if (merged.PrimaryKeyPosition.has_value()) {
+    throw UnsupportedTable{table, "{} is part of the primary key", merged.Name};
+  }
+
+  if (table.Column(std::format("{}{}", merged.Name, kInlineSuffix))) {
+    throw UnsupportedTable{table, "a column named {}{} already exists",
+                           merged.Name, kInlineSuffix};
+  }
+
+  const std::array keys = {&group, &order};
+  const auto* const nullable = std::ranges::find_if(
+      keys, [&is_rowid](const sqlextpp::ColumnSchema* key) -> bool {
+        return !key->NotNull && !is_rowid(*key);
+      });
+  if (nullable != keys.end()) {
+    throw UnsupportedTable{table,
+                           "{} allows NULL; group and order must be NOT NULL",
+                           (*nullable)->Name};
+  }
+
+  if (!table.EnforcesUnique(std::array{group.Idx, order.Idx})) {
+    throw UnsupportedTable{
+        table,
+        "({1}, {2}) is not unique; run CREATE UNIQUE INDEX {0}_{1}_{2} ON "
+        "{0}({1}, {2})",
+        table.Name,
+        group.Name,
+        order.Name,
+    };
+  }
+
+  if (std::holds_alternative<Rowid>(counter) && table.WithoutRowid) {
+    throw UnsupportedTable{
+        table,
+        "it is WITHOUT ROWID; set \"counter\" to a column that only increases"};
+  }
+
+  if (const auto* column = std::get_if<ColumnRef>(&counter);
+      column != nullptr && column->get().Idx == merged.Idx) {
+    throw UnsupportedTable{table, "counter cannot be {}, the merged column",
+                           merged.Name};
+  }
+}
+
+auto Target::Resolve(const sqlextpp::TableSchema& table,
+                     std::string_view column,
+                     const MergeColumn::Options& options) -> Target {
+  if (table.Kind != sqlextpp::TableKind::kTable) {
+    throw UnsupportedTable{table, "its type is '{}', not 'table'",
+                           sqlextpp::PragmaName(table.Kind)};
+  }
+
+  const auto require =
+      [&table](std::string_view name) -> const sqlextpp::ColumnSchema& {
+    const auto found = table.Column(name);
+    if (!found) {
+      throw UnsupportedTable{table, "no column named {}", name};
+    }
+
+    return *found;
   };
+
+  const auto read_counter = [&] -> std::variant<Rowid, ColumnRef> {
+    if (const auto found = table.Column(options.Counter)) {
+      return std::cref(*found);
+    }
+
+    if (sqlextpp::EqualsNoCase(options.Counter, kRowid)) {
+      return Rowid{};
+    }
+
+    throw UnsupportedTable{table, "no column named {}", options.Counter};
+  };
+
+  const Target target{
+      .Table = table,
+      .Merged = require(column),
+      .Group = require(options.Group),
+      .Order = require(options.Order),
+      .Counter = read_counter(),
+  };
+  RejectUnsupported(target);
+  return target;
 }
 
 }  // namespace
 
 auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
-  const auto check_name = [](std::string name,
-                             std::string_view path) -> std::string {
-    if (name.empty()) {
-      throw json::Error{path, "must not be empty"};
-    }
-
-    if (name.contains('\0')) {
-      throw json::Error{path, "must not contain a NUL character"};
-    }
-
-    return name;
-  };
-
-  const auto read_name = [&check_name](const json::Object& object,
-                                       std::string_view key) -> std::string {
-    return check_name(object.Field<std::string>(key), object.Path(key));
-  };
-
-  const auto read_bounded = [](const json::Object& object, std::string_view key,
-                               std::uint64_t min,
-                               std::uint64_t max) -> std::uint64_t {
-    const auto value = object.Field<std::uint64_t>(key);
-    if (value < min || value > max) {
-      throw json::Error{
-          object.Path(key),
-          std::format("expected between {} and {}, got {}", min, max, value),
-      };
-    }
-
-    return value;
-  };
-
-  const auto read_tier = [&read_bounded](const json::Object& object) -> Tier {
-    RejectUnknownKeys(object, kTierKeys);
+  const auto read_tier = [](const json::Object& object) -> Tier {
+    object.RequireKeys(kTierKeys);
     return {
         .IdleTime =
             std::chrono::milliseconds{
                 static_cast<std::chrono::milliseconds::rep>(
-                    read_bounded(object, kIdleTimeMs, 0, kMaxIdleTimeMs))},
-        .ChunkSizeBytes = static_cast<std::size_t>(read_bounded(
-            object, kChunkSizeBytes, Tier::kMinSizeBytes, Tier::kMaxSizeBytes)),
-        .Level = static_cast<std::int8_t>(
-            read_bounded(object, kLevel, Tier::kMinLevel, Tier::kMaxLevel)),
+                    object.BoundedField<std::uint64_t>(kIdleTimeMs, 0,
+                                                       kMaxIdleTimeMs))},
+        .ChunkSizeBytes =
+            static_cast<std::size_t>(object.BoundedField<std::uint64_t>(
+                kChunkSizeBytes, Tier::kMinSizeBytes, Tier::kMaxSizeBytes)),
+        .Level = static_cast<std::int8_t>(object.BoundedField<std::uint64_t>(
+            kLevel, Tier::kMinLevel, Tier::kMaxLevel)),
     };
   };
 
@@ -111,76 +244,46 @@ auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
     if (array.Size() == 0 || array.Size() > kMaxTiers) {
       throw json::Error{
           array.Path(),
-          std::format("expected between 1 and {} entries, got {}", kMaxTiers,
-                      array.Size()),
+          "expected between 1 and {} entries, got {}",
+          kMaxTiers,
+          array.Size(),
       };
     }
 
-    const auto objects =
-        array | std::views::transform(&json::Value::As<json::Object>);
-    auto tiers = objects | std::views::transform(read_tier) |
+    auto tiers = array | std::views::transform(&json::Value::As<json::Object>) |
+                 std::views::transform(read_tier) |
                  std::ranges::to<std::vector>();
-    for (const auto& [previous, current] :
-         std::views::zip(objects, tiers) | std::views::pairwise) {
-      const auto& [previous_object, previous_tier] = previous;
-      const auto& [object, tier] = current;
-      if (tier.IdleTime <= previous_tier.IdleTime) {
-        throw json::Error{
-            object.Path(kIdleTimeMs),
-            std::format("expected more than {} ({}), got {}",
-                        previous_object.Path(kIdleTimeMs),
-                        previous_tier.IdleTime.count(), tier.IdleTime.count()),
-        };
-      }
-
-      if (tier.ChunkSizeBytes < previous_tier.ChunkSizeBytes) {
-        throw json::Error{
-            object.Path(kChunkSizeBytes),
-            std::format("expected at least {} ({}), got {}",
-                        previous_object.Path(kChunkSizeBytes),
-                        previous_tier.ChunkSizeBytes, tier.ChunkSizeBytes),
-        };
-      }
-    }
-
+    RejectUnorderedTiers(array, tiers);
     return tiers;
   };
 
   try {
     const json::Document doc = json::Document::Parse(json);
     const auto root = doc.Root<json::Object>();
-    RejectUnknownKeys(root, kOptionKeys);
-
-    Options options;
-    options.Group = read_name(root, kGroup);
-    options.Order = read_name(root, kOrder);
-    if (auto counter = root.Field<std::optional<std::string>>(kCounter)) {
-      options.Counter = check_name(std::move(*counter), root.Path(kCounter));
-    }
-
-    if (const auto tiers = root.Field<std::optional<json::Array>>(kTiers)) {
-      options.Tiers = read_tiers(*tiers);
-    }
-
-    return options;
+    root.RequireKeys(kOptionKeys);
+    return {
+        .Group = root.Field<sqlextpp::Identifier>(kGroup),
+        .Order = root.Field<sqlextpp::Identifier>(kOrder),
+        .Counter =
+            root.Field<std::optional<sqlextpp::Identifier>>(kCounter).value_or(
+                sqlextpp::Identifier{std::string{kDefaultCounter}}),
+        .Tiers = root.Field<std::optional<json::Array>>(kTiers)
+                     .transform(read_tiers)
+                     .value_or(std::ranges::to<std::vector>(kDefaultTiers)),
+    };
   } catch (const json::Error& err) {
     throw sqlextpp::exception::InvalidFunctionArgument{kName, "options_json",
                                                        err.what()};
   }
 }
 
-auto MergeColumn::operator()(sqlextpp::Context& ctx, std::string_view /*table*/,
-                             std::string_view /*column*/,
-                             std::string_view options_json) const
-    -> std::string_view {
-  const auto db = ctx.Db();
-  const auto statements = db.Statements();
-  const auto writer = std::ranges::find_if(
-      statements, [](const sqlextpp::Statement& stmt) -> bool {
-        return stmt.IsBusy() && !stmt.IsReadOnly();
-      });
-  if (writer != statements.end()) {
-    throw WriteInProgress{(*writer).Sql()};
+auto MergeColumn::operator()(
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+    sqlextpp::Context& ctx, std::string_view table, std::string_view column,
+    std::string_view options_json) const -> std::string_view {
+  auto db = ctx.Db();
+  if (const auto writer = db.ActiveWriter()) {
+    throw sqlextpp::exception::WriteInProgress{kName, *writer};
   }
 
   if (!db.DbConfig(sqlextpp::db_config::kEnableTrigger)) {
@@ -190,6 +293,23 @@ auto MergeColumn::operator()(sqlextpp::Context& ctx, std::string_view /*table*/,
   const auto options = Options::FromJson(options_json);
 
   sqlextpp::Transaction transaction{db};
+
+  const auto schema = sqlextpp::TableSchema::FromDb(db, "main", table);
+  if (!schema) {
+    throw UnsupportedTable{table, "no such table"};
+  }
+
+  db.Exec(kCreateConfigSql);
+  if (auto merged = db.Prepare(kMergedSql);
+      merged.Bind(schema->Name, column).Step()) {
+    throw UnsupportedTable{*schema,
+                           "{} is already merged (_merge_config id {})", column,
+                           merged.Int(0)};
+  }
+
+  [[maybe_unused]] const auto target =
+      Target::Resolve(*schema, column, options);
+
   transaction.Commit();
 
   return "";

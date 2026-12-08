@@ -2,9 +2,24 @@
 
 #include <sqlite3ext.h>
 
+#include <algorithm>
+#include <optional>
+#include <string_view>
+
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/sql3/query.hpp"
+#include "sqlextpp/sql3/statement.hpp"
 
 namespace sqlextpp {
+
+auto Sqlite3::ActiveWriter() const noexcept -> std::optional<Statement> {
+  const auto statements = Statements();
+  const auto writer =
+      std::ranges::find_if(statements, [](const Statement& statement) -> bool {
+        return statement.IsBusy() && !statement.IsReadOnly();
+      });
+  return writer == statements.end() ? std::nullopt : std::optional{*writer};
+}
 
 auto Sqlite3::IsAutocommit() const noexcept -> bool {
   return sqlite3_get_autocommit(inner_) != 0;
@@ -17,6 +32,10 @@ void Sqlite3::Exec(const char* sql) {
 
 auto Sqlite3::TryExec(const char* sql) noexcept -> bool {
   return sqlite3_exec(inner_, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
+}
+
+auto Sqlite3::Prepare(std::string_view sql) const -> Query {
+  return Query{inner_, sql};
 }
 
 }  // namespace sqlextpp

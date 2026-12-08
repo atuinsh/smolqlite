@@ -1,0 +1,244 @@
+#include "sqlextpp/sql3/schema.hpp"
+
+#include <sqlite3ext.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "sqlextpp/exception.hpp"
+#include "sqlextpp/sql3/query.hpp"
+#include "sqlextpp/sql3/sqlite3.hpp"
+#include "sqlextpp/utils.hpp"
+
+namespace sqlextpp {
+
+namespace {
+
+constexpr std::string_view kTableSql = R"(
+SELECT schema, name, type, wr FROM pragma_table_list(?2)
+ WHERE schema = ?1 COLLATE NOCASE)";
+
+constexpr std::string_view kColumnsSql = R"(
+SELECT cid, name, type, "notnull", pk, hidden FROM pragma_table_xinfo(?2, ?1))";
+
+constexpr std::string_view kIndexesSql = R"(
+SELECT name, origin, "unique", partial FROM pragma_index_list(?2, ?1)
+ ORDER BY seq)";
+
+constexpr std::string_view kIndexColumnsSql = R"(
+SELECT cid FROM pragma_index_info(?2, ?1) ORDER BY seqno)";
+
+constexpr std::array kTableKinds = {
+    TableKind::kTable,
+    TableKind::kView,
+    TableKind::kVirtual,
+    TableKind::kShadow,
+};
+
+[[nodiscard]] auto ParseTableKind(std::string_view type) -> TableKind {
+  const auto* const kind = std::ranges::find(kTableKinds, type, &PragmaName);
+  if (kind == kTableKinds.end()) {
+    throw exception::UnknownPragmaValue{"pragma_table_list.type", type};
+  }
+
+  return *kind;
+}
+
+[[nodiscard]] auto ParseColumnKind(std::int64_t hidden) -> ColumnKind {
+  switch (hidden) {
+    case 0:
+      return ColumnKind::kOrdinary;
+    case 1:
+      return ColumnKind::kHidden;
+    case 2:
+      return ColumnKind::kGeneratedVirtual;
+    case 3:
+      return ColumnKind::kGeneratedStored;
+    default:
+      throw exception::UnknownPragmaValue{"pragma_table_xinfo.hidden", hidden};
+  }
+}
+
+[[nodiscard]] auto ParseIndexOrigin(std::string_view origin) -> IndexOrigin {
+  if (origin == "c") {
+    return IndexOrigin::kCreateIndex;
+  }
+
+  if (origin == "u") {
+    return IndexOrigin::kUnique;
+  }
+
+  if (origin == "pk") {
+    return IndexOrigin::kPrimaryKey;
+  }
+
+  throw exception::UnknownPragmaValue{"pragma_index_list.origin", origin};
+}
+
+[[nodiscard]] auto ParseColumnIdx(std::int64_t cid) -> ColumnIdx {
+  const auto column = ColumnIdx::FromCid(cid);
+  if (!column) {
+    throw exception::UnknownPragmaValue{"pragma_table_xinfo.cid", cid};
+  }
+
+  return *column;
+}
+
+}  // namespace
+
+auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
+                         std::string_view table) -> std::optional<TableSchema> {
+  auto list = db.Prepare(kTableSql);
+  if (!list.Bind(schema, table).Step()) {
+    return std::nullopt;
+  }
+
+  std::string schema_name{list.Text(0).value_or(schema)};
+  std::string name{list.Text(1).value_or(table)};
+  const TableKind kind = ParseTableKind(list.Text(2).value_or(""));
+  const bool has_collations =
+      kind == TableKind::kTable || kind == TableKind::kShadow;
+
+  const auto collation = [&](const std::string& column) -> std::string {
+    const char* found = nullptr;
+    ConsumeSqliteError(db.inner_, sqlite3_table_column_metadata(
+                                      db.inner_, schema_name.c_str(),
+                                      name.c_str(), column.c_str(), nullptr,
+                                      &found, nullptr, nullptr, nullptr));
+    return found;
+  };
+
+  const auto read_columns = [&] -> std::vector<ColumnSchema> {
+    enum Field : std::uint8_t { kIdx, kName, kType, kNotNull, kKey, kHidden };
+
+    const auto read_column = [&](const Query& row) -> ColumnSchema {
+      std::string column{row.Text(kName).value_or("")};
+      auto column_collation =
+          has_collations ? std::optional{collation(column)} : std::nullopt;
+      const std::string_view type = row.Text(kType).value_or("");
+      const std::int64_t key_position = row.Int(kKey);
+
+      return {
+          .Idx = ParseColumnIdx(row.Int(kIdx)),
+          .Name = std::move(column),
+          .Type =
+              type.empty() ? std::nullopt : std::optional<std::string>{type},
+          .Collation = std::move(column_collation),
+          .NotNull = row.Int(kNotNull) != 0,
+          .PrimaryKeyPosition =
+              key_position > 0
+                  ? std::optional{static_cast<std::size_t>(key_position)}
+                  : std::nullopt,
+          .Kind = ParseColumnKind(row.Int(kHidden)),
+      };
+    };
+
+    auto query = db.Prepare(kColumnsSql);
+    return query.Bind(schema_name, name).Rows() |
+           std::views::transform(read_column) | std::ranges::to<std::vector>();
+  };
+
+  const auto read_indexes = [&] -> std::vector<IndexSchema> {
+    auto keys = db.Prepare(kIndexColumnsSql);
+
+    const auto read_keys =
+        [&](std::string_view index) -> std::vector<std::optional<ColumnIdx>> {
+      return keys.Bind(schema_name, index).Rows() |
+             std::views::transform(
+                 [](const Query& row) -> std::optional<ColumnIdx> {
+                   return ColumnIdx::FromCid(row.Int(0));
+                 }) |
+             std::ranges::to<std::vector>();
+    };
+
+    const auto read_index = [&](const Query& row) -> IndexSchema {
+      std::string index{row.Text(0).value_or("")};
+      auto columns = read_keys(index);
+      return {
+          .Name = std::move(index),
+          .Origin = ParseIndexOrigin(row.Text(1).value_or("")),
+          .Unique = row.Int(2) != 0,
+          .Partial = row.Int(3) != 0,
+          .Columns = std::move(columns),
+      };
+    };
+
+    auto query = db.Prepare(kIndexesSql);
+    return query.Bind(schema_name, name).Rows() |
+           std::views::transform(read_index) | std::ranges::to<std::vector>();
+  };
+
+  auto columns = read_columns();
+  auto indexes = read_indexes();
+  return TableSchema{
+      .Schema = std::move(schema_name),
+      .Name = std::move(name),
+      .Kind = kind,
+      .WithoutRowid = list.Int(3) != 0,
+      .Columns = std::move(columns),
+      .Indexes = std::move(indexes),
+  };
+}
+
+auto TableSchema::Column(std::string_view name) const noexcept
+    -> std::optional<const ColumnSchema&> {
+  const auto found =
+      std::ranges::find_if(Columns, [name](const ColumnSchema& column) -> bool {
+        return EqualsNoCase(column.Name, name);
+      });
+
+  if (found == Columns.end()) {
+    return std::nullopt;
+  }
+
+  return *found;
+}
+
+auto TableSchema::RowidAlias() const noexcept
+    -> std::optional<const ColumnSchema&> {
+  const bool has_rowid =
+      (Kind == TableKind::kTable || Kind == TableKind::kShadow) &&
+      !WithoutRowid;
+
+  const auto in_key = [](const ColumnSchema& column) -> bool {
+    return column.PrimaryKeyPosition.has_value();
+  };
+
+  const auto is_key_index = [](const IndexSchema& index) -> bool {
+    return index.Origin == IndexOrigin::kPrimaryKey;
+  };
+
+  if (!has_rowid || std::ranges::count_if(Columns, in_key) != 1 ||
+      std::ranges::any_of(Indexes, is_key_index)) {
+    return std::nullopt;
+  }
+
+  return *std::ranges::find_if(Columns, in_key);
+}
+
+auto TableSchema::EnforcesUnique(
+    std::span<const ColumnIdx> columns) const noexcept -> bool {
+  const auto in_columns = [columns](std::optional<ColumnIdx> key) -> bool {
+    return key.has_value() && std::ranges::contains(columns, *key);
+  };
+
+  const auto covers = [&in_columns](const IndexSchema& index) -> bool {
+    return index.Unique && !index.Partial &&
+           std::ranges::all_of(index.Columns, in_columns);
+  };
+
+  const auto alias = RowidAlias();
+  return (alias.has_value() && std::ranges::contains(columns, alias->Idx)) ||
+         std::ranges::any_of(Indexes, covers);
+}
+
+}  // namespace sqlextpp
