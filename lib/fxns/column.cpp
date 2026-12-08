@@ -104,121 +104,118 @@ struct Target {
   [[nodiscard]] static auto Resolve(const sqlextpp::TableSchema& table,
                                     std::string_view column,
                                     const MergeColumn::Options& options)
-      -> Target;
-};
+      -> Target {
+    if (table.Kind != sqlextpp::TableKind::kTable) {
+      throw UnsupportedTable{table, "its type is '{}', not 'table'",
+                             sqlextpp::PragmaName(table.Kind)};
+    }
 
-void RejectUnsupported(const Target& target) {
-  const auto& [table, merged, group, order, counter] = target;
+    const auto require =
+        [&table](std::string_view name) -> const sqlextpp::ColumnSchema& {
+      const auto found = table.Column(name);
+      if (!found) {
+        throw UnsupportedTable{table, "no column named {}", name};
+      }
 
-  const auto alias = table.RowidAlias();
-  const auto is_rowid = [&alias](const sqlextpp::ColumnSchema& key) -> bool {
-    return alias.has_value() && alias->Idx == key.Idx;
-  };
-
-  if (merged.Idx == group.Idx || merged.Idx == order.Idx) {
-    throw UnsupportedTable{table, "{} is also the group or order column",
-                           merged.Name};
-  }
-
-  if (group.Idx == order.Idx) {
-    throw UnsupportedTable{table, "group and order are both {}", group.Name};
-  }
-
-  if (merged.IsGenerated()) {
-    throw UnsupportedTable{
-        table, "{} is a generated column, so it stores nothing to merge",
-        merged.Name};
-  }
-
-  if (merged.NotNull) {
-    throw UnsupportedTable{
-        table, "{} is NOT NULL, but merged rows store NULL in it", merged.Name};
-  }
-
-  if (merged.PrimaryKeyPosition.has_value()) {
-    throw UnsupportedTable{table, "{} is part of the primary key", merged.Name};
-  }
-
-  if (table.Column(std::format("{}{}", merged.Name, kInlineSuffix))) {
-    throw UnsupportedTable{table, "a column named {}{} already exists",
-                           merged.Name, kInlineSuffix};
-  }
-
-  const std::array keys = {&group, &order};
-  const auto* const nullable = std::ranges::find_if(
-      keys, [&is_rowid](const sqlextpp::ColumnSchema* key) -> bool {
-        return !key->NotNull && !is_rowid(*key);
-      });
-  if (nullable != keys.end()) {
-    throw UnsupportedTable{table,
-                           "{} allows NULL; group and order must be NOT NULL",
-                           (*nullable)->Name};
-  }
-
-  if (!table.EnforcesUnique(std::array{group.Idx, order.Idx})) {
-    throw UnsupportedTable{
-        table,
-        "({1}, {2}) is not unique; run CREATE UNIQUE INDEX {0}_{1}_{2} ON "
-        "{0}({1}, {2})",
-        table.Name,
-        group.Name,
-        order.Name,
+      return *found;
     };
+
+    const auto read_counter = [&] -> std::variant<Rowid, ColumnRef> {
+      if (const auto found = table.Column(options.Counter)) {
+        return std::cref(*found);
+      }
+
+      if (sqlextpp::EqualsNoCase(options.Counter, kRowid)) {
+        return Rowid{};
+      }
+
+      throw UnsupportedTable{table, "no column named {}", options.Counter};
+    };
+
+    const Target target{
+        .Table = table,
+        .Merged = require(column),
+        .Group = require(options.Group),
+        .Order = require(options.Order),
+        .Counter = read_counter(),
+    };
+    target.RejectUnsupported();
+    return target;
   }
 
-  if (std::holds_alternative<Rowid>(counter) && table.WithoutRowid) {
-    throw UnsupportedTable{
-        table,
-        "it is WITHOUT ROWID; set \"counter\" to a column that only increases"};
-  }
+ private:
+  void RejectUnsupported() const {
+    const auto alias = Table.RowidAlias();
+    const auto is_rowid = [&alias](const sqlextpp::ColumnSchema& key) -> bool {
+      return alias.has_value() && alias->Idx == key.Idx;
+    };
 
-  if (const auto* column = std::get_if<ColumnRef>(&counter);
-      column != nullptr && column->get().Idx == merged.Idx) {
-    throw UnsupportedTable{table, "counter cannot be {}, the merged column",
-                           merged.Name};
-  }
-}
-
-auto Target::Resolve(const sqlextpp::TableSchema& table,
-                     std::string_view column,
-                     const MergeColumn::Options& options) -> Target {
-  if (table.Kind != sqlextpp::TableKind::kTable) {
-    throw UnsupportedTable{table, "its type is '{}', not 'table'",
-                           sqlextpp::PragmaName(table.Kind)};
-  }
-
-  const auto require =
-      [&table](std::string_view name) -> const sqlextpp::ColumnSchema& {
-    const auto found = table.Column(name);
-    if (!found) {
-      throw UnsupportedTable{table, "no column named {}", name};
+    if (Merged.Idx == Group.Idx || Merged.Idx == Order.Idx) {
+      throw UnsupportedTable{Table, "{} is also the group or order column",
+                             Merged.Name};
     }
 
-    return *found;
-  };
-
-  const auto read_counter = [&] -> std::variant<Rowid, ColumnRef> {
-    if (const auto found = table.Column(options.Counter)) {
-      return std::cref(*found);
+    if (Group.Idx == Order.Idx) {
+      throw UnsupportedTable{Table, "group and order are both {}", Group.Name};
     }
 
-    if (sqlextpp::EqualsNoCase(options.Counter, kRowid)) {
-      return Rowid{};
+    if (Merged.IsGenerated()) {
+      throw UnsupportedTable{
+          Table, "{} is a generated column, so it stores nothing to merge",
+          Merged.Name};
     }
 
-    throw UnsupportedTable{table, "no column named {}", options.Counter};
-  };
+    if (Merged.NotNull) {
+      throw UnsupportedTable{Table,
+                             "{} is NOT NULL, but merged rows store NULL in it",
+                             Merged.Name};
+    }
 
-  const Target target{
-      .Table = table,
-      .Merged = require(column),
-      .Group = require(options.Group),
-      .Order = require(options.Order),
-      .Counter = read_counter(),
-  };
-  RejectUnsupported(target);
-  return target;
-}
+    if (Merged.PrimaryKeyPosition.has_value()) {
+      throw UnsupportedTable{Table, "{} is part of the primary key",
+                             Merged.Name};
+    }
+
+    if (Table.Column(std::format("{}{}", Merged.Name, kInlineSuffix))) {
+      throw UnsupportedTable{Table, "a column named {}{} already exists",
+                             Merged.Name, kInlineSuffix};
+    }
+
+    const std::array keys = {&Group, &Order};
+    const auto* const nullable = std::ranges::find_if(
+        keys, [&is_rowid](const sqlextpp::ColumnSchema* key) -> bool {
+          return !key->NotNull && !is_rowid(*key);
+        });
+    if (nullable != keys.end()) {
+      throw UnsupportedTable{Table,
+                             "{} allows NULL; group and order must be NOT NULL",
+                             (*nullable)->Name};
+    }
+
+    if (!Table.EnforcesUnique(std::array{Group.Idx, Order.Idx})) {
+      throw UnsupportedTable{
+          Table,
+          "({1}, {2}) is not unique; run CREATE UNIQUE INDEX {0}_{1}_{2} ON "
+          "{0}({1}, {2})",
+          Table.Name,
+          Group.Name,
+          Order.Name,
+      };
+    }
+
+    if (std::holds_alternative<Rowid>(Counter) && Table.WithoutRowid) {
+      throw UnsupportedTable{Table,
+                             "it is WITHOUT ROWID; set \"counter\" to a column "
+                             "that only increases"};
+    }
+
+    if (const auto* column = std::get_if<ColumnRef>(&Counter);
+        column != nullptr && column->get().Idx == Merged.Idx) {
+      throw UnsupportedTable{Table, "counter cannot be {}, the merged column",
+                             Merged.Name};
+    }
+  }
+};
 
 }  // namespace
 
