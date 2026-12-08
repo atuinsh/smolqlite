@@ -64,6 +64,26 @@ INSERT INTO main._merge_config(tbl, col, options, format)
 VALUES (?1, ?2, ?3, 1)
 RETURNING id)";
 
+constexpr std::string_view kSchemaEntriesSql = R"(
+SELECT 'main', type, name, sql FROM main.sqlite_schema
+ WHERE NOT (type = 'table' AND name = ?1)
+UNION ALL
+SELECT 'temp', type, name, sql FROM temp.sqlite_schema
+ ORDER BY 1, 2, 3)";
+
+constexpr std::string_view kTableMentionsSql = R"(
+SELECT (length(sql) - length(replace(sql, ?2, ''))) / length(?2)
+  FROM main.sqlite_schema WHERE type = 'table' AND name = ?1)";
+
+struct SchemaEntry {
+  std::string Schema;
+  std::string Type;
+  std::string Name;
+  std::optional<std::string> Sql;
+
+  [[nodiscard]] auto operator==(const SchemaEntry&) const -> bool = default;
+};
+
 using ColumnRef = std::reference_wrapper<const sqlextpp::ColumnSchema>;
 
 struct Rowid {};
@@ -348,6 +368,59 @@ auto MergeColumn::operator()(
   };
 
   [[maybe_unused]] const std::int64_t config_id = insert_config();
+
+  const std::string inline_column = sqlextpp::QuoteIdentifier(
+      std::format(kInlineColumnName, target.Merged.Name));
+
+  const auto read_entries = [&db, &target] -> std::vector<SchemaEntry> {
+    const auto read_entry = [](const sqlextpp::Query& row) -> SchemaEntry {
+      return {
+          .Schema = std::string{row.Text(0).value_or("")},
+          .Type = std::string{row.Text(1).value_or("")},
+          .Name = std::string{row.Text(2).value_or("")},
+          .Sql = row.Text(3).transform([](std::string_view sql) -> std::string {
+            return std::string{sql};
+          }),
+      };
+    };
+
+    auto query = db.Prepare(kSchemaEntriesSql);
+    return query.Bind(target.Table.Name).Rows() |
+           std::views::transform(read_entry) | std::ranges::to<std::vector>();
+  };
+
+  const auto count_mentions = [&db, &target, &inline_column] -> std::int64_t {
+    auto query = db.Prepare(kTableMentionsSql);
+    if (!query.Bind(target.Table.Name, inline_column).Step()) {
+      throw UnsupportedTable{target.Table, "no such table"};
+    }
+
+    return query.Int(0);
+  };
+
+  const auto entries_before = read_entries();
+  const auto mentions_before = count_mentions();
+
+  db.Exec(std::format("ALTER TABLE main.{} RENAME COLUMN {} TO {}",
+                      sqlextpp::QuoteIdentifier(target.Table.Name),
+                      sqlextpp::QuoteIdentifier(target.Merged.Name),
+                      inline_column)
+              .c_str());
+
+  const auto entries_after = read_entries();
+  const auto changed = std::ranges::mismatch(entries_before, entries_after).in1;
+  if (changed != entries_before.end()) {
+    throw UnsupportedTable{target.Table,  "{} {}.{} uses {}",
+                           changed->Type, changed->Schema,
+                           changed->Name, target.Merged.Name};
+  }
+
+  if (count_mentions() != mentions_before + 1) {
+    throw UnsupportedTable{
+        target.Table,
+        "{} is used by a generated column, constraint or foreign key",
+        target.Merged.Name};
+  }
 
   std::move(transaction).Commit();
 

@@ -2,6 +2,9 @@
 #define SQLEXTPP_UTILS_HPP
 
 #include <algorithm>
+#include <format>
+#include <ranges>
+#include <string>
 #include <string_view>
 
 namespace sqlextpp {
@@ -16,6 +19,14 @@ namespace sqlextpp {
                : character;
   };
   return std::ranges::equal(lhs, rhs, {}, fold, fold);
+}
+
+[[nodiscard]] inline auto QuoteIdentifier(std::string_view name)
+    -> std::string {
+  return std::format(R"("{}")",
+                     name | std::views::split('"') |
+                         std::views::join_with(std::string_view{R"("")"}) |
+                         std::ranges::to<std::string>());
 }
 
 }  // namespace sqlextpp
