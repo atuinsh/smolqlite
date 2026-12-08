@@ -349,10 +349,8 @@ void MergeColumn::operator()(
 
   const std::int64_t config_id = insert_config();
 
-  const std::string table_name =
-      sqlextpp::Identifier{target.Table.Name}.Quoted();
-  const std::string merged_column =
-      sqlextpp::Identifier{target.Merged.Name}.Quoted();
+  const std::string table_name = target.Table.Name.Quoted();
+  const std::string merged_column = target.Merged.Name.Quoted();
   const std::string inline_column =
       sqlextpp::Identifier{std::format(kInlineColumnName, target.Merged.Name)}
           .Quoted();
@@ -366,7 +364,7 @@ void MergeColumn::operator()(
   const auto is_table =
       [&target](const sqlextpp::SchemaChange& change) -> bool {
     return change.Before.Schema == "main" && change.Before.Type == "table" &&
-           change.Before.Name == target.Table.Name;
+           change.Before.Name == std::string_view{target.Table.Name};
   };
 
   const auto changes = before.Changed(after);
@@ -417,9 +415,8 @@ void MergeColumn::operator()(
   db.Exec(std::format("ALTER TABLE main.{} ADD COLUMN {}{}{} GENERATED ALWAYS "
                       "AS (_smolqlite_read({}, {}, {}, {})) VIRTUAL",
                       table_name, merged_column, type, collation, config_id,
-                      inline_column,
-                      sqlextpp::Identifier{target.Group.Name}.Quoted(),
-                      sqlextpp::Identifier{target.Order.Name}.Quoted())
+                      inline_column, target.Group.Name.Quoted(),
+                      target.Order.Name.Quoted())
               .c_str());
 
   std::move(transaction).Commit();

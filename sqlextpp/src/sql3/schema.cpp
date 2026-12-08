@@ -137,7 +137,7 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
 
       return {
           .Idx = ParseColumnIdx(row.Int(kIdx)),
-          .Name = std::move(column),
+          .Name = Identifier{std::move(column)},
           .Type =
               type.empty() ? std::nullopt : std::optional<std::string>{type},
           .Collation = std::move(column_collation),
@@ -193,7 +193,7 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
   auto indexes = read_indexes();
   return TableSchema{
       .Schema = std::move(schema_name),
-      .Name = std::move(name),
+      .Name = Identifier{std::move(name)},
       .Kind = kind,
       .WithoutRowid = list.Int(3) != 0,
       .Columns = std::move(columns),

@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include "sqlextpp/sql3/identifier.hpp"
+
 namespace sqlextpp {
 
 struct Sqlite3;
@@ -57,7 +59,7 @@ struct ColumnIdx {
 
 struct ColumnSchema {
   ColumnIdx Idx;
-  std::string Name;
+  Identifier Name;
   std::optional<std::string> Type;
   std::optional<std::string> Collation;
   bool NotNull;
@@ -86,7 +88,7 @@ struct IndexSchema {
 
 struct TableSchema {
   std::string Schema;
-  std::string Name;
+  Identifier Name;
   TableKind Kind;
   bool WithoutRowid;
   std::vector<ColumnSchema> Columns;
