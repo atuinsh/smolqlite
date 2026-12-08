@@ -278,6 +278,26 @@ auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
   }
 }
 
+auto MergeColumn::Options::ToJson() const -> std::string {
+  json::Writer writer;
+
+  const auto write_tier = [&writer](const Tier& tier) -> json::Writer::Value {
+    const auto idle_time_ms = static_cast<std::uint64_t>(tier.IdleTime.count());
+    return writer.Object({
+        {kIdleTimeMs, writer.Number(idle_time_ms)},
+        {kChunkSizeBytes, writer.Number(tier.ChunkSizeBytes)},
+        {kLevel, writer.Number(static_cast<std::uint64_t>(tier.Level))},
+    });
+  };
+
+  return writer.Write(writer.Object({
+      {kGroup, writer.String(Group)},
+      {kOrder, writer.String(Order)},
+      {kCounter, writer.String(Counter)},
+      {kTiers, writer.Array(Tiers | std::views::transform(write_tier))},
+  }));
+}
+
 auto MergeColumn::operator()(
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     sqlextpp::Context& ctx, std::string_view table, std::string_view column,

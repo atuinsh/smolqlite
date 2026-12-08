@@ -101,6 +101,8 @@ struct MergeColumn {
 
     /// Parse the options from a JSON.
     static auto FromJson(std::string_view json) -> Options;
+
+    [[nodiscard]] auto ToJson() const -> std::string;
   };
 
   constexpr static auto kName = "smolqlite_column";
