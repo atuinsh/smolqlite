@@ -14,6 +14,7 @@ cxx_library(
   compiler_flags = ["-w"],
   exported_header_style = "system",
   exported_headers = {"catch2/catch_amalgamated.hpp": ":archive[extras/catch_amalgamated.hpp]"},
+  exported_preprocessor_flags = ["-DCATCH_CONFIG_ENABLE_ALL_STRINGMAKERS"],
   header_namespace = "",
   preferred_linkage = "static",
   visibility = ["PUBLIC"],

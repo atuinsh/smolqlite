@@ -45,9 +45,10 @@ command_alias(
 
 cxx_test(
   name = "test",
-  srcs = glob(["test/**/*.cpp"]),
+  srcs = glob(["test/unit/**/*.cpp"]),
   deps = [
     ":lib",
+    "//sqlextpp:testing",
     "third_party//catch2:catch2",
   ],
 )

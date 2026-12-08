@@ -9,7 +9,7 @@ sources.
 
 _TARGETS = cli_args.list(cli_args.string(), default = ["//..."], doc = "Target patterns to test.")
 
-_IGNORED = "^buck-out/|(^|/)test/"
+_IGNORED = "^buck-out/|(^|/)test(ing)?/"
 
 def _report_impl(ctx: bxl.Context):
   modifiers = ctx.modifiers + ["constraints//:coverage[llvm]"]
