@@ -70,13 +70,18 @@ struct ColumnSchema {
   }
 };
 
+struct IndexKey {
+  /// `std::nullopt` for an expression.
+  std::optional<ColumnIdx> Column;
+  std::string Collation;
+};
+
 struct IndexSchema {
   std::string Name;
   IndexOrigin Origin;
   bool Unique;
   bool Partial;
-  /// The key columns, `std::nullopt` for an expression.
-  std::vector<std::optional<ColumnIdx>> Columns;
+  std::vector<IndexKey> Keys;
 };
 
 struct TableSchema {

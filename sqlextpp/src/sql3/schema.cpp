@@ -34,8 +34,8 @@ constexpr std::string_view kIndexesSql = R"(
 SELECT name, origin, "unique", partial FROM pragma_index_list(?2, ?1)
  ORDER BY seq)";
 
-constexpr std::string_view kIndexColumnsSql = R"(
-SELECT cid FROM pragma_index_info(?2, ?1) ORDER BY seqno)";
+constexpr std::string_view kIndexKeysSql = R"(
+SELECT cid, coll FROM pragma_index_xinfo(?2, ?1) WHERE key ORDER BY seqno)";
 
 constexpr std::array kTableKinds = {
     TableKind::kTable,
@@ -148,27 +148,31 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
   };
 
   const auto read_indexes = [&] -> std::vector<IndexSchema> {
-    auto keys = db.Prepare(kIndexColumnsSql);
+    auto keys = db.Prepare(kIndexKeysSql);
+
+    const auto read_key = [](const Query& row) -> IndexKey {
+      return {
+          .Column = ColumnIdx::FromCid(row.Int(0)),
+          .Collation = std::string{row.Text(1).value_or("")},
+      };
+    };
 
     const auto read_keys =
-        [&](std::string_view index) -> std::vector<std::optional<ColumnIdx>> {
+        [&keys, &schema_name,
+         &read_key](std::string_view index) -> std::vector<IndexKey> {
       return keys.Bind(schema_name, index).Rows() |
-             std::views::transform(
-                 [](const Query& row) -> std::optional<ColumnIdx> {
-                   return ColumnIdx::FromCid(row.Int(0));
-                 }) |
-             std::ranges::to<std::vector>();
+             std::views::transform(read_key) | std::ranges::to<std::vector>();
     };
 
     const auto read_index = [&](const Query& row) -> IndexSchema {
       std::string index{row.Text(0).value_or("")};
-      auto columns = read_keys(index);
+      auto index_keys = read_keys(index);
       return {
           .Name = std::move(index),
           .Origin = ParseIndexOrigin(row.Text(1).value_or("")),
           .Unique = row.Int(2) != 0,
           .Partial = row.Int(3) != 0,
-          .Columns = std::move(columns),
+          .Keys = std::move(index_keys),
       };
     };
 
@@ -227,13 +231,29 @@ auto TableSchema::RowidAlias() const noexcept
 
 auto TableSchema::EnforcesUnique(
     std::span<const ColumnIdx> columns) const noexcept -> bool {
-  const auto in_columns = [columns](std::optional<ColumnIdx> key) -> bool {
-    return key.has_value() && std::ranges::contains(columns, *key);
+  const auto preserves_equality = [](std::string_view column,
+                                     std::string_view index) -> bool {
+    return EqualsNoCase(column, index) ||
+           (EqualsNoCase(column, "BINARY") &&
+            (EqualsNoCase(index, "NOCASE") || EqualsNoCase(index, "RTRIM")));
   };
 
-  const auto covers = [&in_columns](const IndexSchema& index) -> bool {
+  const auto enforces_column =
+      [this, columns, &preserves_equality](const IndexKey& key) -> bool {
+    if (!key.Column.has_value() ||
+        !std::ranges::contains(columns, *key.Column)) {
+      return false;
+    }
+
+    const auto column =
+        std::ranges::find(Columns, *key.Column, &ColumnSchema::Idx);
+    return column != Columns.end() && column->Collation.has_value() &&
+           preserves_equality(*column->Collation, key.Collation);
+  };
+
+  const auto covers = [&enforces_column](const IndexSchema& index) -> bool {
     return index.Unique && !index.Partial &&
-           std::ranges::all_of(index.Columns, in_columns);
+           std::ranges::all_of(index.Keys, enforces_column);
   };
 
   const auto alias = RowidAlias();
