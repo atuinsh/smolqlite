@@ -323,10 +323,10 @@ auto MergeColumn::Options::ToJson() const -> std::string {
   }));
 }
 
-auto MergeColumn::operator()(
+void MergeColumn::operator()(
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     sqlextpp::Context& ctx, std::string_view table, std::string_view column,
-    std::string_view options_json) const -> std::string_view {
+    std::string_view options_json) const {
   auto db = ctx.Db();
   if (const auto writer = db.ActiveWriter()) {
     throw sqlextpp::exception::WriteInProgress{kName, *writer};
@@ -446,8 +446,6 @@ auto MergeColumn::operator()(
               .c_str());
 
   std::move(transaction).Commit();
-
-  return "";
 }
 
 }  // namespace smolqlite::fxns
