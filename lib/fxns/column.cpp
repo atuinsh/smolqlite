@@ -90,6 +90,8 @@ CREATE TRIGGER main._smolqlite_{0}_rekey BEFORE UPDATE OF {2}, {3} ON {1}
 WHEN OLD.{4} IS NULL
  AND (NEW.{2} IS NOT OLD.{2} COLLATE BINARY
       OR NEW.{3} IS NOT OLD.{3} COLLATE BINARY)
+ AND EXISTS (SELECT 1 FROM _smolqlite_{0}_chunks
+             WHERE grp = OLD.{2} AND OLD.{3} BETWEEN first_ord AND last_ord)
 BEGIN
   SELECT RAISE(ABORT, 'smolqlite: cannot change the group or order of a merged row');
 END;)";
