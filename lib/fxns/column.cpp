@@ -372,9 +372,16 @@ void MergeColumn::operator()(
   const auto changes = before.Changed(after);
   if (const auto other = std::ranges::find_if_not(changes, is_table);
       other != changes.end()) {
-    throw UnsupportedTable{target.Table,      "{} {}.{} uses {}",
-                           other->After.Type, other->After.Schema,
-                           other->After.Name, target.Merged.Name};
+    const auto& [schema, type, name, sql] = other->After;
+    if (type == "table") {
+      throw UnsupportedTable{target.Table, "table {}.{} uses {}", schema, name,
+                             target.Merged.Name};
+    }
+
+    throw UnsupportedTable{
+        target.Table, "{} {}.{} uses {}; drop it, merge, then create it again",
+        type,         schema,
+        name,         target.Merged.Name};
   }
 
   const auto mentions =
