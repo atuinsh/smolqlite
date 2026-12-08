@@ -7,6 +7,9 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
+
+#include "sqlextpp/sql3/any_value.hpp"
 
 SQLITE_EXTENSION_INIT3
 
@@ -36,9 +39,11 @@ struct Context {
   void SetResult(double value) noexcept;
   void SetResult(std::string_view value) noexcept;
   void SetResult(std::span<const std::byte> value) noexcept;
+  void SetResult(const AnyValue& value);
 
   template <typename T>
-  void SetResult(const std::optional<T>& value) noexcept {
+  void SetResult(const std::optional<T>& value) noexcept(
+      noexcept(SetResult(std::declval<const T&>()))) {
     if (!value) {
       sqlite3_result_null(inner_);
       return;

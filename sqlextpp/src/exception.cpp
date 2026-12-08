@@ -44,8 +44,11 @@ WriteInProgress::WriteInProgress(std::string_view function,
                        function, writer.Sql())) {}
 
 TypeMismatch::TypeMismatch(int expected, int actual)
-    : Base(std::format("expected {}, got {}", StorageClass(expected),
-                       StorageClass(actual))) {}
+    : TypeMismatch(StorageClass(expected), actual) {}
+
+TypeMismatch::TypeMismatch(std::string_view expected, int actual)
+    : Base(std::format("expected {}, got {}", expected, StorageClass(actual))) {
+}
 
 TypeMismatch::TypeMismatch(std::size_t argument, const TypeMismatch& cause)
     : Base(std::format("argument {}: {}", argument, cause.what())) {}

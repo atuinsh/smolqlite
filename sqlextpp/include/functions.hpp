@@ -25,15 +25,16 @@ inline constexpr std::size_t kMaxNameBytes = 255;
 inline constexpr std::size_t kMaxArity = 127;
 
 template <typename T>
-concept ArgumentValue = SqlValue<T> || Integer<T>;
+concept ArgumentValue = SqlValue<T> || Integer<T> || std::same_as<T, AnyValue>;
 
 template <typename T>
 concept ScalarArgument =
-    ArgumentValue<T> || std::same_as<T, AnyValue> ||
+    ArgumentValue<T> ||
     (kIsOptional<T> && ArgumentValue<typename T::value_type>);
 
 template <typename T>
-concept ResultValue = SqlValue<T> || std::same_as<T, std::string>;
+concept ResultValue =
+    SqlValue<T> || std::same_as<T, std::string> || std::same_as<T, AnyValue>;
 
 template <typename T>
 concept ScalarResult = std::is_void_v<T> || ResultValue<T> ||

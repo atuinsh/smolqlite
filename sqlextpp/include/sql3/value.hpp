@@ -42,7 +42,7 @@ struct Value {
         case SQLITE_BLOB:
           return AnyValue{As<std::span<const std::byte>>()};
         case SQLITE_NULL:
-          return AnyValue{};
+          throw exception::TypeMismatch{"a non-NULL value", SQLITE_NULL};
         default:
           throw exception::Internal{};
       }
