@@ -5,9 +5,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -19,6 +21,8 @@
 // NOLINTBEGIN(readability-identifier-naming)
 struct yyjson_doc;
 struct yyjson_val;
+struct yyjson_mut_doc;
+struct yyjson_mut_val;
 // NOLINTEND(readability-identifier-naming)
 
 namespace smolqlite::json {
@@ -219,6 +223,49 @@ struct Document {
   [[nodiscard]] auto RootValue() const -> Value;
 
   std::unique_ptr<yyjson_doc, Free> doc_;
+};
+
+struct Writer {
+  struct Value {
+   private:
+    friend struct Writer;
+
+    explicit Value(yyjson_mut_val* value);
+
+    yyjson_mut_val* value_;
+  };
+
+  using Member = std::pair<std::string_view, Value>;
+
+  Writer();
+
+  [[nodiscard]] auto String(std::string_view string) -> Value;
+  [[nodiscard]] auto Number(std::uint64_t number) -> Value;
+  [[nodiscard]] auto Object(std::initializer_list<Member> members) -> Value;
+
+  template <std::ranges::input_range Values>
+    requires std::convertible_to<std::ranges::range_reference_t<Values>, Value>
+  [[nodiscard]] auto Array(Values&& values) -> Value {
+    const Value array = EmptyArray();
+    for (const Value value : values) {
+      Append(array, value);
+    }
+
+    return array;
+  }
+
+  [[nodiscard]] auto Write(Value root) const -> std::string;
+
+ private:
+  struct Free {
+    void operator()(yyjson_mut_doc* doc) const noexcept;
+    void operator()(char* json) const noexcept;
+  };
+
+  [[nodiscard]] auto EmptyArray() -> Value;
+  static void Append(Value array, Value value);
+
+  std::unique_ptr<yyjson_mut_doc, Free> doc_;
 };
 
 }  // namespace smolqlite::json

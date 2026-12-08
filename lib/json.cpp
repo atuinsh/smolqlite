@@ -5,7 +5,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <format>
+#include <initializer_list>
+#include <memory>
 #include <new>
 #include <optional>
 #include <span>
@@ -217,6 +220,69 @@ Document::Document(yyjson_doc* doc) noexcept : doc_(doc) {}
 
 auto Document::RootValue() const -> Value {
   return Value{yyjson_doc_get_root(doc_.get()), {}};
+}
+
+Writer::Value::Value(yyjson_mut_val* value) : value_(value) {
+  if (value_ == nullptr) {
+    throw std::bad_alloc{};
+  }
+}
+
+Writer::Writer() : doc_(yyjson_mut_doc_new(nullptr)) {
+  if (!doc_) {
+    throw std::bad_alloc{};
+  }
+}
+
+auto Writer::String(std::string_view string) -> Value {
+  return Value{yyjson_mut_strncpy(doc_.get(), string.data(), string.size())};
+}
+
+auto Writer::Number(std::uint64_t number) -> Value {
+  return Value{yyjson_mut_uint(doc_.get(), number)};
+}
+
+auto Writer::Object(std::initializer_list<Member> members) -> Value {
+  const Value object{yyjson_mut_obj(doc_.get())};
+  for (const auto& [key, value] : members) {
+    yyjson_mut_obj_add(object.value_, String(key).value_, value.value_);
+  }
+
+  return object;
+}
+
+auto Writer::Write(Value root) const -> std::string {
+  std::size_t size = 0;
+  yyjson_write_err error{};
+  const std::unique_ptr<char, Free> json{
+      yyjson_mut_val_write_opts(root.value_, YYJSON_WRITE_NOFLAG, nullptr,
+                                &size, &error),
+  };
+  if (json) {
+    return std::string{json.get(), size};
+  }
+
+  if (error.code == YYJSON_WRITE_ERROR_MEMORY_ALLOCATION) {
+    throw std::bad_alloc{};
+  }
+
+  throw Error{std::string_view{}, "cannot write JSON: {}", error.msg};
+}
+
+void Writer::Free::operator()(yyjson_mut_doc* doc) const noexcept {
+  yyjson_mut_doc_free(doc);
+}
+
+void Writer::Free::operator()(char* json) const noexcept {
+  std::free(json);
+}
+
+auto Writer::EmptyArray() -> Value {
+  return Value{yyjson_mut_arr(doc_.get())};
+}
+
+void Writer::Append(Value array, Value value) {
+  yyjson_mut_arr_append(array.value_, value.value_);
 }
 
 }  // namespace smolqlite::json

@@ -16,11 +16,9 @@ cxx_library(
   exported_headers = {"yyjson.h": ":archive[src/yyjson.h]"},
   exported_preprocessor_flags = [
     "-DYYJSON_DISABLE_FAST_FP_CONV=1",
-    "-DYYJSON_DISABLE_FILE=1",
     "-DYYJSON_DISABLE_INCR_READER=1",
     "-DYYJSON_DISABLE_NON_STANDARD=1",
     "-DYYJSON_DISABLE_UTILS=1",
-    "-DYYJSON_DISABLE_WRITER=1",
     "-Dyyjson_api=",
   ],
   header_namespace = "",
