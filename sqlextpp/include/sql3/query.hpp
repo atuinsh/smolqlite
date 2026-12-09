@@ -14,6 +14,7 @@
 #include <variant>
 
 #include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/storage_class.hpp"
 
 SQLITE_EXTENSION_INIT3
 
@@ -101,6 +102,8 @@ struct Query {
   friend struct Rows;
 
   Query(sqlite3* db, std::string_view sql);
+
+  [[nodiscard]] auto Class(int column) const noexcept -> StorageClass;
 
   void Reset() noexcept;
 

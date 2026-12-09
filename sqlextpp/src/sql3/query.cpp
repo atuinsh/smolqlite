@@ -42,8 +42,12 @@ auto Query::Step() -> bool {
   }
 }
 
+auto Query::Class(int column) const noexcept -> StorageClass {
+  return static_cast<StorageClass>(sqlite3_column_type(inner_, column));
+}
+
 auto Query::Text(int column) const -> std::optional<std::string_view> {
-  if (sqlite3_column_type(inner_, column) == SQLITE_NULL) {
+  if (Class(column) == StorageClass::kNull) {
     return std::nullopt;
   }
 
@@ -63,7 +67,7 @@ auto Query::Int(int column) const noexcept -> std::int64_t {
 
 auto Query::Blob(int column) const
     -> std::optional<std::span<const std::byte>> {
-  if (sqlite3_column_type(inner_, column) == SQLITE_NULL) {
+  if (Class(column) == StorageClass::kNull) {
     return std::nullopt;
   }
 
