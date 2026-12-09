@@ -23,6 +23,7 @@ cxx_library(
     "//sqlextpp:sqlextpp",
     "third_party//sqlite:sqlite3ext",
     "third_party//yyjson:yyjson",
+    "third_party//zstd:zstd",
   ],
 )
 

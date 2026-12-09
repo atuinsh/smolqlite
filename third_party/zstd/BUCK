@@ -1,0 +1,57 @@
+_VERSION = "1.6.0"
+
+_SRCS = [
+  "lib/common/debug.c",
+  "lib/common/entropy_common.c",
+  "lib/common/error_private.c",
+  "lib/common/fse_decompress.c",
+  "lib/common/pool.c",
+  "lib/common/threading.c",
+  "lib/common/xxhash.c",
+  "lib/common/zstd_common.c",
+  "lib/compress/fse_compress.c",
+  "lib/compress/hist.c",
+  "lib/compress/huf_compress.c",
+  "lib/compress/zstd_compress.c",
+  "lib/compress/zstd_compress_literals.c",
+  "lib/compress/zstd_compress_sequences.c",
+  "lib/compress/zstd_compress_superblock.c",
+  "lib/compress/zstd_double_fast.c",
+  "lib/compress/zstd_fast.c",
+  "lib/compress/zstd_lazy.c",
+  "lib/compress/zstd_ldm.c",
+  "lib/compress/zstd_opt.c",
+  "lib/compress/zstd_preSplit.c",
+  "lib/compress/zstdmt_compress.c",
+  "lib/decompress/huf_decompress.c",
+  "lib/decompress/huf_decompress_amd64.S",
+  "lib/decompress/zstd_ddict.c",
+  "lib/decompress/zstd_decompress.c",
+  "lib/decompress/zstd_decompress_block.c",
+]
+
+http_archive(
+  name = "archive",
+  sha256 = "2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8",
+  strip_prefix = "zstd-" + _VERSION,
+  sub_targets = _SRCS + ["lib/zstd.h", "lib/zstd_errors.h"],
+  urls = ["https://github.com/facebook/zstd/releases/download/v{0}/zstd-{0}.tar.gz".format(_VERSION)],
+)
+
+cxx_library(
+  name = "zstd",
+  srcs = [":archive[{}]".format(src) for src in _SRCS],
+  compiler_flags = ["-fvisibility=hidden", "-w"],
+  exported_header_style = "system",
+  exported_headers = {
+    "zstd.h": ":archive[lib/zstd.h]",
+    "zstd_errors.h": ":archive[lib/zstd_errors.h]",
+  },
+  exported_preprocessor_flags = [
+    "-DZSTDERRORLIB_VISIBLE=",
+    "-DZSTDLIB_VISIBLE=",
+  ],
+  header_namespace = "",
+  preferred_linkage = "static",
+  visibility = ["PUBLIC"],
+)
