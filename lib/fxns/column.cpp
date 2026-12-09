@@ -215,6 +215,15 @@ struct Target {
                              nullable->get().Name};
     }
 
+    const auto* const generated =
+        std::ranges::find_if(keys, &sqlextpp::ColumnSchema::IsGenerated);
+
+    if (generated != keys.end()) {
+      throw UnsupportedTable{
+          Table, "{} is generated; group and order cannot be generated columns",
+          generated->get().Name};
+    }
+
     if (!Table.EnforcesUnique(std::array{Group.Idx, Order.Idx})) {
       throw UnsupportedTable{
           Table,
