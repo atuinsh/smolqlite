@@ -21,6 +21,7 @@ cxx_library(
   soname = "smolqlite.$(ext)",
   deps = [
     "//sqlextpp:sqlextpp",
+    "//tpac:tpac",
     "third_party//sqlite:sqlite3ext",
     "third_party//yyjson:yyjson",
     "third_party//zstd:zstd",

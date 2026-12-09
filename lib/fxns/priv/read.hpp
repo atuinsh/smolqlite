@@ -1,8 +1,12 @@
 #ifndef SMOLQLITE_FXNS_PRIV_READ_HPP
 #define SMOLQLITE_FXNS_PRIV_READ_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <variant>
+#include <vector>
 
 #include "sqlextpp/functions.hpp"
 
@@ -16,11 +20,13 @@ struct Read {
 
   constexpr static auto kName = "_smolqlite_read";
 
+  using Result =
+      std::variant<sqlextpp::AnyValue, std::string, std::vector<std::byte>>;
+
   auto operator()(sqlextpp::Context& ctx, std::int64_t configId,
                   std::optional<sqlextpp::AnyValue> inlineColumn,
-                  std::optional<sqlextpp::AnyValue> group,
-                  std::optional<sqlextpp::AnyValue> ord) const
-      -> std::optional<sqlextpp::AnyValue>;
+                  sqlextpp::AnyValue group, std::int64_t ord) const
+      -> std::optional<Result>;
 };
 
 }  // namespace smolqlite::fxns::priv

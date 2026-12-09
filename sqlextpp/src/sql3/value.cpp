@@ -5,13 +5,17 @@
 #include <cstddef>
 
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/sql3/storage_class.hpp"
 
 namespace sqlextpp {
 
-void Value::Expect(int type) const {
-  const int actual = sqlite3_value_type(inner_);
-  if (actual != type) {
-    throw exception::TypeMismatch{type, actual};
+auto Value::Class() const noexcept -> StorageClass {
+  return static_cast<StorageClass>(sqlite3_value_type(inner_));
+}
+
+void Value::Expect(StorageClass expected) const {
+  if (const StorageClass actual = Class(); actual != expected) {
+    throw exception::TypeMismatch{expected, actual};
   }
 }
 
