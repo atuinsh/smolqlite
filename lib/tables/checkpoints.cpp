@@ -17,7 +17,9 @@ namespace {
 constexpr std::string_view kCreateSql = R"(
 CREATE TABLE main.{0}(
   time_ms INTEGER NOT NULL,
-  counter NOT NULL);)";
+  counter NOT NULL);
+CREATE INDEX main.{0}_time
+  ON {0}(time_ms);)";
 
 constexpr std::string_view kRecordSql = R"(
 INSERT INTO main.{0}(time_ms, counter)
