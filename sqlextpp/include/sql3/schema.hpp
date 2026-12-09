@@ -91,6 +91,7 @@ struct TableSchema {
   Identifier Name;
   TableKind Kind;
   bool WithoutRowid;
+  bool Strict;
   std::vector<ColumnSchema> Columns;
   std::vector<IndexSchema> Indexes;
 
