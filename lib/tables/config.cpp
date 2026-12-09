@@ -2,8 +2,12 @@
 
 #include <cstdint>
 #include <optional>
+#include <ranges>
+#include <string>
 #include <string_view>
+#include <vector>
 
+#include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
@@ -20,6 +24,10 @@ CREATE TABLE IF NOT EXISTS main._smolqlite_config(
   format INTEGER NOT NULL,
   UNIQUE (tbl, col)))";
 
+constexpr std::string_view kExistsSql =
+    "SELECT 1 FROM main.sqlite_schema "
+    "WHERE type = 'table' AND name = '_smolqlite_config'";
+
 constexpr std::string_view kFindSql =
     "SELECT id FROM main._smolqlite_config WHERE tbl = ?1 AND col = ?2";
 
@@ -28,6 +36,9 @@ INSERT INTO main._smolqlite_config(tbl, col, options, format)
 VALUES (?1, ?2, ?3, 1)
 RETURNING id)";
 
+constexpr std::string_view kAllSql =
+    "SELECT id, tbl, options FROM main._smolqlite_config";
+
 }  // namespace
 
 Config::Config(sqlextpp::Sqlite3 db) : db_(db) {}
@@ -35,6 +46,11 @@ Config::Config(sqlextpp::Sqlite3 db) : db_(db) {}
 auto Config::Create(sqlextpp::Sqlite3 db) -> Config {
   db.Exec(kCreateSql);
   return Config{db};
+}
+
+auto Config::Exists() const -> bool {
+  auto exists = db_.Prepare(kExistsSql);
+  return exists.Step();
 }
 
 auto Config::Find(std::string_view table, std::string_view column) const
@@ -55,6 +71,20 @@ auto Config::Insert(std::string_view table, std::string_view column,
   }
 
   return insert.Int(0);
+}
+
+auto Config::All() const -> std::vector<Entry> {
+  auto all = db_.Prepare(kAllSql);
+  return all.Rows() |
+         std::views::transform([](const sqlextpp::Query& row) -> Entry {
+           return {
+               .Id = row.Int(0),
+               .Table =
+                   sqlextpp::Identifier{std::string{row.Text(1).value_or("")}},
+               .Options = std::string{row.Text(2).value_or("")},
+           };
+         }) |
+         std::ranges::to<std::vector>();
 }
 
 }  // namespace smolqlite::tables
