@@ -1,93 +1,26 @@
 #include "chunk.hpp"
 
-#include <sqlite3ext.h>
-
 #include <algorithm>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <format>
+#include <functional>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "algos.hpp"
 #include "compressors/zstd.hpp"
 
 namespace smolqlite {
 
 namespace {
 
-static_assert(std::endian::native == std::endian::little);
-
-struct Header {
-  std::uint32_t Count;
-  std::uint32_t Reserved;
-};
-
-struct Entry {
-  std::int64_t Ord;
-  std::uint32_t Offset;
-  std::uint32_t LengthAndFlags;
-};
-
-constexpr std::size_t kHeaderBytes = 8;
-constexpr std::size_t kEntryBytes = 16;
-static_assert(sizeof(Header) == kHeaderBytes);
-static_assert(sizeof(Entry) == kEntryBytes);
-
-enum class Type : std::uint8_t { kInteger, kReal, kText, kBlob };
-
-static_assert(std::to_underlying(Type::kInteger) == SQLITE_INTEGER - 1);
-static_assert(std::to_underlying(Type::kReal) == SQLITE_FLOAT - 1);
-static_assert(std::to_underlying(Type::kText) == SQLITE_TEXT - 1);
-static_assert(std::to_underlying(Type::kBlob) == SQLITE_BLOB - 1);
-
-constexpr unsigned kTypeShift = 26;
-constexpr unsigned kTypeBits = 2;
-constexpr std::uint32_t kLengthMask = (std::uint32_t{1} << kTypeShift) - 1;
-constexpr std::uint32_t kTypeMask = (std::uint32_t{1} << kTypeBits) - 1;
-constexpr std::uint32_t kReservedMask =
-    ~((std::uint32_t{1} << (kTypeShift + kTypeBits)) - 1);
-
 constexpr int kDecompressOnlyLevel = 1;
-
-template <typename T>
-[[nodiscard]] auto Load(std::span<const std::byte> bytes) noexcept -> T {
-  T value{};
-  std::memcpy(&value, bytes.data(), sizeof(T));
-  return value;
-}
-
-[[nodiscard]] auto EntriesOf(std::span<const std::byte> decoded,
-                             std::size_t count) noexcept
-    -> std::span<const std::byte> {
-  return decoded.subspan(sizeof(Header), count * sizeof(Entry));
-}
-
-[[nodiscard]] auto RowsOf(std::span<const std::byte> decoded,
-                          std::size_t count) noexcept
-    -> std::span<const std::byte> {
-  return decoded.subspan(sizeof(Header) + (count * sizeof(Entry)));
-}
-
-[[nodiscard]] auto EntryAt(std::span<const std::byte> entries,
-                           std::size_t index) noexcept -> Entry {
-  return Load<Entry>(entries.subspan(index * sizeof(Entry), sizeof(Entry)));
-}
-
-[[nodiscard]] constexpr auto TypeOf(const Entry& entry) noexcept -> Type {
-  return static_cast<Type>((entry.LengthAndFlags >> kTypeShift) & kTypeMask);
-}
-
-[[nodiscard]] constexpr auto LengthOf(const Entry& entry) noexcept
-    -> std::uint32_t {
-  return entry.LengthAndFlags & kLengthMask;
-}
 
 [[nodiscard]] auto Decompress(std::span<const std::byte> frame)
     -> std::vector<std::byte> {
@@ -95,9 +28,7 @@ template <typename T>
     ZstdCompressor zstd{kDecompressOnlyLevel};
     const std::size_t size = zstd.DecompressedSize(frame);
     if (size > Chunk::kMaxDecodedBytes) {
-      throw CorruptChunk{
-          std::format("it decodes to {} bytes, over the {} byte limit", size,
-                      Chunk::kMaxDecodedBytes)};
+      throw OversizedChunk{size};
     }
 
     std::vector<std::byte> decoded(size);
@@ -114,82 +45,91 @@ template <typename T>
   }
 }
 
-[[nodiscard]] auto CheckHeader(std::span<const std::byte> decoded)
-    -> std::size_t {
-  if (decoded.size() < sizeof(Header)) {
+}  // namespace
+
+Chunk::Chunk(std::vector<std::byte> decoded, const Header& header)
+    : decoded_(std::move(decoded)), entries_([&] -> std::vector<Entry> {
+        const std::size_t count = header.EntryCount();
+        const std::span<const std::byte> table =
+            std::span{decoded_}.subspan(Header::kBytes, count * Entry::kBytes);
+        const std::span<const std::byte> rows =
+            std::span{decoded_}.subspan(Header::kBytes + table.size());
+
+        return std::views::zip_transform(
+                   [&](std::size_t index,
+                       std::span<const std::byte> record) -> Entry {
+                     return Entry{record.first<Entry::kBytes>(), rows, index};
+                   },
+                   std::views::iota(0UZ, count), Slices(table, Entry::kBytes)) |
+               std::ranges::to<std::vector>();
+      }()) {
+  if (const auto unordered = std::ranges::adjacent_find(
+          entries_, std::ranges::greater_equal{}, &Entry::Order);
+      unordered != entries_.end()) {
+    const auto index = static_cast<std::size_t>(unordered - entries_.begin());
+    throw CorruptChunk{
+        std::format("entry {} has order {}, not above entry {}'s {}", index + 1,
+                    std::next(unordered)->Order(), index, unordered->Order())};
+  }
+}
+
+Chunk::Header::Header(std::span<const std::byte> decoded) {
+  if (decoded.size() < kBytes) {
     throw CorruptChunk{std::format(
         "it decodes to {} bytes, too few for its header", decoded.size())};
   }
 
-  const auto header = Load<Header>(decoded);
-  if (header.Reserved != 0) {
+  const Layout layout{decoded.first<kBytes>()};
+  if (const auto reserved = layout.Get<Reserved>(); reserved != 0) {
     throw CorruptChunk{
-        std::format("its header's reserved field is {}", header.Reserved)};
+        std::format("its header's reserved field is {}", reserved)};
   }
 
-  if (header.Count == 0) {
+  const std::uint32_t count = layout.Get<Count>();
+  if (count == 0) {
     throw CorruptChunk{"it holds no rows"};
   }
 
-  const std::size_t capacity =
-      (decoded.size() - sizeof(Header)) / sizeof(Entry);
-  if (header.Count > capacity) {
+  const std::size_t capacity = (decoded.size() - kBytes) / Entry::kBytes;
+  if (count > capacity) {
+    throw CorruptChunk{std::format(
+        "it claims {} rows, but has room for {} entries", count, capacity)};
+  }
+
+  entry_count_ = count;
+}
+
+Chunk::Entry::Entry(std::span<const std::byte, kBytes> record,
+                    std::span<const std::byte> rows, std::size_t index) {
+  const Layout layout{record};
+  order_ = layout.Get<Ord>();
+
+  const auto flags = layout.Get<LengthAndFlags>();
+  if (flags.Get<Reserved>() != 0) {
+    throw CorruptChunk{std::format("entry {} sets reserved bits", index)};
+  }
+
+  const sqlextpp::StorageClass type = flags.Get<Type>();
+  if (type != sqlextpp::StorageClass::kText &&
+      type != sqlextpp::StorageClass::kBlob) {
     throw CorruptChunk{
-        std::format("it claims {} rows, but has room for {} entries",
-                    header.Count, capacity)};
+        std::format("entry {} has type {}, which format {} does not pack",
+                    index, std::to_underlying(type), Chunk::kFormat)};
   }
 
-  return header.Count;
-}
-
-void CheckEntries(std::span<const std::byte> entries,
-                  std::span<const std::byte> rows) {
-  for (const auto index :
-       std::views::iota(0UZ, entries.size() / sizeof(Entry))) {
-    const Entry entry = EntryAt(entries, index);
-    if ((entry.LengthAndFlags & kReservedMask) != 0) {
-      throw CorruptChunk{std::format("entry {} sets reserved bits", index)};
-    }
-
-    if (const Type type = TypeOf(entry);
-        type != Type::kText && type != Type::kBlob) {
-      throw CorruptChunk{
-          std::format("entry {} has type {}, which format {} does not pack",
-                      index, std::to_underlying(type), Chunk::kFormat)};
-    }
-
-    if (std::uint64_t{entry.Offset} + LengthOf(entry) > rows.size()) {
-      throw CorruptChunk{
-          std::format("entry {} ends past the chunk's {} bytes of rows", index,
-                      rows.size())};
-    }
-
-    if (index == 0) {
-      continue;
-    }
-
-    if (const Entry previous = EntryAt(entries, index - 1);
-        entry.Ord <= previous.Ord) {
-      throw CorruptChunk{
-          std::format("entry {} has order {}, not above entry {}'s {}", index,
-                      entry.Ord, index - 1, previous.Ord)};
-    }
+  const std::uint32_t offset = layout.Get<Offset>();
+  const std::uint32_t length = flags.Get<Length>();
+  if (std::uint64_t{offset} + length > rows.size()) {
+    throw CorruptChunk{std::format(
+        "entry {} ends past the chunk's {} bytes of rows", index, rows.size())};
   }
+
+  const auto bytes = rows.subspan(offset, length);
+  value_ = type == sqlextpp::StorageClass::kText
+               ? Row{std::string_view{
+                     reinterpret_cast<const char*>(bytes.data()), bytes.size()}}
+               : Row{bytes};
 }
-
-}  // namespace
-
-CorruptChunk::CorruptChunk(std::string_view reason)
-    : sqlextpp::exception::Base(std::string{reason}) {}
-
-CorruptChunk::CorruptChunk(std::int64_t config, std::int64_t chunk,
-                           const CorruptChunk& cause)
-    : sqlextpp::exception::Base(
-          std::format("chunk {} of _smolqlite_{}_chunks is corrupt: {}", chunk,
-                      config, cause.what())) {}
-
-Chunk::Chunk(std::vector<std::byte> decoded, std::size_t count) noexcept
-    : decoded_(std::move(decoded)), count_(count) {}
 
 auto Chunk::Decode(std::span<const std::byte> stored) -> Chunk {
   if (stored.empty()) {
@@ -203,36 +143,17 @@ auto Chunk::Decode(std::span<const std::byte> stored) -> Chunk {
   }
 
   auto decoded = Decompress(stored.subspan(1));
-  const std::size_t count = CheckHeader(decoded);
-  CheckEntries(EntriesOf(decoded, count), RowsOf(decoded, count));
-
-  return Chunk{std::move(decoded), count};
+  const Header header{decoded};
+  return Chunk{std::move(decoded), header};
 }
 
 auto Chunk::Find(std::int64_t ord) const -> std::optional<Row> {
-  const auto entries = EntriesOf(decoded_, count_);
-  const auto indices = std::views::iota(0UZ, count_);
-  const auto found = std::ranges::lower_bound(
-      indices, ord, {}, [entries](std::size_t index) -> std::int64_t {
-        return EntryAt(entries, index).Ord;
-      });
-  if (found == indices.end()) {
+  const auto found = std::ranges::lower_bound(entries_, ord, {}, &Entry::Order);
+  if (found == entries_.end() || found->Order() != ord) {
     return std::nullopt;
   }
 
-  const Entry entry = EntryAt(entries, *found);
-  if (entry.Ord != ord) {
-    return std::nullopt;
-  }
-
-  const auto bytes =
-      RowsOf(decoded_, count_).subspan(entry.Offset, LengthOf(entry));
-  if (TypeOf(entry) == Type::kText) {
-    return std::string_view{reinterpret_cast<const char*>(bytes.data()),
-                            bytes.size()};
-  }
-
-  return bytes;
+  return found->Value();
 }
 
 }  // namespace smolqlite

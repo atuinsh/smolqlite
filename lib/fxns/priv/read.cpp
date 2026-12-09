@@ -59,6 +59,8 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
       return Chunk::Decode(stored);
     } catch (const CorruptChunk& err) {
       throw CorruptChunk{configId, chunk_id, err};
+    } catch (const OversizedChunk& err) {
+      throw OversizedChunk{configId, chunk_id, err};
     }
   };
 
