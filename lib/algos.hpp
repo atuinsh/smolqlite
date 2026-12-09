@@ -22,6 +22,12 @@ template <std::ranges::viewable_range R>
          });
 }
 
+template <typename... Ts>
+// NOLINTNEXTLINE(misc-multiple-inheritance)
+struct Overloaded : Ts... {
+  using Ts::operator()...;
+};
+
 }  // namespace smolqlite
 
 #endif  // SMOLQLITE_ALGOS_HPP
