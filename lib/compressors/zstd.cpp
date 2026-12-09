@@ -28,6 +28,7 @@ ZstdCompressor::ZstdCompressor(int level)
   }
 
   Check(ZSTD_CCtx_setParameter(cctx_.get(), ZSTD_c_compressionLevel, level));
+  Check(ZSTD_CCtx_setParameter(cctx_.get(), ZSTD_c_checksumFlag, 1));
 }
 
 auto ZstdCompressor::CompressBound(std::size_t size) const -> std::size_t {
