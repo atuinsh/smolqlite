@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 
+#include "compressors/compressors.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
 #include "tpac/bits.hpp"
@@ -26,7 +27,17 @@ struct Chunk {
   static constexpr std::uint8_t kFormat = 1;
   static constexpr std::size_t kMaxDecodedBytes = 64UZ * 1024 * 1024;
 
-  using Row = std::variant<std::string_view, std::span<const std::byte>>;
+  struct Row : std::variant<std::string_view, std::span<const std::byte>> {
+    using variant::variant;
+
+    Row() = default;
+
+    Row(sqlextpp::StorageClass type, std::span<const std::byte> bytes);
+
+    [[nodiscard]] auto Class() const -> sqlextpp::StorageClass;
+
+    [[nodiscard]] auto Bytes() const -> std::span<const std::byte>;
+  };
 
   struct OrderedRow {
     std::int64_t Order;
@@ -39,10 +50,13 @@ struct Chunk {
   auto operator=(Chunk&&) noexcept -> Chunk& = default;
   ~Chunk() = default;
 
-  [[nodiscard]] static auto Decode(std::span<const std::byte> stored) -> Chunk;
+  template <Compressor C>
+  [[nodiscard]] static auto Decode(std::span<const std::byte> stored,
+                                   C& compressor) -> Chunk;
 
-  [[nodiscard]] static auto Encode(std::span<const OrderedRow> rows, int level)
-      -> std::vector<std::byte>;
+  template <Compressor C>
+  [[nodiscard]] static auto Encode(std::span<const OrderedRow> rows,
+                                   C& compressor) -> std::vector<std::byte>;
 
   [[nodiscard]] auto Find(std::int64_t ord) const -> std::optional<Row>;
 
@@ -110,6 +124,16 @@ struct Chunk {
 
   Chunk(std::vector<std::byte> decoded, const Header& header);
 
+  [[nodiscard]] static auto Frame(std::span<const std::byte> stored)
+      -> std::span<const std::byte>;
+
+  template <Compressor C>
+  [[nodiscard]] static auto Decompress(std::span<const std::byte> frame,
+                                       C& compressor) -> std::vector<std::byte>;
+
+  [[nodiscard]] static auto Decoded(std::span<const OrderedRow> rows)
+      -> std::vector<std::byte>;
+
   std::vector<std::byte> decoded_;
   std::vector<Entry> entries_;
 };
@@ -143,6 +167,48 @@ struct UnencodableChunk final : public sqlextpp::exception::Base {
       : sqlextpp::exception::Base(
             std::format("cannot encode a chunk: {}", reason)) {}
 };
+
+template <Compressor C>
+auto Chunk::Decode(std::span<const std::byte> stored, C& compressor) -> Chunk {
+  auto decoded = Decompress(Frame(stored), compressor);
+  const Header header{decoded};
+  return Chunk{std::move(decoded), header};
+}
+
+template <Compressor C>
+auto Chunk::Encode(std::span<const OrderedRow> rows, C& compressor)
+    -> std::vector<std::byte> {
+  const std::vector<std::byte> decoded = Decoded(rows);
+  std::vector<std::byte> stored(1 + compressor.CompressBound(decoded.size()));
+  stored.front() = std::byte{kFormat};
+  const auto frame = compressor.Compress(decoded, std::span{stored}.subspan(1));
+  stored.resize(1 + frame.size());
+  return stored;
+}
+
+template <Compressor C>
+auto Chunk::Decompress(std::span<const std::byte> frame, C& compressor)
+    -> std::vector<std::byte> {
+  try {
+    const std::size_t size = compressor.DecompressedSize(frame);
+    if (size > kMaxDecodedBytes) {
+      throw OversizedChunk{size};
+    }
+
+    std::vector<std::byte> decoded(size);
+    if (const auto written = compressor.Decompress(frame, decoded).size();
+        written != size) {
+      throw CorruptChunk{
+          std::format("it decoded to {} bytes, not the {} its frame records",
+                      written, size),
+      };
+    }
+
+    return decoded;
+  } catch (const CompressorError& err) {
+    throw CorruptChunk{err.what()};
+  }
+}
 
 }  // namespace smolqlite
 

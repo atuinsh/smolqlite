@@ -21,6 +21,8 @@ auto Check(std::size_t result) -> std::size_t {
 
 }  // namespace
 
+ZstdCompressor::ZstdCompressor() : ZstdCompressor(ZSTD_CLEVEL_DEFAULT) {}
+
 ZstdCompressor::ZstdCompressor(int level)
     : cctx_(ZSTD_createCCtx()), dctx_(ZSTD_createDCtx()) {
   if (!cctx_ || !dctx_) {

@@ -15,11 +15,12 @@ struct ZSTD_DCtx_s;
 
 namespace smolqlite {
 
-struct ZstdError final : public std::runtime_error {
-  using std::runtime_error::runtime_error;
+struct ZstdError final : public CompressorError {
+  using CompressorError::CompressorError;
 };
 
 struct ZstdCompressor {
+  ZstdCompressor();
   explicit ZstdCompressor(int level);
 
   [[nodiscard]] auto CompressBound(std::size_t size) const -> std::size_t;

@@ -12,6 +12,7 @@
 
 #include "../../algos.hpp"
 #include "../../chunk.hpp"
+#include "../../compressors/zstd.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
@@ -40,10 +41,12 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
     return inlineColumn;
   }
 
-  const auto decode = [configId](std::int64_t chunk_id,
-                                 std::span<const std::byte> stored) -> Chunk {
+  ZstdCompressor zstd;
+  const auto decode = [configId, &zstd](
+                          std::int64_t chunk_id,
+                          std::span<const std::byte> stored) -> Chunk {
     try {
-      return Chunk::Decode(stored);
+      return Chunk::Decode(stored, zstd);
     } catch (const CorruptChunk& err) {
       throw CorruptChunk{configId, chunk_id, err};
     } catch (const OversizedChunk& err) {
