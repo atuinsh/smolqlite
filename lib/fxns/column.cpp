@@ -16,6 +16,7 @@
 #include <variant>
 #include <vector>
 
+#include "../chunk.hpp"
 #include "../json.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/db_config.hpp"
@@ -43,6 +44,9 @@ constexpr std::array kTierKeys = {kIdleTimeMs, kChunkSizeBytes, kLevel};
 
 constexpr auto kMaxIdleTimeMs =
     static_cast<std::uint64_t>(std::chrono::milliseconds::max().count());
+
+static_assert(MergeColumn::Options::Tier::kMaxSizeBytes <=
+              Chunk::kMaxDecodedBytes);
 
 constexpr std::string_view kRowid = "rowid";
 constexpr std::string_view kInlineColumnName = "{}_inline";
