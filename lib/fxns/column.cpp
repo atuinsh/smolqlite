@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "../json.hpp"
+#include "../tables/tables.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/db_config.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
@@ -48,55 +49,28 @@ constexpr std::string_view kRowid = "rowid";
 constexpr std::string_view kInlineColumnName = "{}_inline";
 constexpr std::string_view kPackedMarker = "x''";
 
-constexpr const char* kCreateConfigSql = R"(
-CREATE TABLE IF NOT EXISTS main._smolqlite_config(
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  tbl TEXT NOT NULL COLLATE NOCASE,
-  col TEXT NOT NULL COLLATE NOCASE,
-  options TEXT NOT NULL,
-  format INTEGER NOT NULL,
-  UNIQUE (tbl, col)))";
-
-constexpr std::string_view kMergedSelectSql =
-    "SELECT id FROM main._smolqlite_config WHERE tbl = ?1 AND col = ?2";
-
-constexpr std::string_view kInsertConfigSql = R"(
-INSERT INTO main._smolqlite_config(tbl, col, options, format)
-VALUES (?1, ?2, ?3, 1)
-RETURNING id)";
-
 constexpr std::string_view kNonIntegerOrderSql =
     "SELECT typeof({1}) FROM main.{0} WHERE typeof({1}) IS NOT 'integer' "
     "LIMIT 1";
 
 constexpr std::string_view kCreateMergeObjectsSql = R"(
-CREATE TABLE main._smolqlite_{0}_chunks(
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  grp,
-  first_ord INTEGER NOT NULL,
-  last_ord INTEGER NOT NULL,
-  tier INTEGER NOT NULL,
-  data BLOB NOT NULL);
-CREATE INDEX main._smolqlite_{0}_chunks_grp
-  ON _smolqlite_{0}_chunks(grp, first_ord);
-CREATE TABLE main._smolqlite_{0}_dead(grp, ord INTEGER NOT NULL);
 CREATE INDEX main._smolqlite_{0}_inline ON {1}({2}, {3})
 WHERE {4} IS NOT NULL AND {4} IS NOT {5};
 CREATE TRIGGER main._smolqlite_{0}_delete AFTER DELETE ON {1}
 WHEN OLD.{4} IS {5}
 BEGIN
-  INSERT INTO _smolqlite_{0}_dead(grp, ord) VALUES (OLD.{2}, OLD.{3});
+  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
 END;
 CREATE TRIGGER main._smolqlite_{0}_update AFTER UPDATE OF {4} ON {1}
 WHEN OLD.{4} IS {5} AND NEW.{4} IS NOT {5}
 BEGIN
-  INSERT INTO _smolqlite_{0}_dead(grp, ord) VALUES (OLD.{2}, OLD.{3});
+  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
 END;
 CREATE TRIGGER main._smolqlite_{0}_rekey BEFORE UPDATE OF {2}, {3} ON {1}
 WHEN OLD.{4} IS {5}
  AND (NEW.{2} IS NOT OLD.{2} COLLATE BINARY
       OR NEW.{3} IS NOT OLD.{3} COLLATE BINARY)
- AND EXISTS (SELECT 1 FROM _smolqlite_{0}_chunks
+ AND EXISTS (SELECT 1 FROM {7}
              WHERE grp = OLD.{2} AND OLD.{3} BETWEEN first_ord AND last_ord)
 BEGIN
   SELECT RAISE(ABORT, 'smolqlite: cannot change the group or order of a merged row');
@@ -389,12 +363,11 @@ void MergeColumn::operator()(
     throw UnsupportedTable{table, "no such table"};
   }
 
-  db.Exec(kCreateConfigSql);
-  if (auto merged = db.Prepare(kMergedSelectSql);
-      merged.Bind(schema->Name, column).Step()) {
+  auto config = tables::Config::Create(db);
+  if (const auto merged = config.Find(schema->Name, column)) {
     throw UnsupportedTable{*schema,
                            "{} is already merged (_smolqlite_config id {})",
-                           column, merged.Int(0)};
+                           column, *merged};
   }
 
   const auto target = Target::Resolve(*schema, column, options);
@@ -415,19 +388,14 @@ void MergeColumn::operator()(
                            target.Order.Name, non_integer.Text(0).value_or("")};
   }
 
-  const auto insert_config = [&db, &target, &options] -> std::int64_t {
-    const std::string stored_options = options.ToJson();
-    auto insert = db.Prepare(kInsertConfigSql);
-    if (!insert.Bind(target.Table.Name, target.Merged.Name, stored_options)
-             .Step()) {
-      throw UnsupportedTable{
-          target.Table, "a trigger on _smolqlite_config ignored the insert"};
-    }
+  const auto inserted =
+      config.Insert(target.Table.Name, target.Merged.Name, options.ToJson());
+  if (!inserted) {
+    throw UnsupportedTable{target.Table,
+                           "a trigger on _smolqlite_config ignored the insert"};
+  }
 
-    return insert.Int(0);
-  };
-
-  const std::int64_t config_id = insert_config();
+  const std::int64_t config_id = *inserted;
 
   const auto before = sqlextpp::DatabaseSchema::FromDb(db);
   db.Exec(std::format("ALTER TABLE main.{} RENAME COLUMN {} TO {}", table_name,
@@ -492,8 +460,12 @@ void MergeColumn::operator()(
                       inline_column, group_column, order_column)
               .c_str());
 
+  const auto chunks = tables::Chunks::Create(db, config_id);
+  const auto dead = tables::Dead::Create(db, config_id);
+
   db.Exec(std::format(kCreateMergeObjectsSql, config_id, table_name,
-                      group_column, order_column, inline_column, kPackedMarker)
+                      group_column, order_column, inline_column, kPackedMarker,
+                      dead.Name(), chunks.Name())
               .c_str());
 
   std::move(transaction).Commit();
