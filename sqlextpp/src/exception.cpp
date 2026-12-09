@@ -15,21 +15,21 @@ namespace exception {
 
 namespace {
 
-constexpr auto StorageClass(int type) noexcept -> std::string_view {
+constexpr auto Name(StorageClass type) noexcept -> std::string_view {
   switch (type) {
-    case SQLITE_INTEGER:
+    case StorageClass::kInteger:
       return "INTEGER";
-    case SQLITE_FLOAT:
+    case StorageClass::kReal:
       return "REAL";
-    case SQLITE_TEXT:
+    case StorageClass::kText:
       return "TEXT";
-    case SQLITE_BLOB:
+    case StorageClass::kBlob:
       return "BLOB";
-    case SQLITE_NULL:
+    case StorageClass::kNull:
       return "NULL";
-    default:
-      return "UNKNOWN";
   }
+
+  return "UNKNOWN";
 }
 
 }  // namespace
@@ -43,12 +43,11 @@ WriteInProgress::WriteInProgress(std::string_view function,
                        "call it from its own SELECT",
                        function, writer.Sql())) {}
 
-TypeMismatch::TypeMismatch(int expected, int actual)
-    : TypeMismatch(StorageClass(expected), actual) {}
+TypeMismatch::TypeMismatch(StorageClass expected, StorageClass actual)
+    : TypeMismatch(Name(expected), actual) {}
 
-TypeMismatch::TypeMismatch(std::string_view expected, int actual)
-    : Base(std::format("expected {}, got {}", expected, StorageClass(actual))) {
-}
+TypeMismatch::TypeMismatch(std::string_view expected, StorageClass actual)
+    : Base(std::format("expected {}, got {}", expected, Name(actual))) {}
 
 TypeMismatch::TypeMismatch(std::size_t argument, const TypeMismatch& cause)
     : Base(std::format("argument {}: {}", argument, cause.what())) {}

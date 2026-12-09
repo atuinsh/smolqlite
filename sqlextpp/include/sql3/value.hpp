@@ -14,6 +14,7 @@
 
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/storage_class.hpp"
 #include "sqlextpp/sql3/types.hpp"
 
 SQLITE_EXTENSION_INIT3
@@ -27,27 +28,28 @@ struct Value {
   template <typename T>
   [[nodiscard]] auto As() const -> T {
     if constexpr (detail::kIsOptional<T>) {
-      if (sqlite3_value_type(inner_) == SQLITE_NULL) {
+      if (Class() == StorageClass::kNull) {
         return std::nullopt;
       }
       return As<typename T::value_type>();
     } else if constexpr (std::same_as<T, AnyValue>) {
-      switch (sqlite3_value_type(inner_)) {
-        case SQLITE_INTEGER:
+      switch (Class()) {
+        case StorageClass::kInteger:
           return AnyValue{As<std::int64_t>()};
-        case SQLITE_FLOAT:
+        case StorageClass::kReal:
           return AnyValue{As<double>()};
-        case SQLITE_TEXT:
+        case StorageClass::kText:
           return AnyValue{As<std::string_view>()};
-        case SQLITE_BLOB:
+        case StorageClass::kBlob:
           return AnyValue{As<std::span<const std::byte>>()};
-        case SQLITE_NULL:
-          throw exception::TypeMismatch{"a non-NULL value", SQLITE_NULL};
-        default:
-          throw exception::Internal{};
+        case StorageClass::kNull:
+          throw exception::TypeMismatch{"a non-NULL value",
+                                        StorageClass::kNull};
       }
+
+      throw exception::Internal{};
     } else if constexpr (detail::Integer<T>) {
-      Expect(SQLITE_INTEGER);
+      Expect(StorageClass::kInteger);
       const std::int64_t value = sqlite3_value_int64(inner_);
       if (!std::in_range<T>(value)) {
         throw exception::OutOfRange{
@@ -58,17 +60,17 @@ struct Value {
       }
       return static_cast<T>(value);
     } else if constexpr (std::same_as<T, double>) {
-      Expect(SQLITE_FLOAT);
+      Expect(StorageClass::kReal);
       return sqlite3_value_double(inner_);
     } else if constexpr (std::same_as<T, std::string_view>) {
-      Expect(SQLITE_TEXT);
+      Expect(StorageClass::kText);
       const unsigned char* const text = sqlite3_value_text(inner_);
       if (text == nullptr) {
         throw std::bad_alloc{};
       }
       return {reinterpret_cast<const char*>(text), Bytes()};
     } else if constexpr (std::same_as<T, std::span<const std::byte>>) {
-      Expect(SQLITE_BLOB);
+      Expect(StorageClass::kBlob);
       const void* const blob = sqlite3_value_blob(inner_);
       const std::size_t size = Bytes();
       if (blob == nullptr && size != 0) {
@@ -81,7 +83,9 @@ struct Value {
   }
 
  private:
-  void Expect(int type) const;
+  [[nodiscard]] auto Class() const noexcept -> StorageClass;
+
+  void Expect(StorageClass expected) const;
 
   [[nodiscard]] auto Bytes() const noexcept -> std::size_t;
 

@@ -16,6 +16,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "sqlextpp/sql3/storage_class.hpp"
 #include "sqlextpp/sql3/string.hpp"
 
 namespace sqlextpp {
@@ -48,9 +49,9 @@ struct OutdatedSqlite : public Base {
 };
 
 struct TypeMismatch : public Base {
-  [[nodiscard]] TypeMismatch(int expected, int actual);
+  [[nodiscard]] TypeMismatch(StorageClass expected, StorageClass actual);
 
-  [[nodiscard]] TypeMismatch(std::string_view expected, int actual);
+  [[nodiscard]] TypeMismatch(std::string_view expected, StorageClass actual);
 
   [[nodiscard]] TypeMismatch(std::size_t argument, const TypeMismatch& cause);
 };
