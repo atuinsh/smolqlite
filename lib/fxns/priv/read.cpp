@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <span>
 #include <string>
@@ -13,19 +12,10 @@
 #include "../../algos.hpp"
 #include "../../chunk.hpp"
 #include "../../compressors/zstd.hpp"
-#include "sqlextpp/sql3/query.hpp"
+#include "../../tables/tables.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
 namespace smolqlite::fxns::priv {
-
-namespace {
-
-constexpr std::string_view kLookupSql = R"(
-SELECT id, data FROM main._smolqlite_{}_chunks
- WHERE grp = ?1 AND first_ord <= ?2 AND last_ord >= ?2
- ORDER BY first_ord DESC)";
-
-}  // namespace
 
 auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
                       std::optional<sqlextpp::AnyValue> inlineColumn,
@@ -54,13 +44,9 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
     }
   };
 
-  const auto db = ctx.Db();
-  auto lookup = db.Prepare(std::format(kLookupSql, configId));
-  lookup.Bind(group, ord);
-
-  while (lookup.Step()) {
-    const Chunk chunk = decode(
-        lookup.Int(0), lookup.Blob(1).value_or(std::span<const std::byte>{}));
+  for (const auto stored :
+       tables::Chunks{ctx.Db(), configId}.Covering(group, ord)) {
+    const Chunk chunk = decode(stored.Id, stored.Data);
 
     const auto row = chunk.Find(ord);
     if (!row) {
