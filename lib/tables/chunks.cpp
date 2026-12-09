@@ -3,12 +3,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 
 #include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
 namespace smolqlite::tables {
@@ -35,18 +35,15 @@ SELECT id, data FROM main.{0}
 
 Chunks::Lookup::Lookup(sqlextpp::Sqlite3 db, std::string_view sql,
                        const sqlextpp::AnyValue& group, std::int64_t ord)
-    : query_(db.Prepare(sql)) {
+    : query_(db.Prepare(sql)), stored_(query_.Rows(), ToStored{}) {
   query_.Bind(group, ord);
 }
 
-auto Chunks::Lookup::Next() -> std::optional<Stored> {
-  if (!query_.Step()) {
-    return std::nullopt;
-  }
-
-  return Stored{
-      .Id = query_.Int(0),
-      .Data = query_.Blob(1).value_or(std::span<const std::byte>{}),
+auto Chunks::Lookup::ToStored::operator()(const sqlextpp::Query& row) const
+    -> Stored {
+  return {
+      .Id = row.Int(0),
+      .Data = row.Blob(1).value_or(std::span<const std::byte>{}),
   };
 }
 

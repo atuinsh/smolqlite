@@ -3,7 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -23,15 +23,28 @@ class Chunks {
 
   class Lookup {
    public:
-    [[nodiscard]] auto Next() -> std::optional<Stored>;
+    Lookup(const Lookup&) = delete;
+    Lookup(Lookup&&) = delete;
+    auto operator=(const Lookup&) -> Lookup& = delete;
+    auto operator=(Lookup&&) -> Lookup& = delete;
+    ~Lookup() = default;
+
+    [[nodiscard]] auto begin() { return stored_.begin(); }
+
+    [[nodiscard]] auto end() { return stored_.end(); }
 
    private:
     friend class Chunks;
+
+    struct ToStored {
+      [[nodiscard]] auto operator()(const sqlextpp::Query& row) const -> Stored;
+    };
 
     Lookup(sqlextpp::Sqlite3 db, std::string_view sql,
            const sqlextpp::AnyValue& group, std::int64_t ord);
 
     sqlextpp::Query query_;
+    std::ranges::transform_view<sqlextpp::Rows, ToStored> stored_;
   };
 
   Chunks(sqlextpp::Sqlite3 db, std::int64_t configId);

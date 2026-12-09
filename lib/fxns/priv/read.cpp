@@ -44,9 +44,9 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
     }
   };
 
-  auto covering = tables::Chunks{ctx.Db(), configId}.Covering(group, ord);
-  while (const auto stored = covering.Next()) {
-    const Chunk chunk = decode(stored->Id, stored->Data);
+  for (const auto stored :
+       tables::Chunks{ctx.Db(), configId}.Covering(group, ord)) {
+    const Chunk chunk = decode(stored.Id, stored.Data);
 
     const auto row = chunk.Find(ord);
     if (!row) {
