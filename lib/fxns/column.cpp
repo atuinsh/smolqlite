@@ -462,6 +462,7 @@ void MergeColumn::operator()(
 
   const auto chunks = tables::Chunks::Create(db, config_id);
   const auto dead = tables::Dead::Create(db, config_id);
+  static_cast<void>(tables::Checkpoints::Create(db, config_id));
 
   db.Exec(std::format(kCreateMergeObjectsSql, config_id, table_name,
                       group_column, order_column, inline_column, kPackedMarker,
