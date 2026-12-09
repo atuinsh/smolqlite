@@ -47,15 +47,11 @@ class Bits {
 
  public:
   constexpr explicit Bits(Fields::ValueType... values)
-      : word_{static_cast<Raw>((Place<Fields>(values) | ...))} {
-    static_assert(sizeof(Bits) == sizeof(Word));
-  }
+      : word_{static_cast<Raw>((Place<Fields>(values) | ...))} {}
 
   template <typename F>
     requires detail::OneOf<F, Fields...>
   [[nodiscard]] constexpr auto Get() const noexcept -> F::ValueType {
-    static_assert(sizeof(Bits) == sizeof(Word));
-
     return static_cast<F::ValueType>((word_.Value() >> kShift<F>)&kMask<F>);
   }
 

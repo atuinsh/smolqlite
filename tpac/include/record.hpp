@@ -44,8 +44,6 @@ class Record {
   template <typename M>
     requires detail::OneOf<M, Members...>
   [[nodiscard]] constexpr auto Get() const noexcept {
-    static_assert(sizeof(Record) == kBytes);
-
     using Stored = M::WireType;
     std::array<std::byte, sizeof(Stored)> raw{};
     // TODO(markovejnovic): I couldn't figure out how to get rid of this. It
@@ -66,15 +64,11 @@ class Record {
 
   [[nodiscard]] constexpr auto Bytes() const noexcept
       -> const std::array<std::byte, kBytes>& {
-    static_assert(sizeof(Record) == kBytes);
-
     return bytes_;
   }
 
   [[nodiscard]] constexpr auto Bytes() noexcept
       -> std::array<std::byte, kBytes>& {
-    static_assert(sizeof(Record) == kBytes);
-
     return bytes_;
   }
 

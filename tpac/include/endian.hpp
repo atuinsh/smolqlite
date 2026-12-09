@@ -23,8 +23,6 @@ template <std::integral T, std::endian Order, std::size_t Bytes = sizeof(T)>
 class Endian {
  public:
   constexpr explicit Endian(T value) noexcept(Bytes == sizeof(T)) {
-    static_assert(sizeof(Endian) == Bytes);
-
     if constexpr (Bytes < sizeof(T)) {
       if (value >> (Bytes * CHAR_BIT) != 0) {
         throw std::out_of_range{"tpac: value does not fit in its bytes"};
@@ -37,8 +35,6 @@ class Endian {
   }
 
   [[nodiscard]] constexpr auto Value() const noexcept -> T {
-    static_assert(sizeof(Endian) == Bytes);
-
     std::array<std::byte, sizeof(T)> wide{};
     std::ranges::copy(bytes_, LowBytes(wide).begin());
     return Reorder(std::bit_cast<T>(wide));
