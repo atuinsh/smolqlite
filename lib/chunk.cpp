@@ -62,7 +62,7 @@ auto Chunk::Row::Bytes() const -> std::span<const std::byte> {
       *this);
 }
 
-Chunk::Chunk(std::vector<std::byte> decoded, const Header& header)
+Chunk::Chunk(ByteBuffer decoded, const Header& header)
     : decoded_(std::move(decoded)), entries_([&] -> std::vector<Entry> {
         const std::size_t count = header.EntryCount();
         const std::span<const std::byte> table =

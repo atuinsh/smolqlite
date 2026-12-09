@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 
+#include "buffer.hpp"
 #include "compressors/compressors.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
@@ -56,7 +57,7 @@ struct Chunk {
 
   template <Compressor C>
   [[nodiscard]] static auto Encode(std::span<const OrderedRow> rows,
-                                   C& compressor) -> std::vector<std::byte>;
+                                   C& compressor) -> ByteBuffer;
 
   [[nodiscard]] auto Find(std::int64_t ord) const -> std::optional<Row>;
 
@@ -122,19 +123,23 @@ struct Chunk {
     Row value_;
   };
 
-  Chunk(std::vector<std::byte> decoded, const Header& header);
+  Chunk(ByteBuffer decoded, const Header& header);
 
   [[nodiscard]] static auto Frame(std::span<const std::byte> stored)
       -> std::span<const std::byte>;
 
   template <Compressor C>
   [[nodiscard]] static auto Decompress(std::span<const std::byte> frame,
-                                       C& compressor) -> std::vector<std::byte>;
+                                       C& compressor) -> ByteBuffer;
 
+  // TODO(markovejnovic): This method sucks. In general I don't think we should
+  //                      be decoding from a span of rows into a new vector,
+  //                      which we'll end up compressing one more time into yet
+  //                      another vector, but, for now, this is good enough.
   [[nodiscard]] static auto Decoded(std::span<const OrderedRow> rows)
       -> std::vector<std::byte>;
 
-  std::vector<std::byte> decoded_;
+  ByteBuffer decoded_;
   std::vector<Entry> entries_;
 };
 
@@ -177,9 +182,9 @@ auto Chunk::Decode(std::span<const std::byte> stored, C& compressor) -> Chunk {
 
 template <Compressor C>
 auto Chunk::Encode(std::span<const OrderedRow> rows, C& compressor)
-    -> std::vector<std::byte> {
+    -> ByteBuffer {
   const std::vector<std::byte> decoded = Decoded(rows);
-  std::vector<std::byte> stored(1 + compressor.CompressBound(decoded.size()));
+  ByteBuffer stored(1 + compressor.CompressBound(decoded.size()));
   stored.front() = std::byte{kFormat};
   const auto frame = compressor.Compress(decoded, std::span{stored}.subspan(1));
   stored.resize(1 + frame.size());
@@ -188,14 +193,14 @@ auto Chunk::Encode(std::span<const OrderedRow> rows, C& compressor)
 
 template <Compressor C>
 auto Chunk::Decompress(std::span<const std::byte> frame, C& compressor)
-    -> std::vector<std::byte> {
+    -> ByteBuffer {
   try {
     const std::size_t size = compressor.DecompressedSize(frame);
     if (size > kMaxDecodedBytes) {
       throw OversizedChunk{size};
     }
 
-    std::vector<std::byte> decoded(size);
+    ByteBuffer decoded(size);
     if (const auto written = compressor.Decompress(frame, decoded).size();
         written != size) {
       throw CorruptChunk{
