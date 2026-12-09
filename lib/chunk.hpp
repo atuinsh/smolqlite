@@ -1,6 +1,7 @@
 #ifndef SMOLQLITE_CHUNK_HPP
 #define SMOLQLITE_CHUNK_HPP
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -26,6 +27,11 @@ struct Chunk {
 
   using Row = std::variant<std::string_view, std::span<const std::byte>>;
 
+  struct OrderedRow {
+    std::int64_t Order;
+    Row Value;
+  };
+
   Chunk(const Chunk&) = delete;
   Chunk(Chunk&&) noexcept = default;
   auto operator=(const Chunk&) -> Chunk& = delete;
@@ -33,6 +39,9 @@ struct Chunk {
   ~Chunk() = default;
 
   [[nodiscard]] static auto Decode(std::span<const std::byte> stored) -> Chunk;
+
+  [[nodiscard]] static auto Encode(std::span<const OrderedRow> rows, int level)
+      -> std::vector<std::byte>;
 
   [[nodiscard]] auto Find(std::int64_t ord) const -> std::optional<Row>;
 
@@ -50,6 +59,9 @@ struct Chunk {
     static constexpr std::size_t kBytes = sizeof(Layout);
 
     explicit Header(std::span<const std::byte> decoded);
+
+    [[nodiscard]] static auto Encode(std::uint32_t count)
+        -> std::array<std::byte, kBytes>;
 
     [[nodiscard]] auto EntryCount() const noexcept -> std::size_t {
       return entry_count_;
@@ -82,6 +94,10 @@ struct Chunk {
 
     Entry(std::span<const std::byte, kBytes> record,
           std::span<const std::byte> rows, std::size_t index);
+
+    [[nodiscard]] static auto Encode(std::int64_t order, std::uint32_t offset,
+                                     const Row& value)
+        -> std::array<std::byte, kBytes>;
 
     [[nodiscard]] auto Order() const noexcept -> std::int64_t { return order_; }
 
@@ -120,6 +136,12 @@ struct OversizedChunk final : public sqlextpp::exception::Base {
       : sqlextpp::exception::Base(std::format(
             "chunk {} of _smolqlite_{}_chunks is too large to read: {}", chunk,
             config, cause.what())) {}
+};
+
+struct UnencodableChunk final : public sqlextpp::exception::Base {
+  [[nodiscard]] explicit UnencodableChunk(std::string_view reason)
+      : sqlextpp::exception::Base(
+            std::format("cannot encode a chunk: {}", reason)) {}
 };
 
 }  // namespace smolqlite

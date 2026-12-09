@@ -1,6 +1,7 @@
 #include "chunk.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -11,6 +12,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "algos.hpp"
@@ -43,6 +45,20 @@ constexpr int kDecompressOnlyLevel = 1;
   } catch (const ZstdError& err) {
     throw CorruptChunk{err.what()};
   }
+}
+
+[[nodiscard]] auto RowBytes(const Chunk::Row& row)
+    -> std::span<const std::byte> {
+  return std::visit(
+      Overloaded{
+          [](std::string_view text) -> std::span<const std::byte> {
+            return std::as_bytes(std::span{text});
+          },
+          [](std::span<const std::byte> blob) -> std::span<const std::byte> {
+            return blob;
+          },
+      },
+      row);
 }
 
 }  // namespace
@@ -99,6 +115,11 @@ Chunk::Header::Header(std::span<const std::byte> decoded) {
   entry_count_ = count;
 }
 
+auto Chunk::Header::Encode(std::uint32_t count)
+    -> std::array<std::byte, kBytes> {
+  return Layout{count, 0}.Bytes();
+}
+
 Chunk::Entry::Entry(std::span<const std::byte, kBytes> record,
                     std::span<const std::byte> rows, std::size_t index) {
   const Layout layout{record};
@@ -131,6 +152,17 @@ Chunk::Entry::Entry(std::span<const std::byte, kBytes> record,
                : Row{bytes};
 }
 
+auto Chunk::Entry::Encode(std::int64_t order, std::uint32_t offset,
+                          const Row& value) -> std::array<std::byte, kBytes> {
+  const sqlextpp::StorageClass type =
+      std::holds_alternative<std::string_view>(value)
+          ? sqlextpp::StorageClass::kText
+          : sqlextpp::StorageClass::kBlob;
+  const auto length = static_cast<std::uint32_t>(RowBytes(value).size());
+  return Layout{order, offset, LengthAndFlags::WireType{length, type, 0}}
+      .Bytes();
+}
+
 auto Chunk::Decode(std::span<const std::byte> stored) -> Chunk {
   if (stored.empty()) {
     throw CorruptChunk{"it is empty"};
@@ -145,6 +177,57 @@ auto Chunk::Decode(std::span<const std::byte> stored) -> Chunk {
   auto decoded = Decompress(stored.subspan(1));
   const Header header{decoded};
   return Chunk{std::move(decoded), header};
+}
+
+auto Chunk::Encode(std::span<const OrderedRow> rows, int level)
+    -> std::vector<std::byte> {
+  if (rows.empty()) {
+    throw UnencodableChunk{"it holds no rows"};
+  }
+
+  if (const auto unordered = std::ranges::adjacent_find(
+          rows, std::ranges::greater_equal{}, &OrderedRow::Order);
+      unordered != rows.end()) {
+    const auto index = static_cast<std::size_t>(unordered - rows.begin());
+    throw UnencodableChunk{
+        std::format("row {} has order {}, not above row {}'s {}", index + 1,
+                    std::next(unordered)->Order, index, unordered->Order)};
+  }
+
+  const std::size_t size = std::ranges::fold_left(
+      rows | std::views::transform([](const OrderedRow& row) -> std::size_t {
+        return RowBytes(row.Value).size();
+      }),
+      Header::kBytes + (rows.size() * Entry::kBytes), std::plus{});
+  if (size > kMaxDecodedBytes) {
+    throw UnencodableChunk{
+        std::format("it decodes to {} bytes, over the {} byte limit", size,
+                    kMaxDecodedBytes)};
+  }
+
+  std::vector<std::byte> decoded;
+  decoded.reserve(size);
+  std::ranges::copy(Header::Encode(static_cast<std::uint32_t>(rows.size())),
+                    std::back_inserter(decoded));
+
+  std::size_t offset = 0;
+  for (const OrderedRow& row : rows) {
+    std::ranges::copy(
+        Entry::Encode(row.Order, static_cast<std::uint32_t>(offset), row.Value),
+        std::back_inserter(decoded));
+    offset += RowBytes(row.Value).size();
+  }
+
+  for (const OrderedRow& row : rows) {
+    std::ranges::copy(RowBytes(row.Value), std::back_inserter(decoded));
+  }
+
+  ZstdCompressor zstd{level};
+  std::vector<std::byte> stored(1 + zstd.CompressBound(decoded.size()));
+  stored.front() = std::byte{kFormat};
+  const auto frame = zstd.Compress(decoded, std::span{stored}.subspan(1));
+  stored.resize(1 + frame.size());
+  return stored;
 }
 
 auto Chunk::Find(std::int64_t ord) const -> std::optional<Row> {
