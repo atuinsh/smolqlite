@@ -4,9 +4,11 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <climits>
 #include <concepts>
 #include <cstddef>
 #include <span>
+#include <stdexcept>
 
 #include "tpac/detail.hpp"
 
@@ -20,19 +22,38 @@ template <std::integral T, std::endian Order, std::size_t Bytes = sizeof(T)>
            (Bytes == sizeof(T) || std::unsigned_integral<T>))
 class Endian {
  public:
+  constexpr explicit Endian(T value) noexcept(Bytes == sizeof(T)) {
+    static_assert(sizeof(Endian) == Bytes);
+
+    if constexpr (Bytes < sizeof(T)) {
+      if (value >> (Bytes * CHAR_BIT) != 0) {
+        throw std::out_of_range{"tpac: value does not fit in its bytes"};
+      }
+    }
+
+    const auto wide =
+        std::bit_cast<std::array<std::byte, sizeof(T)>>(Reorder(value));
+    std::ranges::copy(LowBytes(wide), bytes_.begin());
+  }
+
   [[nodiscard]] constexpr auto Value() const noexcept -> T {
     static_assert(sizeof(Endian) == Bytes);
 
     std::array<std::byte, sizeof(T)> wide{};
-    const std::span<std::byte, Bytes> low =
-        Order == std::endian::little ? std::span{wide}.template first<Bytes>()
-                                     : std::span{wide}.template last<Bytes>();
-    std::ranges::copy(bytes_, low.begin());
-    return FromOrder(std::bit_cast<T>(wide));
+    std::ranges::copy(bytes_, LowBytes(wide).begin());
+    return Reorder(std::bit_cast<T>(wide));
   }
 
  private:
-  [[nodiscard]] static constexpr auto FromOrder(T value) noexcept -> T {
+  [[nodiscard]] static constexpr auto LowBytes(auto& wide) noexcept {
+    if constexpr (Order == std::endian::little) {
+      return std::span{wide}.template first<Bytes>();
+    } else {
+      return std::span{wide}.template last<Bytes>();
+    }
+  }
+
+  [[nodiscard]] static constexpr auto Reorder(T value) noexcept -> T {
     if constexpr (Order == std::endian::native) {
       return value;
     } else {
