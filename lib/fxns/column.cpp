@@ -46,6 +46,7 @@ constexpr auto kMaxIdleTimeMs =
 
 constexpr std::string_view kRowid = "rowid";
 constexpr std::string_view kInlineColumnName = "{}_inline";
+constexpr std::string_view kPackedMarker = "x''";
 
 constexpr const char* kCreateConfigSql = R"(
 CREATE TABLE IF NOT EXISTS main._smolqlite_config(
@@ -79,19 +80,20 @@ CREATE TABLE main._smolqlite_{0}_chunks(
 CREATE INDEX main._smolqlite_{0}_chunks_grp
   ON _smolqlite_{0}_chunks(grp, first_ord);
 CREATE TABLE main._smolqlite_{0}_dead(grp, ord INTEGER NOT NULL);
-CREATE INDEX main._smolqlite_{0}_inline ON {1}({2}, {3}) WHERE {4} IS NOT NULL;
+CREATE INDEX main._smolqlite_{0}_inline ON {1}({2}, {3})
+WHERE {4} IS NOT NULL AND {4} IS NOT {5};
 CREATE TRIGGER main._smolqlite_{0}_delete AFTER DELETE ON {1}
-WHEN OLD.{4} IS NULL
+WHEN OLD.{4} IS {5}
 BEGIN
   INSERT INTO _smolqlite_{0}_dead(grp, ord) VALUES (OLD.{2}, OLD.{3});
 END;
 CREATE TRIGGER main._smolqlite_{0}_update AFTER UPDATE OF {4} ON {1}
-WHEN OLD.{4} IS NULL AND NEW.{4} IS NOT NULL
+WHEN OLD.{4} IS {5} AND NEW.{4} IS NOT {5}
 BEGIN
   INSERT INTO _smolqlite_{0}_dead(grp, ord) VALUES (OLD.{2}, OLD.{3});
 END;
 CREATE TRIGGER main._smolqlite_{0}_rekey BEFORE UPDATE OF {2}, {3} ON {1}
-WHEN OLD.{4} IS NULL
+WHEN OLD.{4} IS {5}
  AND (NEW.{2} IS NOT OLD.{2} COLLATE BINARY
       OR NEW.{3} IS NOT OLD.{3} COLLATE BINARY)
  AND EXISTS (SELECT 1 FROM _smolqlite_{0}_chunks
@@ -186,10 +188,17 @@ struct Target {
           Merged.Name};
     }
 
-    if (Merged.NotNull) {
-      throw UnsupportedTable{Table,
-                             "{} is NOT NULL, but merged rows store NULL in it",
-                             Merged.Name};
+    const auto holds_blobs = [](const std::string& type) -> bool {
+      return sqlextpp::EqualsNoCase(type, "BLOB") ||
+             sqlextpp::EqualsNoCase(type, "ANY");
+    };
+
+    if (Table.Strict && !Merged.Type.transform(holds_blobs).value_or(false)) {
+      throw UnsupportedTable{
+          Table,
+          "{} is a STRICT {} column, so it cannot hold x'', which marks "
+          "packed rows; declare it BLOB or ANY",
+          Merged.Name, Merged.Type.value_or("")};
     }
 
     if (Merged.PrimaryKeyPosition.has_value()) {
@@ -484,7 +493,7 @@ void MergeColumn::operator()(
               .c_str());
 
   db.Exec(std::format(kCreateMergeObjectsSql, config_id, table_name,
-                      group_column, order_column, inline_column)
+                      group_column, order_column, inline_column, kPackedMarker)
               .c_str());
 
   std::move(transaction).Commit();
