@@ -6,6 +6,7 @@
 #include <bit>
 #include <cstddef>
 #include <span>
+#include <utility>
 
 #include "tpac/detail.hpp"
 
@@ -38,7 +39,7 @@ class Record {
 
   constexpr explicit Record(
       detail::ValueOf<typename Members::WireType>... values) {
-    (Put<Members>(values), ...);
+    (Put<Members>(std::move(values)), ...);
   }
 
   template <typename M>
@@ -81,11 +82,11 @@ class Record {
     //                      gets optimized anyway on my machine.
     //
     //                      I'm sure that's a good idea...
-    std::ranges::copy(
-        std::bit_cast<std::array<std::byte, sizeof(Stored)>>(Stored{value}),
-        std::span{bytes_}
-            .template subspan<kOffset<M>, sizeof(Stored)>()
-            .begin());
+    std::ranges::copy(std::bit_cast<std::array<std::byte, sizeof(Stored)>>(
+                          Stored{std::move(value)}),
+                      std::span{bytes_}
+                          .template subspan<kOffset<M>, sizeof(Stored)>()
+                          .begin());
   }
 
   std::array<std::byte, kBytes> bytes_;

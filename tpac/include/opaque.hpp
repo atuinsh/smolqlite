@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <utility>
 
 #include "tpac/detail.hpp"
 
@@ -12,8 +13,8 @@ template <std::size_t N>
   requires(N > 0)
 class Opaque {
  public:
-  constexpr explicit Opaque(const std::array<std::byte, N>& bytes) noexcept
-      : bytes_{bytes} {}
+  constexpr explicit Opaque(std::array<std::byte, N> bytes) noexcept
+      : bytes_{std::move(bytes)} {}
 
   [[nodiscard]] constexpr auto Value() const noexcept
       -> const std::array<std::byte, N>& {
