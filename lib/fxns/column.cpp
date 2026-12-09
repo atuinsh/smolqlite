@@ -16,7 +16,6 @@
 #include <variant>
 #include <vector>
 
-#include "../chunk.hpp"
 #include "../json.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/db_config.hpp"
