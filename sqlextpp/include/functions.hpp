@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <variant>
+#include <vector>
 
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/context.hpp"
@@ -33,8 +35,19 @@ concept ScalarArgument =
     (kIsOptional<T> && ArgumentValue<typename T::value_type>);
 
 template <typename T>
-concept ResultValue =
-    SqlValue<T> || std::same_as<T, std::string> || std::same_as<T, AnyValue>;
+concept SingleResult =
+    SqlValue<T> || std::same_as<T, std::string> ||
+    std::same_as<T, std::vector<std::byte>> || std::same_as<T, AnyValue>;
+
+template <typename T>
+inline constexpr bool kIsResultVariant = false;
+
+template <typename... Ts>
+inline constexpr bool kIsResultVariant<std::variant<Ts...>> =
+    (SingleResult<Ts> && ...);
+
+template <typename T>
+concept ResultValue = SingleResult<T> || kIsResultVariant<T>;
 
 template <typename T>
 concept ScalarResult = std::is_void_v<T> || ResultValue<T> ||
