@@ -26,7 +26,7 @@ namespace sqlextpp {
 namespace {
 
 constexpr std::string_view kTableSql = R"(
-SELECT schema, name, type, wr FROM pragma_table_list(?2)
+SELECT schema, name, type, wr, strict FROM pragma_table_list(?2)
  WHERE schema = ?1 COLLATE NOCASE)";
 
 constexpr std::string_view kColumnsSql = R"(
@@ -196,6 +196,7 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
       .Name = Identifier{std::move(name)},
       .Kind = kind,
       .WithoutRowid = list.Int(3) != 0,
+      .Strict = list.Int(4) != 0,
       .Columns = std::move(columns),
       .Indexes = std::move(indexes),
   };
