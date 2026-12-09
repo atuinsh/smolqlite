@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <new>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -60,6 +61,22 @@ auto Query::Int(int column) const noexcept -> std::int64_t {
   return sqlite3_column_int64(inner_, column);
 }
 
+auto Query::Blob(int column) const
+    -> std::optional<std::span<const std::byte>> {
+  if (sqlite3_column_type(inner_, column) == SQLITE_NULL) {
+    return std::nullopt;
+  }
+
+  const void* const blob = sqlite3_column_blob(inner_, column);
+  const auto size =
+      static_cast<std::size_t>(sqlite3_column_bytes(inner_, column));
+  if (blob == nullptr && size != 0) {
+    throw std::bad_alloc{};
+  }
+
+  return std::span{static_cast<const std::byte*>(blob), size};
+}
+
 auto Rows::Iterator::operator++() -> Iterator& {
   if (!query_->Step()) {
     query_->Reset();
@@ -78,10 +95,25 @@ void Query::Reset() noexcept {
   sqlite3_clear_bindings(inner_);
 }
 
+void Query::BindInt(int index, std::int64_t value) {
+  ConsumeSqliteError(db_, sqlite3_bind_int64(inner_, index, value));
+}
+
+void Query::BindDouble(int index, double value) {
+  ConsumeSqliteError(db_, sqlite3_bind_double(inner_, index, value));
+}
+
 void Query::BindText(int index, std::string_view text) {
   ConsumeSqliteError(
       db_, sqlite3_bind_text64(inner_, index, text.empty() ? "" : text.data(),
                                text.size(), SQLITE_STATIC, SQLITE_UTF8));
+}
+
+void Query::BindBlob(int index, std::span<const std::byte> blob) {
+  const void* const data =
+      blob.empty() ? static_cast<const void*>("") : blob.data();
+  ConsumeSqliteError(db_, sqlite3_bind_blob64(inner_, index, data, blob.size(),
+                                              SQLITE_STATIC));
 }
 
 }  // namespace sqlextpp
