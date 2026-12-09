@@ -55,6 +55,7 @@ class Record {
     std::ranges::copy(
         std::span{bytes_}.template subspan<kOffset<M>, sizeof(Stored)>(),
         raw.begin());
+
     const auto stored = std::bit_cast<Stored>(raw);
     if constexpr (requires { stored.Value(); }) {
       return stored.Value();
@@ -64,7 +65,14 @@ class Record {
   }
 
   [[nodiscard]] constexpr auto Bytes() const noexcept
-      -> std::array<std::byte, kBytes> {
+      -> const std::array<std::byte, kBytes>& {
+    static_assert(sizeof(Record) == kBytes);
+
+    return bytes_;
+  }
+
+  [[nodiscard]] constexpr auto Bytes() noexcept
+      -> std::array<std::byte, kBytes>& {
     static_assert(sizeof(Record) == kBytes);
 
     return bytes_;
@@ -74,6 +82,11 @@ class Record {
   template <typename M>
   constexpr void Put(detail::ValueOf<typename M::WireType> value) {
     using Stored = M::WireType;
+
+    // TODO(markovejnovic): I couldn't figure out how to get rid of this. It
+    //                      gets optimized anyway on my machine.
+    //
+    //                      I'm sure that's a good idea...
     std::ranges::copy(
         std::bit_cast<std::array<std::byte, sizeof(Stored)>>(Stored{value}),
         std::span{bytes_}
