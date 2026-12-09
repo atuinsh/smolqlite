@@ -4,8 +4,13 @@
 #include <concepts>
 #include <cstddef>
 #include <span>
+#include <stdexcept>
 
 namespace smolqlite {
+
+struct CompressorError : public std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
 
 template <typename C>
 concept Compressor = requires(C& comp, std::span<const std::byte> src,

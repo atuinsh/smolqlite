@@ -1,6 +1,7 @@
 #ifndef SMOLQLITE_CHUNK_HPP
 #define SMOLQLITE_CHUNK_HPP
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -12,10 +13,13 @@
 #include <variant>
 #include <vector>
 
+#include "buffer.hpp"
+#include "compressors/compressors.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
 #include "tpac/bits.hpp"
 #include "tpac/endian.hpp"
+#include "tpac/opaque.hpp"
 #include "tpac/record.hpp"
 
 namespace smolqlite {
@@ -24,7 +28,22 @@ struct Chunk {
   static constexpr std::uint8_t kFormat = 1;
   static constexpr std::size_t kMaxDecodedBytes = 64UZ * 1024 * 1024;
 
-  using Row = std::variant<std::string_view, std::span<const std::byte>>;
+  struct Row : std::variant<std::string_view, std::span<const std::byte>> {
+    using variant::variant;
+
+    Row() = default;
+
+    Row(sqlextpp::StorageClass type, std::span<const std::byte> bytes);
+
+    [[nodiscard]] auto Class() const -> sqlextpp::StorageClass;
+
+    [[nodiscard]] auto Bytes() const -> std::span<const std::byte>;
+  };
+
+  struct OrderedRow {
+    std::int64_t Order;
+    Row Value;
+  };
 
   Chunk(const Chunk&) = delete;
   Chunk(Chunk&&) noexcept = default;
@@ -32,7 +51,13 @@ struct Chunk {
   auto operator=(Chunk&&) noexcept -> Chunk& = default;
   ~Chunk() = default;
 
-  [[nodiscard]] static auto Decode(std::span<const std::byte> stored) -> Chunk;
+  template <Compressor C>
+  [[nodiscard]] static auto Decode(std::span<const std::byte> stored,
+                                   C& compressor) -> Chunk;
+
+  template <Compressor C>
+  [[nodiscard]] static auto Encode(std::span<const OrderedRow> rows,
+                                   C& compressor) -> ByteBuffer;
 
   [[nodiscard]] auto Find(std::int64_t ord) const -> std::optional<Row>;
 
@@ -41,8 +66,7 @@ struct Chunk {
     static constexpr std::size_t kReservedBytes = 12;
 
     struct Count : tpac::Member<tpac::LE<std::uint32_t>> {};
-    struct Reserved
-        : tpac::Member<tpac::LE<unsigned __int128, kReservedBytes>> {};
+    struct Reserved : tpac::Member<tpac::Opaque<kReservedBytes>> {};
 
     using Layout = tpac::Record<Count, Reserved>;
 
@@ -50,6 +74,9 @@ struct Chunk {
     static constexpr std::size_t kBytes = sizeof(Layout);
 
     explicit Header(std::span<const std::byte> decoded);
+
+    [[nodiscard]] static auto Encode(std::uint32_t count)
+        -> std::array<std::byte, kBytes>;
 
     [[nodiscard]] auto EntryCount() const noexcept -> std::size_t {
       return entry_count_;
@@ -83,6 +110,10 @@ struct Chunk {
     Entry(std::span<const std::byte, kBytes> record,
           std::span<const std::byte> rows, std::size_t index);
 
+    [[nodiscard]] static auto Encode(std::int64_t order, std::uint32_t offset,
+                                     const Row& value)
+        -> std::array<std::byte, kBytes>;
+
     [[nodiscard]] auto Order() const noexcept -> std::int64_t { return order_; }
 
     [[nodiscard]] auto Value() const noexcept -> const Row& { return value_; }
@@ -92,9 +123,23 @@ struct Chunk {
     Row value_;
   };
 
-  Chunk(std::vector<std::byte> decoded, const Header& header);
+  Chunk(ByteBuffer decoded, const Header& header);
 
-  std::vector<std::byte> decoded_;
+  [[nodiscard]] static auto Frame(std::span<const std::byte> stored)
+      -> std::span<const std::byte>;
+
+  template <Compressor C>
+  [[nodiscard]] static auto Decompress(std::span<const std::byte> frame,
+                                       C& compressor) -> ByteBuffer;
+
+  // TODO(markovejnovic): This method sucks. In general I don't think we should
+  //                      be decoding from a span of rows into a new vector,
+  //                      which we'll end up compressing one more time into yet
+  //                      another vector, but, for now, this is good enough.
+  [[nodiscard]] static auto Decoded(std::span<const OrderedRow> rows)
+      -> std::vector<std::byte>;
+
+  ByteBuffer decoded_;
   std::vector<Entry> entries_;
 };
 
@@ -121,6 +166,54 @@ struct OversizedChunk final : public sqlextpp::exception::Base {
             "chunk {} of _smolqlite_{}_chunks is too large to read: {}", chunk,
             config, cause.what())) {}
 };
+
+struct UnencodableChunk final : public sqlextpp::exception::Base {
+  [[nodiscard]] explicit UnencodableChunk(std::string_view reason)
+      : sqlextpp::exception::Base(
+            std::format("cannot encode a chunk: {}", reason)) {}
+};
+
+template <Compressor C>
+auto Chunk::Decode(std::span<const std::byte> stored, C& compressor) -> Chunk {
+  auto decoded = Decompress(Frame(stored), compressor);
+  const Header header{decoded};
+  return Chunk{std::move(decoded), header};
+}
+
+template <Compressor C>
+auto Chunk::Encode(std::span<const OrderedRow> rows, C& compressor)
+    -> ByteBuffer {
+  const std::vector<std::byte> decoded = Decoded(rows);
+  ByteBuffer stored(1 + compressor.CompressBound(decoded.size()));
+  stored.front() = std::byte{kFormat};
+  const auto frame = compressor.Compress(decoded, std::span{stored}.subspan(1));
+  stored.resize(1 + frame.size());
+  return stored;
+}
+
+template <Compressor C>
+auto Chunk::Decompress(std::span<const std::byte> frame, C& compressor)
+    -> ByteBuffer {
+  try {
+    const std::size_t size = compressor.DecompressedSize(frame);
+    if (size > kMaxDecodedBytes) {
+      throw OversizedChunk{size};
+    }
+
+    ByteBuffer decoded(size);
+    if (const auto written = compressor.Decompress(frame, decoded).size();
+        written != size) {
+      throw CorruptChunk{
+          std::format("it decoded to {} bytes, not the {} its frame records",
+                      written, size),
+      };
+    }
+
+    return decoded;
+  } catch (const CompressorError& err) {
+    throw CorruptChunk{err.what()};
+  }
+}
 
 }  // namespace smolqlite
 

@@ -6,6 +6,7 @@
 #include <bit>
 #include <cstddef>
 #include <span>
+#include <utility>
 
 #include "tpac/detail.hpp"
 
@@ -36,11 +37,14 @@ class Record {
     std::ranges::copy(bytes, bytes_.begin());
   }
 
+  constexpr explicit Record(
+      detail::ValueOf<typename Members::WireType>... values) {
+    (Put<Members>(std::move(values)), ...);
+  }
+
   template <typename M>
     requires detail::OneOf<M, Members...>
   [[nodiscard]] constexpr auto Get() const noexcept {
-    static_assert(sizeof(Record) == kBytes);
-
     using Stored = M::WireType;
     std::array<std::byte, sizeof(Stored)> raw{};
     // TODO(markovejnovic): I couldn't figure out how to get rid of this. It
@@ -50,6 +54,7 @@ class Record {
     std::ranges::copy(
         std::span{bytes_}.template subspan<kOffset<M>, sizeof(Stored)>(),
         raw.begin());
+
     const auto stored = std::bit_cast<Stored>(raw);
     if constexpr (requires { stored.Value(); }) {
       return stored.Value();
@@ -58,7 +63,32 @@ class Record {
     }
   }
 
+  [[nodiscard]] constexpr auto Bytes() const noexcept
+      -> const std::array<std::byte, kBytes>& {
+    return bytes_;
+  }
+
+  [[nodiscard]] constexpr auto Bytes() noexcept
+      -> std::array<std::byte, kBytes>& {
+    return bytes_;
+  }
+
  private:
+  template <typename M>
+  constexpr void Put(detail::ValueOf<typename M::WireType> value) {
+    using Stored = M::WireType;
+
+    // TODO(markovejnovic): I couldn't figure out how to get rid of this. It
+    //                      gets optimized anyway on my machine.
+    //
+    //                      I'm sure that's a good idea...
+    std::ranges::copy(std::bit_cast<std::array<std::byte, sizeof(Stored)>>(
+                          Stored{std::move(value)}),
+                      std::span{bytes_}
+                          .template subspan<kOffset<M>, sizeof(Stored)>()
+                          .begin());
+  }
+
   std::array<std::byte, kBytes> bytes_;
 };
 

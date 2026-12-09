@@ -4,6 +4,7 @@
 
 #include "tpac/bits.hpp"
 #include "tpac/endian.hpp"
+#include "tpac/opaque.hpp"
 #include "tpac/record.hpp"
 
 #endif  // TPAC_TPAC_HPP

@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <functional>
 #include <span>
+#include <type_traits>
+#include <utility>
 
 namespace tpac::detail {
 
@@ -42,6 +44,20 @@ template <std::size_t N>
 
 template <typename T>
 inline constexpr bool kIsWire = false;
+
+template <typename T>
+struct ValueOfImpl {
+  using Type = T;
+};
+
+template <typename T>
+  requires requires(const T& wire) { wire.Value(); }
+struct ValueOfImpl<T> {
+  using Type = std::remove_cvref_t<decltype(std::declval<const T&>().Value())>;
+};
+
+template <typename T>
+using ValueOf = ValueOfImpl<T>::Type;
 
 template <typename T>
 concept Wire = kIsWire<T>;
