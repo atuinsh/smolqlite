@@ -96,9 +96,8 @@ Chunk::Header::Header(std::span<const std::byte> decoded) {
   }
 
   const Layout layout{decoded.first<kBytes>()};
-  if (const auto reserved = layout.Get<Reserved>(); reserved != 0) {
-    throw CorruptChunk{
-        std::format("its header's reserved field is {}", reserved)};
+  if (layout.Get<Reserved>() != std::array<std::byte, kReservedBytes>{}) {
+    throw CorruptChunk{"its header sets reserved bytes"};
   }
 
   const std::uint32_t count = layout.Get<Count>();
@@ -117,7 +116,7 @@ Chunk::Header::Header(std::span<const std::byte> decoded) {
 
 auto Chunk::Header::Encode(std::uint32_t count)
     -> std::array<std::byte, kBytes> {
-  return Layout{count, 0}.Bytes();
+  return Layout{count, {}}.Bytes();
 }
 
 Chunk::Entry::Entry(std::span<const std::byte, kBytes> record,

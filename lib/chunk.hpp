@@ -17,6 +17,7 @@
 #include "sqlextpp/sql3/storage_class.hpp"
 #include "tpac/bits.hpp"
 #include "tpac/endian.hpp"
+#include "tpac/opaque.hpp"
 #include "tpac/record.hpp"
 
 namespace smolqlite {
@@ -50,8 +51,7 @@ struct Chunk {
     static constexpr std::size_t kReservedBytes = 12;
 
     struct Count : tpac::Member<tpac::LE<std::uint32_t>> {};
-    struct Reserved
-        : tpac::Member<tpac::LE<unsigned __int128, kReservedBytes>> {};
+    struct Reserved : tpac::Member<tpac::Opaque<kReservedBytes>> {};
 
     using Layout = tpac::Record<Count, Reserved>;
 
