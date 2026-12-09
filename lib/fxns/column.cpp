@@ -64,6 +64,10 @@ INSERT INTO main._smolqlite_config(tbl, col, options, format)
 VALUES (?1, ?2, ?3, 1)
 RETURNING id)";
 
+constexpr std::string_view kNonIntegerOrderSql =
+    "SELECT typeof({1}) FROM main.{0} WHERE typeof({1}) IS NOT 'integer' "
+    "LIMIT 1";
+
 constexpr std::string_view kCreateMergeObjectsSql = R"(
 CREATE TABLE main._smolqlite_{0}_chunks(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -94,6 +98,16 @@ WHEN OLD.{4} IS NULL
              WHERE grp = OLD.{2} AND OLD.{3} BETWEEN first_ord AND last_ord)
 BEGIN
   SELECT RAISE(ABORT, 'smolqlite: cannot change the group or order of a merged row');
+END;
+CREATE TRIGGER main._smolqlite_{0}_order_insert BEFORE INSERT ON {1}
+WHEN typeof(NEW.{3}) IS NOT 'integer'
+BEGIN
+  SELECT RAISE(ABORT, 'smolqlite: order values must be integers');
+END;
+CREATE TRIGGER main._smolqlite_{0}_order_update BEFORE UPDATE OF {3} ON {1}
+WHEN typeof(NEW.{3}) IS NOT 'integer'
+BEGIN
+  SELECT RAISE(ABORT, 'smolqlite: order values must be integers');
 END;)";
 
 using ColumnRef = std::reference_wrapper<const sqlextpp::ColumnSchema>;
@@ -367,6 +381,22 @@ void MergeColumn::operator()(
 
   const auto target = Target::Resolve(*schema, column, options);
 
+  const std::string table_name = target.Table.Name.Quoted();
+  const std::string merged_column = target.Merged.Name.Quoted();
+  const std::string inline_column =
+      sqlextpp::Identifier{std::format(kInlineColumnName, target.Merged.Name)}
+          .Quoted();
+  const std::string group_column = target.Group.Name.Quoted();
+  const std::string order_column = target.Order.Name.Quoted();
+
+  if (auto non_integer = db.Prepare(
+          std::format(kNonIntegerOrderSql, table_name, order_column));
+      non_integer.Step()) {
+    throw UnsupportedTable{target.Table,
+                           "{} holds a {} value; order values must be integers",
+                           target.Order.Name, non_integer.Text(0).value_or("")};
+  }
+
   const auto insert_config = [&db, &target, &options] -> std::int64_t {
     const std::string stored_options = options.ToJson();
     auto insert = db.Prepare(kInsertConfigSql);
@@ -380,14 +410,6 @@ void MergeColumn::operator()(
   };
 
   const std::int64_t config_id = insert_config();
-
-  const std::string table_name = target.Table.Name.Quoted();
-  const std::string merged_column = target.Merged.Name.Quoted();
-  const std::string inline_column =
-      sqlextpp::Identifier{std::format(kInlineColumnName, target.Merged.Name)}
-          .Quoted();
-  const std::string group_column = target.Group.Name.Quoted();
-  const std::string order_column = target.Order.Name.Quoted();
 
   const auto before = sqlextpp::DatabaseSchema::FromDb(db);
   db.Exec(std::format("ALTER TABLE main.{} RENAME COLUMN {} TO {}", table_name,
