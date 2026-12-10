@@ -1,0 +1,19 @@
+cxx_binary(
+  name = "bin",
+  srcs = glob(["*.cpp"]),
+  headers = glob(["*.hpp"]),
+  deps = [
+    "//test/bench/codspeed:codspeed",
+    "//test/support/sqlutils:sqlutils",
+    "third_party//catch2:catch2",
+  ],
+)
+
+command_alias(
+  name = "speed",
+  env = {
+    "SMOLQLITE_EXTENSION": "$(location //:smolqlite[shared])",
+    "SMOLQLITE_TRANSCRIPTS": "$(location //test/bench/datasets:agent_transcripts_sample)",
+  },
+  exe = ":bin",
+)
