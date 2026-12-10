@@ -10,7 +10,6 @@ llvm(
   name = "llvm",
   clang_format_config = "root//:.clang-format",
   clang_tidy_config = "root//:.clang-tidy",
-  # Where Homebrew and apt.llvm.org put a given major version.
   root = read_root_config("llvm", "root") or select({
     "config//os:linux": "/usr/lib/llvm-" + _LLVM_VERSION,
     "config//os:macos": "/opt/homebrew/opt/llvm@" + _LLVM_VERSION,
@@ -20,13 +19,11 @@ llvm(
 
 export_file(name = "check_llvm_version.sh")
 
-# Third-party targets opt out with `-w`.
 _WARNINGS = [
   "-Wall",
   "-Wextra",
   "-Wpedantic",
   "-Werror",
-  # The prelude's `[check]` subtarget passes `-c` alongside `-fsyntax-only`.
   "-Wno-unused-command-line-argument",
 ]
 
@@ -54,20 +51,15 @@ _COMPILE = ["-g"] + _WARNINGS + _SANITIZE + _COVERAGE + select({
 cxx_toolchain(
   name = "cxx",
   archiver = ":llvm[llvm-ar]",
-  # llvm-ar reads @argfiles; the macOS `ar` the prelude otherwise assumes does not.
   archiver_supports_argfiles = True,
   archiver_type = "llvm",
   assembler = ":llvm[clang]",
   c_compiler = ":llvm[clang]",
   c_compiler_flags = _COMPILE,
   compiler_type = "clang",
-  # Gives each C++ target a `[check-all]` subtarget that runs clang-tidy on its sources.
   custom_tools = {"clang-tidy": ":llvm[clang-tidy]"},
   cxx_compiler = ":llvm[clang++]",
-  # libc++ on Linux too: one standard library on every platform, and the one clang's `<meta>`
-  # ships in.
   cxx_compiler_flags = ["-std=c++26", "-stdlib=libc++"] + _COMPILE,
-  # Otherwise the macro selects on prelude//linker/constraints, which the bundled prelude lacks.
   generate_linker_maps = False,
   linker = ":llvm[clang++]",
   linker_flags = ["-stdlib=libc++"] + _SANITIZE + _COVERAGE + select({
@@ -87,7 +79,6 @@ cxx_toolchain(
   private_headers_symlinks_enabled = False,
   public_headers_symlinks_enabled = False,
   strip = ":llvm[llvm-strip]",
-  # Editing a header recompiles only the sources whose dep files name it.
   use_dep_files = True,
   use_header_map = True,
   visibility = ["PUBLIC"],

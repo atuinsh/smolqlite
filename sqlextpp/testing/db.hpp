@@ -12,7 +12,7 @@ namespace sqlextpp::testing {
 ///
 /// Opening one points `sqlite3_api` at that sqlite, so sqlextpp works in the
 /// test process as it would in a loaded extension.
-class Db final {
+class Db {
  public:
   Db();
 

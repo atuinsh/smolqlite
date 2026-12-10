@@ -15,16 +15,25 @@ cxx_library(
 )
 
 cxx_library(
-  name = "testing",
-  srcs = glob(["testing/**/*.cpp"]),
+  name = "testing_db",
+  srcs = [
+    "testing/api.cpp",
+    "testing/db.cpp",
+  ],
   exported_deps = [":sqlextpp"],
   exported_headers = ["testing/db.hpp"],
   headers = ["testing/api.hpp"],
+  preferred_linkage = "static",
+  deps = ["third_party//sqlite:sqlite3"],
+  visibility = ["//..."],
+)
+
+cxx_library(
+  name = "testing",
+  srcs = ["testing/listener.cpp"],
+  exported_deps = [":testing_db"],
   link_whole = True,
-  deps = [
-    "third_party//catch2:catch2",
-    "third_party//sqlite:sqlite3",
-  ],
+  deps = ["third_party//catch2:catch2"],
   visibility = ["//..."],
 )
 

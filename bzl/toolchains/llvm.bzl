@@ -30,8 +30,6 @@ def _llvm_impl(ctx: AnalysisContext) -> list[Provider]:
     local_only = True,
   )
 
-  # Every tool depends on the version check, so a wrong LLVM fails once, naming the fix, before
-  # anything compiles.
   def tool(name: str, args = [], hidden = []) -> list[Provider]:
     exe = "{}/bin/{}".format(ctx.attrs.root, name)
     return [DefaultInfo(), RunInfo(cmd_args(exe, args, hidden = [version] + hidden))]
@@ -42,9 +40,6 @@ def _llvm_impl(ctx: AnalysisContext) -> list[Provider]:
     args = [cmd_args(ctx.attrs.clang_format_config, format = "--style=file:{}")],
   )
 
-  # The prelude passes clang-tidy to its wrapper as a single argument, so the config cannot be a
-  # flag. clang-tidy finds it by walking up from each source; the hidden input reruns tidy when it
-  # changes.
   sub_targets["clang-tidy"] = tool("clang-tidy", hidden = [ctx.attrs.clang_tidy_config])
 
   return [DefaultInfo(default_output = version, sub_targets = sub_targets)]

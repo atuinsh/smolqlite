@@ -6,8 +6,7 @@
 #include <string>
 #include <string_view>
 
-#include "e2e/extension.hpp"
-#include "sqlextpp/testing/db.hpp"
+#include "sqlutils/db.hpp"
 
 namespace {
 
@@ -21,8 +20,7 @@ TEST_CASE(
     "transaction open") {
   const bool enclosed = GENERATE(false, true);
   CAPTURE(enclosed);
-  const sqlextpp::testing::Db db;
-  smolqlite::e2e::LoadExtension(db);
+  const smolqlite::sqlutils::Db db;
   db.Exec("CREATE TABLE t (g NOT NULL, o INTEGER NOT NULL, x, UNIQUE (g, o))");
   if (enclosed) {
     db.Exec("BEGIN");
@@ -47,8 +45,7 @@ TEST_CASE("smolqlite_column refuses to run anywhere but its own SELECT") {
        "INSERT INTO t VALUES (1)", "unsafe use of smolqlite_column()"},
   }));
   CAPTURE(sql);
-  const sqlextpp::testing::Db db;
-  smolqlite::e2e::LoadExtension(db);
+  const smolqlite::sqlutils::Db db;
   db.Exec("CREATE TABLE t (x); CREATE TABLE sink (x)");
   if (!setup.empty()) {
     db.Exec(setup.c_str());
@@ -58,8 +55,7 @@ TEST_CASE("smolqlite_column refuses to run anywhere but its own SELECT") {
 }
 
 TEST_CASE("smolqlite_column refuses to run with triggers disabled") {
-  const sqlextpp::testing::Db db;
-  smolqlite::e2e::LoadExtension(db);
+  const smolqlite::sqlutils::Db db;
   db.Exec("CREATE TABLE t (x)");
   REQUIRE(sqlite3_db_config(db.Get(), SQLITE_DBCONFIG_ENABLE_TRIGGER, 0,
                             nullptr) == SQLITE_OK);
@@ -70,8 +66,7 @@ TEST_CASE("smolqlite_column refuses to run with triggers disabled") {
 }
 
 TEST_CASE("smolqlite_column reports invalid options to SQL") {
-  const sqlextpp::testing::Db db;
-  smolqlite::e2e::LoadExtension(db);
+  const smolqlite::sqlutils::Db db;
   CHECK_THROWS_WITH(db.Eval("smolqlite_column('t', 'x', '{}')"),
                     R"(invalid value for smolqlite_column(options_json): )"
                     R"(missing key "group")");

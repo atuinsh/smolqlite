@@ -1,4 +1,3 @@
-# Inputs of the clang-format and clang-tidy actions, so editing either reruns the lints.
 export_file(
   name = ".clang-format",
   visibility = ["toolchains//..."],
@@ -27,6 +26,7 @@ cxx_library(
     "third_party//yyjson:yyjson",
     "third_party//zstd:zstd",
   ],
+  visibility = ["//test/..."],
 )
 
 cxx_library(
@@ -35,6 +35,7 @@ cxx_library(
   preferred_linkage = "shared",
   soname = "smolqlite.$(ext)",
   deps = [":lib"],
+  visibility = ["//test/..."],
 )
 
 command_alias(
@@ -57,12 +58,8 @@ cxx_test(
   name = "e2e",
   srcs = glob(["test/e2e/**/*.cpp"]),
   env = {"SMOLQLITE_EXTENSION": "$(location :smolqlite[shared])"},
-  headers = {
-    path.removeprefix("test/"): path
-    for path in glob(["test/e2e/**/*.hpp"])
-  },
   deps = [
-    "//sqlextpp:testing",
+    "//test/support/sqlutils:sqlutils",
     "third_party//catch2:catch2",
   ],
 )

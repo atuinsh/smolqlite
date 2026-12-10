@@ -1,0 +1,9 @@
+_REVISION = "179dd21fc55192153d94adb0e0ce8f69e222bf75"
+
+http_file(
+  name = "oasst2.jsonl.gz",
+  sha256 = "a9f240c4c77aa1378364f70d37e753c07ba284e247b019d700e1947a0e5da751",
+  size_bytes = 54301900,
+  urls = ["https://huggingface.co/datasets/OpenAssistant/oasst2/resolve/{}/2023-11-05_oasst2_ready.messages.jsonl.gz".format(_REVISION)],
+  visibility = ["PUBLIC"],
+)
