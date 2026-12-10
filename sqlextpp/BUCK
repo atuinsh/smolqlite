@@ -14,7 +14,6 @@ cxx_library(
   visibility = ["PUBLIC"],
 )
 
-# Apart from `:testing`, which brings Catch2's `main`, so that a program with its own can use it.
 cxx_library(
   name = "testing_db",
   srcs = [

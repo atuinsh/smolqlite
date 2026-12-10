@@ -1,6 +1,3 @@
-# The downloads live in third_party because `buck2 test //...` fetches every http_file it matches.
-#
-# Each script writes a table `entries (grp, ord, body)`.
 [
   genrule(
     name = name,

@@ -5,8 +5,6 @@ constraint(
   visibility = ["PUBLIC"],
 )
 
-# ASan and UBSan share one build. TSan cannot run in a process with ASan, so it would get a value
-# of its own.
 constraint(
   name = "sanitizer",
   default = "none",

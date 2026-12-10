@@ -1,4 +1,3 @@
--- JSON escapes control characters, so no line holds the column separator.
 .mode ascii
 .separator "\x1f" "\n"
 CREATE TEMP TABLE lines (line TEXT);

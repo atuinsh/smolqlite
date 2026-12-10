@@ -19,8 +19,6 @@ namespace smolqlite::sqlutils {
 
 namespace {
 
-// Without the `+`, the affinity of `expected.grp` could rule out the index on
-// `actual`.
 constexpr std::string_view kMismatchesSql = R"(
 SELECT group_concat(key, ' ')
   FROM (SELECT coalesce(expected.grp, actual.grp) || '/' ||

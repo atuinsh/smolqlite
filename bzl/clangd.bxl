@@ -15,8 +15,6 @@ reads it as C++26 against LLVM's libc++ rather than falling back to its defaults
 load("@prelude//cxx:comp_db.bzl", "CxxCompilationDbInfo")
 load("@prelude//cxx:cxx_toolchain_types.bzl", "CxxToolchainInfo")
 
-# For a file no target owns: the toolchain compiler the prelude would use for its suffix, and the
-# `-x` language the prelude passes for a header.
 _UNOWNED = {
   ".c": ("c_compiler_info", None),
   ".cc": ("cxx_compiler_info", None),
@@ -84,7 +82,6 @@ def _compile_commands_impl(ctx: bxl.Context):
 
   actions = ctx.bxl_actions().actions
 
-  # A path that does not depend on the contents, so an existing link stays valid on a rerun.
   db = actions.declare_output("compile_commands.json", has_content_based_path = False)
   actions.write_json(db.as_output(), owned + unowned, with_inputs = True)
   ctx.output.print(ctx.output.ensure(db))

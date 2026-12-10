@@ -42,7 +42,7 @@ constexpr std::array kTiers = {
 
 struct Layout {
   std::string Name;
-  std::string_view Stored = "body"; /*!< What to store for an entry. */
+  std::string_view Stored = "body";
   std::string_view Same = Db::kSameBody;
   std::optional<Db::Tier> Merged = std::nullopt;
 
@@ -68,7 +68,6 @@ auto Layouts() -> std::vector<Layout> {
   return layouts;
 }
 
-/// The size of the database if it were a file.
 auto FileBytes(const Db& db) -> std::int64_t {
   return db.Int(
       "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size");
@@ -96,7 +95,6 @@ void PackAll(const Db& db) {
   } while (chunks != before);
 }
 
-/// @throws std::runtime_error unless every entry reads back unchanged.
 auto Measure(const std::filesystem::path& dataset, const Layout& layout)
     -> Size {
   const Db db;

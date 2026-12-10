@@ -31,8 +31,6 @@ def _tidy_impl(ctx: bxl.Context):
         if cc.is_header:
           headers[ctx.fs.project_rel_path(cc.src)] = (cc, db.toolchain)
 
-  # `[check-all]` covers only `srcs`, so a header-only library would go unchecked. Each header gets
-  # the action the prelude runs for a source, with the header's own compile command.
   actions = ctx.bxl_actions().actions
   checked = []
   for path, (cc, toolchain) in headers.items():
@@ -65,8 +63,6 @@ def _format_impl(ctx: bxl.Context):
   llvm = ctx.analysis(ctx.configured_targets("toolchains//:llvm", modifiers = ctx.modifiers))
   clang_format = llvm.providers()[DefaultInfo].sub_targets["clang-format"][RunInfo]
 
-  # Keyed by the path from the repo root: `short_path` is relative to the package, so two packages'
-  # `main.cpp` would collide and one would go unchecked.
   sources = {
     ctx.fs.project_rel_path(src): src
     for target in ctx.configured_targets(ctx.cli_args.targets, modifiers = ctx.modifiers)
@@ -79,7 +75,6 @@ def _format_impl(ctx: bxl.Context):
   for path, src in sources.items():
     ok = actions.declare_output(path + ".formatted")
     actions.run(
-      # clang-format writes nothing on success, but an action must produce its output.
       cmd_args(
         "/bin/sh", "-c", 'out="$1"; shift; "$@" && : >"$out"', "clang-format", ok.as_output(),
         clang_format, "--dry-run", "--Werror", src,

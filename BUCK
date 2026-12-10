@@ -1,4 +1,3 @@
-# Inputs of the clang-format and clang-tidy actions, so editing either reruns the lints.
 export_file(
   name = ".clang-format",
   visibility = ["toolchains//..."],

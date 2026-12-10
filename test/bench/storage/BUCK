@@ -7,8 +7,6 @@ cxx_binary(
   ],
 )
 
-# buck2 run -m release //test/bench/storage
-# buck2 run -m release //test/bench/storage -- mine.db
 command_alias(
   name = "storage",
   args = [

@@ -10,7 +10,6 @@
 
 namespace smolqlite::sqlutils {
 
-/// `zstd(blob, level)` compresses a blob into one frame.
 struct Zstd {
   static constexpr sqlextpp::FunctionFlags kFunctionFlags{};
   static constexpr auto kName = "zstd";
@@ -19,7 +18,6 @@ struct Zstd {
                   int level) const -> std::optional<std::vector<std::byte>>;
 };
 
-/// `unzstd(frame)` is the blob that `zstd` compressed.
 struct Unzstd {
   static constexpr sqlextpp::FunctionFlags kFunctionFlags{};
   static constexpr auto kName = "unzstd";
@@ -30,4 +28,4 @@ struct Unzstd {
 
 }  // namespace smolqlite::sqlutils
 
-#endif  // SMOLQLITE_SQLUTILS_ZSTD_HPP
+#endif

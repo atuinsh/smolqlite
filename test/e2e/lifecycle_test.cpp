@@ -17,7 +17,6 @@ constexpr smolqlite::sqlutils::Db::Tier kTier = {
     .Level = 3,
 };
 
-/// A merged table beside a plain copy that receives the same writes.
 class Messages final {
  public:
   Messages() {
@@ -30,8 +29,6 @@ class Messages final {
     body_ = "body_inline";
   }
 
-  /// Run `sql` on both tables, with `{0}` as the table and `{1}` as the column
-  /// that stores `body`.
   void Write(std::string_view sql) const {
     for (const auto& [table, body] :
          {std::pair{"merged", body_}, std::pair{"plain", "body"}}) {
@@ -50,7 +47,6 @@ class Messages final {
     return db_.Mismatches("plain", "merged");
   }
 
-  /// How many of each group's rows are packed, such as `'busy:0 idle:9'`.
   [[nodiscard]] auto Packed() const -> std::string {
     return db_.Eval(R"((
       SELECT group_concat(grp || ':' || packed, ' ' ORDER BY grp)
