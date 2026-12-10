@@ -35,7 +35,10 @@ constexpr std::string_view kGroup = "group";
 constexpr std::string_view kOrder = "order";
 constexpr std::string_view kCounter = "counter";
 constexpr std::string_view kTiers = "tiers";
-constexpr std::array kOptionKeys = {kGroup, kOrder, kCounter, kTiers};
+constexpr std::string_view kCacheSizeBytes = "cache_size_bytes";
+constexpr std::array kOptionKeys = {
+    kGroup, kOrder, kCounter, kTiers, kCacheSizeBytes,
+};
 
 constexpr std::string_view kIdleTimeMs = "idle_time_ms";
 constexpr std::string_view kChunkSizeBytes = "chunk_size_bytes";
@@ -312,6 +315,9 @@ auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
         .Tiers = root.Field<std::optional<json::Array>>(kTiers)
                      .transform(read_tiers)
                      .value_or(std::ranges::to<std::vector>(kDefaultTiers)),
+        .CacheSizeBytes = static_cast<std::size_t>(
+            root.Field<std::optional<std::uint64_t>>(kCacheSizeBytes)
+                .value_or(kDefaultCacheSizeBytes)),
     };
   } catch (const json::Error& err) {
     throw sqlextpp::exception::InvalidFunctionArgument{kName, "options_json",
@@ -336,6 +342,7 @@ auto MergeColumn::Options::ToJson() const -> std::string {
       {kOrder, writer.String(Order)},
       {kCounter, writer.String(Counter)},
       {kTiers, writer.Array(Tiers | std::views::transform(write_tier))},
+      {kCacheSizeBytes, writer.Number(CacheSizeBytes)},
   }));
 }
 

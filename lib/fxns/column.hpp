@@ -69,6 +69,8 @@ struct MergeColumn {
 
     static constexpr std::string_view kDefaultCounter = "rowid";
 
+    static constexpr std::size_t kDefaultCacheSizeBytes = 4UZ * 1024 * 1024;
+
     static constexpr std::array kDefaultTiers = {
         Tier{
             .IdleTime = std::chrono::days{1},
@@ -101,6 +103,8 @@ struct MergeColumn {
 
     /// The different storage tiers.
     std::vector<Tier> Tiers = std::ranges::to<std::vector>(kDefaultTiers);
+
+    std::size_t CacheSizeBytes = kDefaultCacheSizeBytes;
 
     /// Parse the options from a JSON.
     static auto FromJson(std::string_view json) -> Options;
