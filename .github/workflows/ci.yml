@@ -22,43 +22,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            buck2_target: x86_64-unknown-linux-gnu
-            buck2_sha256: bee8117b790b6bf39f6c94ae2c4e3a1105db940c2fd4ede2e8624b34acb0d8e8
-          - os: macos-26
-            buck2_target: aarch64-apple-darwin
-            buck2_sha256: 4bc5ccbb9bb5362391b5009735e6afb30f59b3b22407ddaf5819b566d678f937
+        os: [ubuntu-24.04, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install LLVM from apt.llvm.org
-        if: runner.os == 'Linux'
-        run: |
-          sudo curl -fsSL -o /etc/apt/keyrings/apt.llvm.org.asc https://apt.llvm.org/llvm-snapshot.gpg.key
-          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$LLVM_VERSION main" |
-            sudo tee /etc/apt/sources.list.d/llvm.list
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            "clang-$LLVM_VERSION" "lld-$LLVM_VERSION" "llvm-$LLVM_VERSION" \
-            "libc++-$LLVM_VERSION-dev" "libc++abi-$LLVM_VERSION-dev" "libclang-rt-$LLVM_VERSION-dev"
-      - name: Install LLVM from Homebrew
-        if: runner.os == 'macOS'
-        run: brew install "llvm@$LLVM_VERSION" zstd
-      - name: Install buck2
-        env:
-          TARGET: ${{ matrix.buck2_target }}
-          SHA256: ${{ matrix.buck2_sha256 }}
-        run: |
-          mkdir "$RUNNER_TEMP/bin"
-          cd "$RUNNER_TEMP/bin"
-          curl -fsSL -o buck2.zst "https://github.com/facebook/buck2/releases/download/$BUCK2_VERSION/buck2-$TARGET.zst"
-          echo "$SHA256  buck2.zst" | shasum -a 256 --check --strict
-          zstd -d --rm buck2.zst
-          chmod +x buck2
-          echo "$PWD" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/toolchain
       - run: buck2 test //...
       - run: buck2 test -m asan_ubsan //...
