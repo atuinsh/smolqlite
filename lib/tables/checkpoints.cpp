@@ -25,9 +25,9 @@ CREATE INDEX main.{0}_time
   ON {0}(time_ms);)";
 
 constexpr std::string_view kRecordSql = R"(
+WITH newest(counter) AS MATERIALIZED (SELECT max({2}) FROM main.{1})
 INSERT INTO main.{0}(time_ms, counter)
-SELECT ?1, newest FROM (SELECT max({2}) AS newest FROM main.{1})
-WHERE newest IS NOT NULL)";
+SELECT ?1, counter FROM newest WHERE counter IS NOT NULL)";
 
 constexpr std::string_view kNewestCounterSql = R"(
 SELECT counter FROM main.{0} WHERE time_ms <= ?1
