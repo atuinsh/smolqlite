@@ -3,9 +3,11 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
 namespace smolqlite::tables {
@@ -29,6 +31,13 @@ class Checkpoints {
   }
 
   template <typename Duration>
+  [[nodiscard]] auto CounterAt(std::chrono::sys_time<Duration> time) const
+      -> std::optional<sqlextpp::OwnedValue> {
+    return NewestCounter(
+        std::chrono::floor<std::chrono::milliseconds>(time.time_since_epoch()));
+  }
+
+  template <typename Duration>
   void Prune(std::chrono::sys_time<Duration> oldestNeeded) {
     PruneBefore(std::chrono::floor<std::chrono::milliseconds>(
         oldestNeeded.time_since_epoch()));
@@ -38,6 +47,9 @@ class Checkpoints {
   void RecordAt(std::chrono::milliseconds sinceEpoch,
                 const sqlextpp::Identifier& table,
                 const sqlextpp::Identifier& counter);
+
+  [[nodiscard]] auto NewestCounter(std::chrono::milliseconds sinceEpoch) const
+      -> std::optional<sqlextpp::OwnedValue>;
 
   void PruneBefore(std::chrono::milliseconds sinceEpoch);
 

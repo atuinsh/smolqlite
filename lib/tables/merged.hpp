@@ -1,0 +1,57 @@
+#ifndef SMOLQLITE_TABLES_MERGED_HPP
+#define SMOLQLITE_TABLES_MERGED_HPP
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "chunks.hpp"
+#include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/owned_value.hpp"
+#include "sqlextpp/sql3/select.hpp"
+#include "sqlextpp/sql3/sqlite3.hpp"
+
+namespace smolqlite::tables {
+
+class Merged {
+ public:
+  static constexpr std::string_view kPackedMarker = "x''";
+
+  struct Columns {
+    sqlextpp::Identifier Inline;
+    sqlextpp::Identifier Group;
+    sqlextpp::Identifier Order;
+    sqlextpp::Identifier Counter;
+  };
+
+  struct InlineRow {
+    std::int64_t Order;
+    std::optional<sqlextpp::AnyValue> Value;
+  };
+
+  Merged(sqlextpp::Sqlite3 db, std::int64_t configId,
+         const sqlextpp::Identifier& table, const Columns& columns);
+
+  [[nodiscard]] static auto InlineColumn(std::string_view column)
+      -> sqlextpp::Identifier;
+
+  [[nodiscard]] auto IdleGroups(const sqlextpp::AnyValue& counter) const
+      -> sqlextpp::Select<sqlextpp::OwnedValue>;
+
+  [[nodiscard]] auto InlineRows(const sqlextpp::AnyValue& group) const
+      -> sqlextpp::Select<InlineRow>;
+
+  void MarkPacked(const sqlextpp::AnyValue& group, Chunks::Range orders);
+
+ private:
+  sqlextpp::Sqlite3 db_;
+  std::string idle_groups_sql_;
+  std::string inline_rows_sql_;
+  std::string mark_packed_sql_;
+};
+
+}  // namespace smolqlite::tables
+
+#endif  // SMOLQLITE_TABLES_MERGED_HPP

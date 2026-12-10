@@ -3,10 +3,13 @@
 #include <chrono>
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 
+#include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
@@ -25,6 +28,10 @@ constexpr std::string_view kRecordSql = R"(
 INSERT INTO main.{0}(time_ms, counter)
 SELECT ?1, newest FROM (SELECT max({2}) AS newest FROM main.{1})
 WHERE newest IS NOT NULL)";
+
+constexpr std::string_view kNewestCounterSql = R"(
+SELECT counter FROM main.{0} WHERE time_ms <= ?1
+ ORDER BY time_ms DESC, rowid DESC LIMIT 1)";
 
 constexpr std::string_view kPruneSql = R"(
 DELETE FROM main.{0}
@@ -53,6 +60,19 @@ void Checkpoints::RecordAt(std::chrono::milliseconds sinceEpoch,
       std::format(kRecordSql, Name(), table.Quoted(), counter.Quoted()));
   static_cast<void>(
       record.Bind(static_cast<std::int64_t>(sinceEpoch.count())).Step());
+}
+
+auto Checkpoints::NewestCounter(std::chrono::milliseconds sinceEpoch) const
+    -> std::optional<sqlextpp::OwnedValue> {
+  auto newest = db_.Prepare(std::format(kNewestCounterSql, Name()));
+  if (!newest.Bind(static_cast<std::int64_t>(sinceEpoch.count())).Step()) {
+    return std::nullopt;
+  }
+
+  return newest.Any(0).transform(
+      [](const sqlextpp::AnyValue& counter) -> sqlextpp::OwnedValue {
+        return sqlextpp::OwnedValue{counter};
+      });
 }
 
 void Checkpoints::PruneBefore(std::chrono::milliseconds sinceEpoch) {

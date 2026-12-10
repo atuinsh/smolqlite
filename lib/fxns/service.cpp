@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "../packer.hpp"
 #include "../tables/tables.hpp"
 #include "column.hpp"
 #include "sqlextpp/exception.hpp"
@@ -14,7 +15,8 @@ namespace smolqlite::fxns {
 
 void Service::operator()(sqlextpp::Context& ctx,
                          std::uint16_t timeoutMs) const {
-  [[maybe_unused]] const auto timeout = std::chrono::milliseconds{timeoutMs};
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds{timeoutMs};
 
   const auto db = ctx.Db();
   if (const auto writer = db.ActiveWriter()) {
@@ -26,7 +28,8 @@ void Service::operator()(sqlextpp::Context& ctx,
     return;
   }
 
-  const auto now = std::chrono::system_clock::now();
+  const auto now = std::chrono::floor<std::chrono::milliseconds>(
+      std::chrono::system_clock::now());
 
   sqlextpp::Transaction transaction{db};
 
@@ -35,6 +38,33 @@ void Service::operator()(sqlextpp::Context& ctx,
     tables::Checkpoints checkpoints{db, entry.Id};
     checkpoints.Record(now, entry.Table, options.Counter);
     checkpoints.Prune(now - options.Tiers.back().IdleTime);
+
+    const auto& tier = options.Tiers.front();
+    const auto idle_counter = checkpoints.CounterAt(now - tier.IdleTime);
+    if (!idle_counter) {
+      continue;
+    }
+
+    Packer packer{
+        tables::Merged{
+            db,
+            entry.Id,
+            entry.Table,
+            {
+                .Inline = tables::Merged::InlineColumn(entry.Column),
+                .Group = options.Group,
+                .Order = options.Order,
+                .Counter = options.Counter,
+            },
+        },
+        tables::Chunks{db, entry.Id},
+        {
+            .ChunkSizeBytes = tier.ChunkSizeBytes,
+            .Level = tier.Level,
+            .Deadline = deadline,
+        },
+    };
+    packer.PackIdleGroups(idle_counter->View());
   }
 
   std::move(transaction).Commit();

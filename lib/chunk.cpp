@@ -184,11 +184,13 @@ auto Chunk::Decoded(std::span<const OrderedRow> rows)
                     std::next(unordered)->Order, index, unordered->Order)};
   }
 
-  const std::size_t size = std::ranges::fold_left(
-      rows | std::views::transform([](const OrderedRow& row) -> std::size_t {
-        return row.Value.Bytes().size();
-      }),
-      Header::kBytes + (rows.size() * Entry::kBytes), std::plus{});
+  const std::size_t size = DecodedBytes(
+      rows.size(), std::ranges::fold_left(
+                       rows | std::views::transform(
+                                  [](const OrderedRow& row) -> std::size_t {
+                                    return row.Value.Bytes().size();
+                                  }),
+                       0UZ, std::plus{}));
   if (size > kMaxDecodedBytes) {
     throw UnencodableChunk{
         std::format("it decodes to {} bytes, over the {} byte limit", size,

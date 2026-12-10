@@ -81,6 +81,23 @@ auto Query::Blob(int column) const
   return std::span{static_cast<const std::byte*>(blob), size};
 }
 
+auto Query::Any(int column) const -> std::optional<AnyValue> {
+  switch (Class(column)) {
+    case StorageClass::kInteger:
+      return Int(column);
+    case StorageClass::kReal:
+      return sqlite3_column_double(inner_, column);
+    case StorageClass::kText:
+      return Text(column);
+    case StorageClass::kBlob:
+      return Blob(column);
+    case StorageClass::kNull:
+      return std::nullopt;
+  }
+
+  throw exception::Internal{};
+}
+
 auto Rows::Iterator::operator++() -> Iterator& {
   if (!query_->Step()) {
     query_->Reset();

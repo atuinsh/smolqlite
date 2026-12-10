@@ -59,6 +59,11 @@ struct Chunk {
   [[nodiscard]] static auto Encode(std::span<const OrderedRow> rows,
                                    C& compressor) -> ByteBuffer;
 
+  [[nodiscard]] static constexpr auto DecodedBytes(
+      std::size_t rowCount, std::size_t valueBytes) noexcept -> std::size_t {
+    return Header::kBytes + (rowCount * Entry::kBytes) + valueBytes;
+  }
+
   [[nodiscard]] auto Find(std::int64_t ord) const -> std::optional<Row>;
 
  private:
