@@ -3,8 +3,8 @@
     buck2 bxl //bzl/coverage.bxl:report
     buck2 bxl //bzl/coverage.bxl:report -- --targets //some/package/...
 
-Prints a directory holding `index.html` and `summary.txt`, which leave out third-party and test
-sources.
+Prints a directory holding `index.html`, `summary.txt` and `lcov.info`, which leave out
+third-party and test sources.
 """
 
 _TARGETS = cli_args.list(cli_args.string(), default = ["//..."], doc = "Target patterns to test.")
@@ -65,7 +65,8 @@ def _report_impl(ctx: bxl.Context):
       "-c",
       'cov="$1" out="$2"; shift 2; ' +
       '"$cov" show -format=html -output-dir="$out" "$@" && ' +
-      '"$cov" report "$@" > "$out/summary.txt"',
+      '"$cov" report "$@" > "$out/summary.txt" && ' +
+      '"$cov" export -format=lcov "$@" > "$out/lcov.info"',
       "--",
       tools["llvm-cov"][RunInfo],
       report.as_output(),
