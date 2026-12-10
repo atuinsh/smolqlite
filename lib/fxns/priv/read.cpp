@@ -34,11 +34,18 @@ namespace {
 class ChunkCache {
  public:
   [[nodiscard]] ChunkCache(sqlextpp::Sqlite3 db, std::int64_t configId)
-      : chunks_(db, configId),
+      : db_(db),
+        chunks_(db, configId),
         config_id_(configId),
+        changes_(db.TotalChanges()),
         decoded_(CacheSizeBytes(db, configId)) {}
 
   [[nodiscard]] auto Get(std::int64_t chunkId) -> const Chunk& {
+    if (const auto changes = db_.TotalChanges(); changes != changes_) {
+      decoded_.Clear();
+      changes_ = changes;
+    }
+
     return decoded_.GetOrInsert(
         chunkId, [this, chunkId] -> Chunk { return Load(chunkId); });
   }
@@ -60,8 +67,10 @@ class ChunkCache {
     }
   }
 
+  sqlextpp::Sqlite3 db_;
   tables::Chunks chunks_;
   std::int64_t config_id_;
+  std::int64_t changes_;
   LruCache<std::int64_t, Chunk> decoded_;
   ZstdCompressor zstd_;
 };

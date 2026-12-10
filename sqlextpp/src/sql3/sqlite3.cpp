@@ -25,6 +25,10 @@ auto Sqlite3::IsAutocommit() const noexcept -> bool {
   return sqlite3_get_autocommit(inner_) != 0;
 }
 
+auto Sqlite3::TotalChanges() const noexcept -> std::int64_t {
+  return sqlite3_total_changes64(inner_);
+}
+
 void Sqlite3::Exec(const char* sql) {
   ConsumeSqliteError(inner_,
                      sqlite3_exec(inner_, sql, nullptr, nullptr, nullptr));

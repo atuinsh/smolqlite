@@ -51,6 +51,8 @@ struct Sqlite3 {
 
   [[nodiscard]] auto IsAutocommit() const noexcept -> bool;
 
+  [[nodiscard]] auto TotalChanges() const noexcept -> std::int64_t;
+
   void Exec(const char* sql);
 
   [[nodiscard]] auto TryExec(const char* sql) noexcept -> bool;

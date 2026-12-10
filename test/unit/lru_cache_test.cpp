@@ -27,8 +27,8 @@ using Cache = smolqlite::LruCache<std::int64_t, Item>;
 
 constexpr std::size_t kBudgetBytes = 8;
 
-auto Outcomes(std::initializer_list<Access> accesses) -> std::string {
-  Cache cache{kBudgetBytes};
+auto Outcomes(Cache& cache, std::initializer_list<Access> accesses)
+    -> std::string {
   return accesses |
          std::views::transform([&cache](const Access& access) -> char {
            bool made = false;
@@ -43,6 +43,11 @@ auto Outcomes(std::initializer_list<Access> accesses) -> std::string {
            return made ? 'M' : 'H';
          }) |
          std::ranges::to<std::string>();
+}
+
+auto Outcomes(std::initializer_list<Access> accesses) -> std::string {
+  Cache cache{kBudgetBytes};
+  return Outcomes(cache, accesses);
 }
 
 }  // namespace
@@ -68,4 +73,11 @@ TEST_CASE("LruCache caches nothing when making the value throws") {
   });
   CHECK(made);
   CHECK(item.Key == 1);
+}
+
+TEST_CASE("LruCache forgets every entry and its bytes on Clear") {
+  Cache cache{kBudgetBytes};
+  REQUIRE(Outcomes(cache, {{1, 4}, {2, 4}}) == "MM");
+  cache.Clear();
+  CHECK(Outcomes(cache, {{1, 4}, {3, 4}, {1, 4}}) == "MMH");
 }

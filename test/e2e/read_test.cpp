@@ -8,6 +8,7 @@
 
 #include "smolqlite/fxns/column.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlutils/db.hpp"
 
 namespace {
@@ -61,4 +62,35 @@ TEST_CASE("a statement alternating between groups reads each row's own chunk") {
   REQUIRE(db.Int("SELECT count(DISTINCT first_ord) < count(*) "
                  "FROM _smolqlite_1_chunks") == 1);
   CHECK(db.Mismatches("plain", "merged") == std::nullopt);
+}
+
+TEST_CASE("a statement paused across a rollback reads a reused chunk id anew") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("merged");
+  db.Exec("INSERT INTO merged (grp, ord, body) VALUES ('a', 1, 'a1')");
+  db.Merge("merged", {
+                         {
+                             .IdleTime = std::chrono::milliseconds{0},
+                             .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                             .Level = 1,
+                         },
+                     });
+  db.Exec("CREATE TABLE keys (grp); INSERT INTO keys VALUES ('a'), ('b')");
+
+  db.Exec("BEGIN");
+  db.Service();
+  auto read = sqlextpp::Sqlite3{db.Get()}.Prepare(
+      "SELECT m.body FROM keys CROSS JOIN merged AS m "
+      "ON m.grp = keys.grp AND m.ord = 1");
+  REQUIRE(read.Step());
+  REQUIRE(read.Text(0) == "a1");
+  db.Exec("ROLLBACK");
+
+  db.Exec("DELETE FROM merged");
+  db.Exec("INSERT INTO merged (grp, ord, body_inline) VALUES ('b', 1, 'b1')");
+  db.Service();
+  REQUIRE(db.Int("SELECT id FROM _smolqlite_1_chunks WHERE grp = 'b'") == 1);
+
+  REQUIRE(read.Step());
+  CHECK(read.Text(0) == "b1");
 }

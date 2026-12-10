@@ -45,6 +45,12 @@ class LruCache {
     return entries_.front().Value;
   }
 
+  void Clear() noexcept {
+    index_.clear();
+    entries_.clear();
+    bytes_ = 0;
+  }
+
  private:
   struct Entry {
     K Key;
