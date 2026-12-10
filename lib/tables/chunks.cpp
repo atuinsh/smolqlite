@@ -30,9 +30,11 @@ CREATE INDEX main.{0}_grp
   ON {0}(grp, first_ord);)";
 
 constexpr std::string_view kCoveringSql = R"(
-SELECT id, data FROM main.{0}
+SELECT id FROM main.{0}
  WHERE grp = ?1 AND first_ord <= ?2 AND last_ord >= ?2
  ORDER BY first_ord DESC)";
+
+constexpr std::string_view kDataSql = "SELECT data FROM main.{0} WHERE id = ?1";
 
 constexpr std::string_view kRangesSql = R"(
 SELECT first_ord, last_ord FROM main.{0} WHERE grp = ?1 ORDER BY first_ord)";
@@ -57,18 +59,25 @@ auto Chunks::Create(sqlextpp::Sqlite3 db, std::int64_t configId) -> Chunks {
 }
 
 auto Chunks::Covering(const sqlextpp::AnyValue& group, std::int64_t ord) const
-    -> sqlextpp::Select<Stored> {
+    -> sqlextpp::Select<std::int64_t> {
   return {
       db_,
       std::format(kCoveringSql, Name()),
-      [](const sqlextpp::Query& row) -> Stored {
-        return {
-            .Id = row.Int(0),
-            .Data = row.Blob(1).value_or(std::span<const std::byte>{}),
-        };
-      },
+      [](const sqlextpp::Query& row) -> std::int64_t { return row.Int(0); },
       group,
       ord,
+  };
+}
+
+auto Chunks::Data(std::int64_t chunkId) const
+    -> sqlextpp::Select<std::span<const std::byte>> {
+  return {
+      db_,
+      std::format(kDataSql, Name()),
+      [](const sqlextpp::Query& row) -> std::span<const std::byte> {
+        return row.Blob(0).value_or(std::span<const std::byte>{});
+      },
+      chunkId,
   };
 }
 

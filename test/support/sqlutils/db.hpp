@@ -28,6 +28,9 @@ class Db final : public sqlextpp::testing::Db {
 
   void Merge(std::string_view table, std::vector<Tier> tiers) const;
 
+  void Merge(std::string_view table,
+             const fxns::MergeColumn::Options& options) const;
+
   void Service() const;
 
   [[nodiscard]] auto Int(std::string_view sql) const -> std::int64_t;

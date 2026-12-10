@@ -5,7 +5,6 @@
 #include <memory>
 #include <new>
 #include <stdexcept>
-#include <type_traits>
 #include <utility>
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/memory.hpp"
@@ -32,14 +31,9 @@ struct ClientData {
     return *static_cast<T*>(data);
   }
 
-  template <typename T, typename... Args>
+  template <sql3::Ownable T, typename... Args>
   constexpr auto TryEmplace(const char* key, Args&&... args)
       -> std::pair<T&, bool> {
-    static_assert(std::is_nothrow_destructible_v<T>,
-                  "sqlite3 runs client data destructors from C");
-    static_assert(alignof(T) <= sql3::kMallocAlignment,
-                  "sqlite3_malloc64 only guarantees 8-byte alignment");
-
     void* const existing = sqlite3_get_clientdata(db_, key);
     if (existing != nullptr) {
       return {*static_cast<T*>(existing), false};

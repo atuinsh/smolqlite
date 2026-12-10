@@ -56,11 +56,15 @@ void Db::CreateTable(std::string_view table) const {
 }
 
 void Db::Merge(std::string_view table, std::vector<Tier> tiers) const {
-  const fxns::MergeColumn::Options options = {
-      .Group = sqlextpp::Identifier{"grp"},
-      .Order = sqlextpp::Identifier{"ord"},
-      .Tiers = std::move(tiers),
-  };
+  Merge(table, {
+                   .Group = sqlextpp::Identifier{"grp"},
+                   .Order = sqlextpp::Identifier{"ord"},
+                   .Tiers = std::move(tiers),
+               });
+}
+
+void Db::Merge(std::string_view table,
+               const fxns::MergeColumn::Options& options) const {
   Exec(std::format("SELECT smolqlite_column('{}', 'body', '{}')", table,
                    options.ToJson())
            .c_str());

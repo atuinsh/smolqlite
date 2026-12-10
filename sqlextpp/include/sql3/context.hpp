@@ -10,6 +10,8 @@
 #include <utility>
 #include <variant>
 
+#include "sqlextpp/sql3/aux_data.hpp"
+
 SQLITE_EXTENSION_INIT3
 
 namespace sqlextpp {
@@ -26,6 +28,10 @@ void Trampoline(sqlite3_context* ctx, int argc, sqlite3_value** argv) noexcept;
 struct Context {
  public:
   [[nodiscard]] auto Db() noexcept -> Sqlite3;
+
+  [[nodiscard]] constexpr auto AuxData() noexcept -> sqlextpp::AuxData {
+    return sqlextpp::AuxData{inner_};
+  }
 
  private:
   template <typename F>

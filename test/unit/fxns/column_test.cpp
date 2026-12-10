@@ -28,9 +28,11 @@ struct Catch::StringMaker<Tier> {
 template <>
 struct Catch::StringMaker<Options> {
   static auto convert(const Options& options) -> std::string {
-    return std::format("{{group: {:?}, order: {:?}, counter: {:?}, tiers: {}}}",
-                       options.Group, options.Order, options.Counter,
-                       Catch::Detail::stringify(options.Tiers));
+    return std::format(
+        "{{group: {:?}, order: {:?}, counter: {:?}, tiers: {}, "
+        "cache_size_bytes: {}}}",
+        options.Group, options.Order, options.Counter,
+        Catch::Detail::stringify(options.Tiers), options.CacheSizeBytes);
   }
 };
 
@@ -67,7 +69,7 @@ auto UniformTiers(std::int64_t count) -> std::vector<Tier> {
 
 }  // namespace
 
-TEST_CASE("FromJson reads options, defaulting counter and tiers") {
+TEST_CASE("FromJson reads options, defaulting counter, tiers and cache size") {
   const auto [json, expected] = GENERATE(table<std::string, Options>({
       {R"({"group":"g","order":"o"})",
        {.Group = Identifier{"g"}, .Order = Identifier{"o"}}},
@@ -75,6 +77,10 @@ TEST_CASE("FromJson reads options, defaulting counter and tiers") {
        {.Group = Identifier{"g"},
         .Order = Identifier{"o"},
         .Counter = Identifier{"id"}}},
+      {R"({"group":"g","order":"o","cache_size_bytes":0})",
+       {.Group = Identifier{"g"},
+        .Order = Identifier{"o"},
+        .CacheSizeBytes = 0}},
       {WithTiers(R"({"idle_time_ms":1000,"chunk_size_bytes":4096,"level":3},)"
                  R"({"idle_time_ms":2000,"chunk_size_bytes":8192,"level":9})"),
        {
@@ -140,6 +146,8 @@ TEST_CASE("FromJson rejects invalid options, naming the offending field") {
       {R"({"group":"g","order":"o","counter":null})",
        "counter: expected a string"},
       {R"({"group":"g","order":"o","tiers":null})", "tiers: expected an array"},
+      {R"({"group":"g","order":"o","cache_size_bytes":-1})",
+       "cache_size_bytes: expected a non-negative integer, got -1"},
       {WithTiers(""), "tiers: expected between 1 and 8 entries, got 0"},
       {UniformTiersJson(9), "tiers: expected between 1 and 8 entries, got 9"},
       {WithTiers("1"), "tiers[0]: expected an object"},
@@ -184,4 +192,15 @@ TEST_CASE("FromJson rejects invalid options, naming the offending field") {
       Options::FromJson(json), sqlextpp::exception::InvalidFunctionArgument,
       Catch::Matchers::Message(std::format(
           "invalid value for smolqlite_column(options_json): {}", message)));
+}
+
+TEST_CASE("FromJson reads back every option ToJson writes") {
+  const Options options = {
+      .Group = Identifier{"g"},
+      .Order = Identifier{"o"},
+      .Counter = Identifier{"id"},
+      .Tiers = UniformTiers(2),
+      .CacheSizeBytes = 0,
+  };
+  CHECK(Options::FromJson(options.ToJson()) == options);
 }

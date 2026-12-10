@@ -70,6 +70,10 @@ struct Chunk {
 
   [[nodiscard]] auto Find(std::int64_t ord) const -> std::optional<Row>;
 
+  [[nodiscard]] auto SizeBytes() const noexcept -> std::size_t {
+    return decoded_.capacity() + (entries_.capacity() * sizeof(Entry));
+  }
+
  private:
   class Header {
     static constexpr std::size_t kReservedBytes = 12;
@@ -174,6 +178,12 @@ struct OversizedChunk final : public sqlextpp::exception::Base {
       : sqlextpp::exception::Base(std::format(
             "chunk {} of _smolqlite_{}_chunks is too large to read: {}", chunk,
             config, cause.what())) {}
+};
+
+struct MissingChunk final : public sqlextpp::exception::Base {
+  [[nodiscard]] MissingChunk(std::int64_t config, std::int64_t chunk)
+      : sqlextpp::exception::Base(std::format(
+            "chunk {} of _smolqlite_{}_chunks is missing", chunk, config)) {}
 };
 
 struct UnencodableChunk final : public sqlextpp::exception::Base {
