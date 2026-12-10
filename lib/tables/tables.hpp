@@ -5,5 +5,6 @@
 #include "chunks.hpp"
 #include "config.hpp"
 #include "dead.hpp"
+#include "merged.hpp"
 
 #endif  // SMOLQLITE_TABLES_TABLES_HPP

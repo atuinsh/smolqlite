@@ -17,6 +17,7 @@ class Config {
   struct Entry {
     std::int64_t Id;
     sqlextpp::Identifier Table;
+    sqlextpp::Identifier Column;
     std::string Options;
   };
 

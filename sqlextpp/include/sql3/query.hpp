@@ -97,6 +97,8 @@ struct Query {
   [[nodiscard]] auto Blob(int column) const
       -> std::optional<std::span<const std::byte>>;
 
+  [[nodiscard]] auto Any(int column) const -> std::optional<AnyValue>;
+
  private:
   friend struct Sqlite3;
   friend struct Rows;

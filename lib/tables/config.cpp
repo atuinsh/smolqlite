@@ -37,7 +37,7 @@ VALUES (?1, ?2, ?3, 1)
 RETURNING id)";
 
 constexpr std::string_view kAllSql =
-    "SELECT id, tbl, options FROM main._smolqlite_config";
+    "SELECT id, tbl, col, options FROM main._smolqlite_config";
 
 }  // namespace
 
@@ -81,7 +81,9 @@ auto Config::All() const -> std::vector<Entry> {
                .Id = row.Int(0),
                .Table =
                    sqlextpp::Identifier{std::string{row.Text(1).value_or("")}},
-               .Options = std::string{row.Text(2).value_or("")},
+               .Column =
+                   sqlextpp::Identifier{std::string{row.Text(2).value_or("")}},
+               .Options = std::string{row.Text(3).value_or("")},
            };
          }) |
          std::ranges::to<std::vector>();

@@ -36,6 +36,20 @@ Chunk::Row::Row(sqlextpp::StorageClass type, std::span<const std::byte> bytes)
         throw sqlextpp::exception::TypeMismatch{"TEXT or BLOB", type};
       }()) {}
 
+auto Chunk::Row::FromValue(const sqlextpp::AnyValue& value)
+    -> std::optional<Row> {
+  return std::visit(
+      Overloaded{
+          [](std::string_view text) -> std::optional<Row> { return text; },
+          [](std::span<const std::byte> blob) -> std::optional<Row> {
+            return blob;
+          },
+          [](std::int64_t) -> std::optional<Row> { return std::nullopt; },
+          [](double) -> std::optional<Row> { return std::nullopt; },
+      },
+      value);
+}
+
 auto Chunk::Row::Class() const -> sqlextpp::StorageClass {
   return std::visit(
       Overloaded{
@@ -184,11 +198,13 @@ auto Chunk::Decoded(std::span<const OrderedRow> rows)
                     std::next(unordered)->Order, index, unordered->Order)};
   }
 
-  const std::size_t size = std::ranges::fold_left(
-      rows | std::views::transform([](const OrderedRow& row) -> std::size_t {
-        return row.Value.Bytes().size();
-      }),
-      Header::kBytes + (rows.size() * Entry::kBytes), std::plus{});
+  const std::size_t size = DecodedBytes(
+      rows.size(), std::ranges::fold_left(
+                       rows | std::views::transform(
+                                  [](const OrderedRow& row) -> std::size_t {
+                                    return row.Value.Bytes().size();
+                                  }),
+                       0UZ, std::plus{}));
   if (size > kMaxDecodedBytes) {
     throw UnencodableChunk{
         std::format("it decodes to {} bytes, over the {} byte limit", size,

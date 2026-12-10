@@ -46,8 +46,6 @@ constexpr auto kMaxIdleTimeMs =
     static_cast<std::uint64_t>(std::chrono::milliseconds::max().count());
 
 constexpr std::string_view kRowid = "rowid";
-constexpr std::string_view kInlineColumnName = "{}_inline";
-constexpr std::string_view kPackedMarker = "x''";
 
 constexpr std::string_view kNonIntegerOrderSql =
     "SELECT typeof({1}) FROM main.{0} WHERE typeof({1}) IS NOT 'integer' "
@@ -55,7 +53,7 @@ constexpr std::string_view kNonIntegerOrderSql =
 
 constexpr std::string_view kCreateMergeObjectsSql = R"(
 CREATE INDEX main._smolqlite_{0}_inline ON {1}({2}, {3})
-WHERE {4} IS NOT NULL AND {4} IS NOT {5};
+WHERE {8};
 CREATE TRIGGER main._smolqlite_{0}_delete AFTER DELETE ON {1}
 WHEN OLD.{4} IS {5}
 BEGIN
@@ -180,7 +178,7 @@ struct Target {
                              Merged.Name};
     }
 
-    if (const auto inline_column = std::format(kInlineColumnName, Merged.Name);
+    if (const auto inline_column = tables::Merged::InlineColumn(Merged.Name);
         Table.Column(inline_column)) {
       throw UnsupportedTable{Table, "a column named {} already exists",
                              inline_column};
@@ -374,9 +372,8 @@ void MergeColumn::operator()(
 
   const std::string table_name = target.Table.Name.Quoted();
   const std::string merged_column = target.Merged.Name.Quoted();
-  const std::string inline_column =
-      sqlextpp::Identifier{std::format(kInlineColumnName, target.Merged.Name)}
-          .Quoted();
+  const auto inline_name = tables::Merged::InlineColumn(target.Merged.Name);
+  const std::string inline_column = inline_name.Quoted();
   const std::string group_column = target.Group.Name.Quoted();
   const std::string order_column = target.Order.Name.Quoted();
 
@@ -465,8 +462,9 @@ void MergeColumn::operator()(
   static_cast<void>(tables::Checkpoints::Create(db, config_id));
 
   db.Exec(std::format(kCreateMergeObjectsSql, config_id, table_name,
-                      group_column, order_column, inline_column, kPackedMarker,
-                      dead.Name(), chunks.Name())
+                      group_column, order_column, inline_column,
+                      tables::Merged::kPackedMarker, dead.Name(), chunks.Name(),
+                      tables::Merged::PackablePredicate(inline_name))
               .c_str());
 
   std::move(transaction).Commit();

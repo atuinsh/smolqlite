@@ -68,6 +68,13 @@ struct Sqlite3 {
     return ExchangeDbConfig(key, static_cast<int>(value));
   }
 
+  template <typename T>
+  [[nodiscard]] auto TrySetDbConfig(DbConfigKey<T> key, T value) noexcept
+      -> bool {
+    return sqlite3_db_config(inner_, key.Option, static_cast<int>(value),
+                             nullptr) == SQLITE_OK;
+  }
+
   template <Function F>
   constexpr void CreateFunction() {
     switch (sqlite3_create_function_v2(
