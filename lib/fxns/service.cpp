@@ -9,7 +9,7 @@
 #include "column.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/db_config.hpp"
-#include "sqlextpp/sql3/scoped_db_config.hpp"
+#include "sqlextpp/sql3/db_config_override_scope.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/sql3/transaction.hpp"
 
@@ -33,7 +33,7 @@ void Service::operator()(sqlextpp::Context& ctx,
   const auto now = std::chrono::floor<std::chrono::milliseconds>(
       std::chrono::system_clock::now());
 
-  const sqlextpp::ScopedDbConfig triggers{
+  const sqlextpp::DbConfigOverrideScope triggers{
       db, sqlextpp::db_config::kEnableTrigger, false};
   sqlextpp::Transaction transaction{db};
 
