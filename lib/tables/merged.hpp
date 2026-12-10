@@ -9,7 +9,6 @@
 #include "chunks.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
-#include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
@@ -38,7 +37,7 @@ class Merged {
       -> sqlextpp::Identifier;
 
   [[nodiscard]] auto IdleGroups(const sqlextpp::AnyValue& counter) const
-      -> sqlextpp::Select<sqlextpp::OwnedValue>;
+      -> sqlextpp::Select<sqlextpp::AnyValue>;
 
   [[nodiscard]] auto InlineRows(const sqlextpp::AnyValue& group) const
       -> sqlextpp::Select<InlineRow>;

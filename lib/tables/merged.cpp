@@ -8,7 +8,6 @@
 #include "../chunk.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
-#include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -56,12 +55,12 @@ auto Merged::InlineColumn(std::string_view column) -> sqlextpp::Identifier {
 }
 
 auto Merged::IdleGroups(const sqlextpp::AnyValue& counter) const
-    -> sqlextpp::Select<sqlextpp::OwnedValue> {
+    -> sqlextpp::Select<sqlextpp::AnyValue> {
   return {
       db_,
       idle_groups_sql_,
-      [](const sqlextpp::Query& row) -> sqlextpp::OwnedValue {
-        return sqlextpp::OwnedValue{row.Any(0).value()};
+      [](const sqlextpp::Query& row) -> sqlextpp::AnyValue {
+        return row.Any(0).value();
       },
       counter,
   };
