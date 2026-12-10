@@ -1,0 +1,21 @@
+_VERSION = "3.16.1"
+
+http_archive(
+  name = "archive",
+  sha256 = "d16bd1b8b2364918bd472cb216394acb93bde6784890df0d91bccfb3f28d777d",
+  strip_prefix = "Catch2-" + _VERSION,
+  sub_targets = ["extras/catch_amalgamated.cpp", "extras/catch_amalgamated.hpp"],
+  urls = ["https://github.com/catchorg/Catch2/archive/refs/tags/v{}.tar.gz".format(_VERSION)],
+)
+
+cxx_library(
+  name = "catch2",
+  srcs = [":archive[extras/catch_amalgamated.cpp]"],
+  compiler_flags = ["-w"],
+  exported_header_style = "system",
+  exported_headers = {"catch2/catch_amalgamated.hpp": ":archive[extras/catch_amalgamated.hpp]"},
+  exported_preprocessor_flags = ["-DCATCH_CONFIG_ENABLE_ALL_STRINGMAKERS"],
+  header_namespace = "",
+  preferred_linkage = "static",
+  visibility = ["PUBLIC"],
+)

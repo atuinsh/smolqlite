@@ -60,6 +60,9 @@ struct MergeColumn {
       std::chrono::milliseconds IdleTime;
       std::size_t ChunkSizeBytes; /*!< The target size of the merged chunk. */
       std::int8_t Level;          /*!< Compression level. */
+
+      [[nodiscard]] friend constexpr auto operator==(const Tier&, const Tier&)
+          -> bool = default;
     };
 
     static constexpr std::size_t kMaxTiers = 8;
@@ -103,6 +106,9 @@ struct MergeColumn {
     static auto FromJson(std::string_view json) -> Options;
 
     [[nodiscard]] auto ToJson() const -> std::string;
+
+    [[nodiscard]] friend auto operator==(const Options&, const Options&)
+        -> bool = default;
   };
 
   constexpr static auto kName = "smolqlite_column";

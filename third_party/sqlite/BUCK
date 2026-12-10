@@ -19,14 +19,23 @@ cxx_library(
   visibility = ["PUBLIC"],
 )
 
-cxx_binary(
-  name = "shell",
-  srcs = [":autoconf[shell.c]", ":autoconf[sqlite3.c]"],
+cxx_library(
+  name = "sqlite3",
+  srcs = [":autoconf[sqlite3.c]"],
   compiler_flags = ["-w"],
-  linker_flags = select({
+  exported_deps = [":sqlite3ext"],
+  exported_linker_flags = select({
     "config//os:linux": ["-ldl", "-lpthread"],
     "config//os:macos": [],
   }),
-  deps = [":sqlite3ext"],
+  preferred_linkage = "static",
+  visibility = ["PUBLIC"],
+)
+
+cxx_binary(
+  name = "shell",
+  srcs = [":autoconf[shell.c]"],
+  compiler_flags = ["-w"],
+  deps = [":sqlite3"],
   visibility = ["PUBLIC"],
 )

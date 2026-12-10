@@ -13,3 +13,26 @@ cxx_library(
   preferred_linkage = "static",
   visibility = ["PUBLIC"],
 )
+
+cxx_library(
+  name = "testing",
+  srcs = glob(["testing/**/*.cpp"]),
+  exported_deps = [":sqlextpp"],
+  exported_headers = ["testing/db.hpp"],
+  headers = ["testing/api.hpp"],
+  link_whole = True,
+  deps = [
+    "third_party//catch2:catch2",
+    "third_party//sqlite:sqlite3",
+  ],
+  visibility = ["//..."],
+)
+
+cxx_test(
+  name = "test",
+  srcs = glob(["test/**/*.cpp"]),
+  deps = [
+    ":testing",
+    "third_party//catch2:catch2",
+  ],
+)

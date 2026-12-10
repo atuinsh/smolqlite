@@ -9,7 +9,16 @@ clang-tidy-N clang-format-N libc++-N-dev libc++abi-N-dev`, plus `libclang-rt-N-d
 `-m asan_ubsan`.
 """
 
-_TOOLS = ["clang", "clang++", "llvm-ar", "llvm-nm", "llvm-objcopy", "llvm-strip"]
+_TOOLS = [
+  "clang",
+  "clang++",
+  "llvm-ar",
+  "llvm-cov",
+  "llvm-nm",
+  "llvm-objcopy",
+  "llvm-profdata",
+  "llvm-strip",
+]
 
 def _llvm_impl(ctx: AnalysisContext) -> list[Provider]:
   version = ctx.actions.declare_output("version")

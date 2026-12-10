@@ -13,3 +13,10 @@ constraint(
   values = ["none", "asan_ubsan"],
   visibility = ["PUBLIC"],
 )
+
+constraint(
+  name = "coverage",
+  default = "none",
+  values = ["none", "llvm"],
+  visibility = ["PUBLIC"],
+)

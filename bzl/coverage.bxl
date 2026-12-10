@@ -1,0 +1,83 @@
+"""Source-based coverage of the repo's tests.
+
+    buck2 bxl //bzl/coverage.bxl:report
+    buck2 bxl //bzl/coverage.bxl:report -- --targets //some/package/...
+
+Prints a directory holding `index.html` and `summary.txt`, which leave out third-party and test
+sources.
+"""
+
+_TARGETS = cli_args.list(cli_args.string(), default = ["//..."], doc = "Target patterns to test.")
+
+_IGNORED = "^buck-out/|(^|/)(test|testing)/"
+
+def _report_impl(ctx: bxl.Context):
+  modifiers = ctx.modifiers + ["constraints//:coverage[llvm]"]
+  targets = ctx.configured_targets(ctx.cli_args.targets, modifiers = modifiers)
+  llvm = ctx.analysis(ctx.configured_targets("toolchains//:llvm", modifiers = ctx.modifiers))
+  tools = llvm.providers()[DefaultInfo].sub_targets
+
+  actions = ctx.bxl_actions().actions
+  binaries = []
+  profiles = []
+  for label, result in ctx.analysis(targets).items():
+    providers = result.providers()
+    test = providers.get(ExternalRunnerTestInfo)
+    if not test:
+      continue
+    path = [label.cell, label.package, label.name + ".profraw"]
+    profile = actions.declare_output("/".join([part for part in path if part]), dir = True)
+    actions.run(
+      test.command,
+      env = dict(test.env, LLVM_PROFILE_FILE = cmd_args(profile.as_output(), format = "{}/%m.profraw")),
+      category = "coverage_test",
+      identifier = str(label.raw_target()),
+    )
+    binaries.append(providers[DefaultInfo].default_outputs[0])
+    profiles.append(profile)
+
+  if not binaries:
+    fail("no tests in {}".format(ctx.cli_args.targets))
+
+  query = ctx.cquery()
+  shared = query.attrfilter("preferred_linkage", "shared", query.kind("cxx_library", query.deps(targets)))
+  for result in ctx.analysis(shared).values():
+    binaries.append(result.providers()[DefaultInfo].sub_targets["shared"][DefaultInfo].default_outputs[0])
+
+  profdata = actions.declare_output("coverage.profdata")
+  actions.run(
+    cmd_args(
+      tools["llvm-profdata"][RunInfo], "merge", "-sparse", "-o", profdata.as_output(), profiles,
+    ),
+    category = "coverage_merge",
+  )
+
+  report = actions.declare_output("coverage", dir = True)
+  coverage = cmd_args(
+    binaries[0],
+    [cmd_args("-object", binary) for binary in binaries[1:]],
+    cmd_args(profdata, format = "-instr-profile={}"),
+    "-ignore-filename-regex=" + _IGNORED,
+  )
+  actions.run(
+    cmd_args(
+      "/bin/sh",
+      "-c",
+      'cov="$1" out="$2"; shift 2; ' +
+      '"$cov" show -format=html -output-dir="$out" "$@" && ' +
+      '"$cov" report "$@" > "$out/summary.txt"',
+      "--",
+      tools["llvm-cov"][RunInfo],
+      report.as_output(),
+      coverage,
+    ),
+    category = "coverage_report",
+  )
+
+  ctx.output.print(ctx.output.ensure(report))
+
+report = bxl_main(
+  impl = _report_impl,
+  cli_args = {"targets": _TARGETS},
+  doc = "Run the targets' tests with coverage and render the report.",
+)

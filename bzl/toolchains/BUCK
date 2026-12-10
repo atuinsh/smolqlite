@@ -35,12 +35,20 @@ _SANITIZE = select({
   "constraints//:sanitizer[asan_ubsan]": ["-fsanitize=address,undefined"],
 })
 
-_COMPILE = ["-g"] + _WARNINGS + _SANITIZE + select({
+_COVERAGE = select({
+  "constraints//:coverage[none]": [],
+  "constraints//:coverage[llvm]": ["-fprofile-instr-generate"],
+})
+
+_COMPILE = ["-g"] + _WARNINGS + _SANITIZE + _COVERAGE + select({
   "constraints//:build_mode[debug]": ["-O0"],
   "constraints//:build_mode[release]": ["-O2", "-DNDEBUG"],
 }) + select({
   "constraints//:sanitizer[none]": [],
   "constraints//:sanitizer[asan_ubsan]": ["-fno-sanitize-recover=all", "-fno-omit-frame-pointer"],
+}) + select({
+  "constraints//:coverage[none]": [],
+  "constraints//:coverage[llvm]": ["-fcoverage-mapping", "-fcoverage-compilation-dir=."],
 })
 
 cxx_toolchain(
@@ -62,7 +70,7 @@ cxx_toolchain(
   # Otherwise the macro selects on prelude//linker/constraints, which the bundled prelude lacks.
   generate_linker_maps = False,
   linker = ":llvm[clang++]",
-  linker_flags = ["-stdlib=libc++"] + _SANITIZE + select({
+  linker_flags = ["-stdlib=libc++"] + _SANITIZE + _COVERAGE + select({
     "config//os:linux": ["-fuse-ld=lld"],
     "config//os:macos": [],
   }),
@@ -76,9 +84,12 @@ cxx_toolchain(
     "config//os:linux": "supported",
     "config//os:macos": "always_enabled",
   }),
+  private_headers_symlinks_enabled = False,
+  public_headers_symlinks_enabled = False,
   strip = ":llvm[llvm-strip]",
   # Editing a header recompiles only the sources whose dep files name it.
   use_dep_files = True,
+  use_header_map = True,
   visibility = ["PUBLIC"],
 )
 

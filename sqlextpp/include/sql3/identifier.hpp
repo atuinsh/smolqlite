@@ -17,6 +17,9 @@ struct Identifier {
     return name_;
   }
 
+  [[nodiscard]] friend auto operator==(const Identifier&, const Identifier&)
+      -> bool = default;
+
  private:
   std::string name_;
 };
