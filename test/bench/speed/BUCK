@@ -1,19 +1,29 @@
-cxx_binary(
-  name = "bin",
-  srcs = glob(["*.cpp"]),
-  headers = glob(["*.hpp"]),
-  deps = [
-    "//test/bench/codspeed:codspeed",
-    "//test/support/sqlutils:sqlutils",
-    "third_party//catch2:catch2",
-  ],
-)
+_VARIANTS = {
+  "codspeed": "third_party//codspeed:benchmark_simulation",
+  "speed": "third_party//codspeed:benchmark",
+}
 
-command_alias(
-  name = "speed",
-  env = {
-    "SMOLQLITE_EXTENSION": "$(location //:smolqlite[shared])",
-    "SMOLQLITE_TRANSCRIPTS": "$(location //test/bench/datasets:agent_transcripts_sample)",
-  },
-  exe = ":bin",
-)
+[
+  cxx_binary(
+    name = name + "_bin",
+    srcs = glob(["*.cpp"]),
+    headers = glob(["*.hpp"]),
+    deps = [
+      benchmark,
+      "//test/support/sqlutils:sqlutils",
+    ],
+  )
+  for name, benchmark in _VARIANTS.items()
+]
+
+[
+  command_alias(
+    name = name,
+    env = {
+      "SMOLQLITE_EXTENSION": "$(location //:smolqlite[shared])",
+      "SMOLQLITE_TRANSCRIPTS": "$(location //test/bench/datasets:agent_transcripts_sample)",
+    },
+    exe = ":{}_bin".format(name),
+  )
+  for name in _VARIANTS
+]

@@ -15,6 +15,7 @@ llvm(
     "config//os:macos": "/opt/homebrew/opt/llvm@" + _LLVM_VERSION,
   }),
   version = _LLVM_VERSION,
+  visibility = ["third_party//codspeed:toolchain_info"],
 )
 
 export_file(name = "check_llvm_version.sh")
