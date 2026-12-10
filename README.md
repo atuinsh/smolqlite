@@ -2,6 +2,7 @@
 
 <p align="center">
   <a href="https://github.com/atuinsh/smolqlite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/atuinsh/smolqlite/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white" /></a>
+  <a href="https://codecov.io/gh/atuinsh/smolqlite"><img src="https://img.shields.io/codecov/c/github/atuinsh/smolqlite/main?style=flat-square&logo=codecov&logoColor=white" /></a>
   <a href="https://codspeed.io/atuinsh/smolqlite"><img src="https://img.shields.io/endpoint?url=https://codspeed.io/badge.json&style=flat-square" /></a>
   <a href="https://github.com/atuinsh/smolqlite/blob/main/LICENSE"><img src="https://img.shields.io/github/license/atuinsh/smolqlite?style=flat-square" /></a>
   <a href="https://discord.gg/Fq8bJSKPHh"><img src="https://img.shields.io/discord/954121165239115808?style=flat-square&label=discord&logo=discord&logoColor=white" /></a>

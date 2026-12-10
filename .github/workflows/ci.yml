@@ -34,6 +34,25 @@ jobs:
       - run: buck2 test //...
       - run: buck2 test -m asan_ubsan //...
 
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - run: echo "COVERAGE=$(buck2 bxl //bzl/coverage.bxl:report)" >> "$GITHUB_ENV"
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: ${{ env.COVERAGE }}/lcov.info
+          disable_search: true
+          fail_ci_if_error: true
+
   bench:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
