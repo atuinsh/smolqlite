@@ -24,6 +24,17 @@ namespace {
 
 constexpr std::int64_t kFirstTier = 0;
 
+[[nodiscard]] auto GapAt(std::span<const tables::Chunks::Range> packed,
+                         std::int64_t order) -> std::optional<std::ptrdiff_t> {
+  const auto next = std::ranges::upper_bound(packed, order, {},
+                                             &tables::Chunks::Range::First);
+  if (next != packed.begin() && std::prev(next)->Last >= order) {
+    return std::nullopt;
+  }
+
+  return next - packed.begin();
+}
+
 struct Candidate {
   std::int64_t Order;
   std::ptrdiff_t Gap;
@@ -31,7 +42,15 @@ struct Candidate {
 
   [[nodiscard]] static auto From(std::span<const tables::Chunks::Range> packed,
                                  const tables::Merged::InlineRow& row)
-      -> std::optional<Candidate>;
+      -> std::optional<Candidate> {
+    const auto gap = GapAt(packed, row.Order);
+    const auto value = row.Value.and_then(Chunk::Row::FromValue);
+    if (!gap || !value) {
+      return std::nullopt;
+    }
+
+    return Candidate{.Order = row.Order, .Gap = *gap, .Value = *value};
+  }
 };
 
 class PendingChunk {
@@ -85,29 +104,6 @@ class PendingChunk {
   std::vector<Slot> rows_;
   std::vector<std::byte> bytes_;
 };
-
-[[nodiscard]] auto GapAt(std::span<const tables::Chunks::Range> packed,
-                         std::int64_t order) -> std::optional<std::ptrdiff_t> {
-  const auto next = std::ranges::upper_bound(packed, order, {},
-                                             &tables::Chunks::Range::First);
-  if (next != packed.begin() && std::prev(next)->Last >= order) {
-    return std::nullopt;
-  }
-
-  return next - packed.begin();
-}
-
-auto Candidate::From(std::span<const tables::Chunks::Range> packed,
-                     const tables::Merged::InlineRow& row)
-    -> std::optional<Candidate> {
-  const auto gap = GapAt(packed, row.Order);
-  const auto value = row.Value.and_then(Chunk::Row::FromValue);
-  if (!gap || !value) {
-    return std::nullopt;
-  }
-
-  return Candidate{.Order = row.Order, .Gap = *gap, .Value = *value};
-}
 
 }  // namespace
 
