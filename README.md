@@ -1,5 +1,7 @@
 # smolqlite
 
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/atuinsh/smolqlite?utm_source=badge)
+
 smolqlite is a SQLite extension for automatically compressing on-disk `TEXT`
 and `BLOB` data.
 
