@@ -15,11 +15,6 @@ namespace smolqlite::tables {
 
 class Chunks {
  public:
-  struct Stored {
-    std::int64_t Id;
-    std::span<const std::byte> Data;
-  };
-
   struct Range {
     std::int64_t First;
     std::int64_t Last;
@@ -41,7 +36,10 @@ class Chunks {
 
   [[nodiscard]] auto Covering(const sqlextpp::AnyValue& group,
                               std::int64_t ord) const
-      -> sqlextpp::Select<Stored>;
+      -> sqlextpp::Select<std::int64_t>;
+
+  [[nodiscard]] auto Data(std::int64_t chunkId) const
+      -> sqlextpp::Select<std::span<const std::byte>>;
 
   [[nodiscard]] auto Ranges(const sqlextpp::AnyValue& group) const
       -> std::vector<Range>;

@@ -31,6 +31,9 @@ constexpr std::string_view kExistsSql =
 constexpr std::string_view kFindSql =
     "SELECT id FROM main._smolqlite_config WHERE tbl = ?1 AND col = ?2";
 
+constexpr std::string_view kOptionsSql =
+    "SELECT options FROM main._smolqlite_config WHERE id = ?1";
+
 constexpr std::string_view kInsertSql = R"(
 INSERT INTO main._smolqlite_config(tbl, col, options, format)
 VALUES (?1, ?2, ?3, 1)
@@ -61,6 +64,17 @@ auto Config::Find(std::string_view table, std::string_view column) const
   }
 
   return find.Int(0);
+}
+
+auto Config::Options(std::int64_t configId) const
+    -> std::optional<std::string> {
+  auto options = db_.Prepare(kOptionsSql);
+  if (!options.Bind(configId).Step()) {
+    return std::nullopt;
+  }
+
+  return options.Text(0).transform(
+      [](std::string_view text) -> std::string { return std::string{text}; });
 }
 
 auto Config::Insert(std::string_view table, std::string_view column,

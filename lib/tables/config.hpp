@@ -30,6 +30,9 @@ class Config {
   [[nodiscard]] auto Find(std::string_view table, std::string_view column) const
       -> std::optional<std::int64_t>;
 
+  [[nodiscard]] auto Options(std::int64_t configId) const
+      -> std::optional<std::string>;
+
   [[nodiscard]] auto Insert(std::string_view table, std::string_view column,
                             std::string_view options)
       -> std::optional<std::int64_t>;
