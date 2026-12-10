@@ -1,0 +1,36 @@
+_COMMIT = "b8a85ec76ec832541cf0379a391d4014e63b1253"
+
+_HEADERS = [
+  "callgrind.h",
+  "compat.h",
+  "core.h",
+  "valgrind.h",
+  "zig.h",
+]
+
+http_archive(
+  name = "archive",
+  sha256 = "9b5a1810d21934f1bdb4455499a3c4a63d73ccaa5915847009ce48089a4853bb",
+  strip_prefix = "instrument-hooks-" + _COMMIT,
+  sub_targets = ["dist/core.c"] + ["includes/" + header for header in _HEADERS],
+  urls = ["https://github.com/CodSpeedHQ/instrument-hooks/archive/{}.tar.gz".format(_COMMIT)],
+)
+
+cxx_library(
+  name = "instrument_hooks",
+  srcs = [":archive[dist/core.c]"],
+  compiler_flags = [
+    "-std=c11",
+    "-w",
+    "-Wno-incompatible-pointer-types",
+  ],
+  exported_header_style = "system",
+  exported_headers = {
+    "instrument_hooks/" + header: ":archive[includes/{}]".format(header)
+    for header in _HEADERS
+  },
+  header_namespace = "",
+  headers = {header: ":archive[includes/{}]".format(header) for header in _HEADERS},
+  preferred_linkage = "static",
+  visibility = ["PUBLIC"],
+)

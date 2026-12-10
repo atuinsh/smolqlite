@@ -10,9 +10,9 @@ cxx_binary(
 command_alias(
   name = "storage",
   args = [
-    "$(location //test/bench/storage/datasets:agent_transcripts)",
-    "$(location //test/bench/storage/datasets:chat)",
-    "$(location //test/bench/storage/datasets:random_blobs)",
+    "$(location //test/bench/datasets:agent_transcripts)",
+    "$(location //test/bench/datasets:chat)",
+    "$(location //test/bench/datasets:random_blobs)",
   ],
   env = {"SMOLQLITE_EXTENSION": "$(location //:smolqlite[shared])"},
   exe = ":bin",
