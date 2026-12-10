@@ -1,16 +1,16 @@
-#include <catch2/catch_amalgamated.hpp>
+#include <benchmark/benchmark.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <optional>
 
-#include "codspeed/benchmark.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "transcripts.hpp"
 
 namespace {
 
+using smolqlite::bench::kPlain;
+using smolqlite::bench::kSmolqlite;
 using smolqlite::bench::Table;
 using smolqlite::bench::Transcripts;
 
@@ -25,34 +25,27 @@ auto Bytes(sqlextpp::Query& query) -> std::size_t {
   return bytes;
 }
 
+void ReadTranscript(benchmark::State& state, const Table& table) {
+  auto query = Transcripts::Packed().Prepare(std::format(
+      "SELECT body FROM {} WHERE grp = ?1 ORDER BY ord", table.Name));
+  for ([[maybe_unused]] const auto iteration : state) {
+    benchmark::DoNotOptimize(Bytes(query.Bind(kTranscript)));
+  }
+}
+
+void ReadMessage(benchmark::State& state, const Table& table) {
+  auto query = Transcripts::Packed().Prepare(std::format(
+      "SELECT body FROM {} WHERE grp = ?1 AND ord = ?2", table.Name));
+  for ([[maybe_unused]] const auto iteration : state) {
+    benchmark::DoNotOptimize(Bytes(query.Bind(kTranscript, kMessage)));
+  }
+}
+
 }  // namespace
 
-TEST_CASE("read a transcript") {
-  const Transcripts transcripts;
-  transcripts.Pack();
-  REQUIRE(transcripts.Unpacked() == 0);
-  REQUIRE(transcripts.Mismatches() == std::nullopt);
-
-  for (const Table& table : Transcripts::kTables) {
-    auto query = transcripts.Prepare(std::format(
-        "SELECT body FROM {} WHERE grp = ?1 ORDER BY ord", table.Name));
-    CODSPEED_BENCHMARK(table.Name)->std::size_t {
-      return Bytes(query.Bind(kTranscript));
-    };
-  }
-}
-
-TEST_CASE("read a message") {
-  const Transcripts transcripts;
-  transcripts.Pack();
-  REQUIRE(transcripts.Unpacked() == 0);
-  REQUIRE(transcripts.Mismatches() == std::nullopt);
-
-  for (const Table& table : Transcripts::kTables) {
-    auto query = transcripts.Prepare(std::format(
-        "SELECT body FROM {} WHERE grp = ?1 AND ord = ?2", table.Name));
-    CODSPEED_BENCHMARK(table.Name)->std::size_t {
-      return Bytes(query.Bind(kTranscript, kMessage));
-    };
-  }
-}
+BENCHMARK_CAPTURE(ReadTranscript, plain, kPlain)->Unit(benchmark::kMicrosecond);
+BENCHMARK_CAPTURE(ReadTranscript, smolqlite, kSmolqlite)
+    ->Unit(benchmark::kMicrosecond);
+BENCHMARK_CAPTURE(ReadMessage, plain, kPlain)->Unit(benchmark::kMicrosecond);
+BENCHMARK_CAPTURE(ReadMessage, smolqlite, kSmolqlite)
+    ->Unit(benchmark::kMicrosecond);

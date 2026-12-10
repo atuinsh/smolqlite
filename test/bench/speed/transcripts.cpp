@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <format>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -43,6 +44,21 @@ Transcripts::Transcripts() {
   }
   db_.Exec("DETACH dataset");
   db_.Merge("smolqlite", {kTier});
+}
+
+auto Transcripts::Packed() -> const Transcripts& {
+  static const auto kTranscripts = [] -> std::unique_ptr<const Transcripts> {
+    auto transcripts = std::make_unique<const Transcripts>();
+    transcripts->Pack();
+    if (transcripts->Unpacked() != 0) {
+      throw std::logic_error{"smolqlite_service left rows unpacked"};
+    }
+    if (const auto mismatch = transcripts->Mismatches()) {
+      throw std::logic_error{*mismatch};
+    }
+    return transcripts;
+  }();
+  return *kTranscripts;
 }
 
 void Transcripts::Pack() const {

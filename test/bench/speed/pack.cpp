@@ -1,21 +1,29 @@
-#include <catch2/catch_amalgamated.hpp>
+#include <benchmark/benchmark.h>
 
-#include <cstddef>
-#include <deque>
+#include <optional>
+#include <stdexcept>
 
-#include "codspeed/benchmark.hpp"
 #include "transcripts.hpp"
+
+namespace {
 
 using smolqlite::bench::Transcripts;
 
-TEST_CASE("pack transcripts") {
-  CODSPEED_BENCHMARK("smolqlite")(Catch::Benchmark::Chronometer meter)->void {
-    std::deque<Transcripts> runs(static_cast<std::size_t>(meter.runs()));
-    meter.measure(
-        [&](int run) -> void { runs[static_cast<std::size_t>(run)].Pack(); });
+void PackTranscripts(benchmark::State& state) {
+  std::optional<Transcripts> transcripts;
+  for ([[maybe_unused]] const auto iteration : state) {
+    state.PauseTiming();
+    transcripts.emplace();
+    state.ResumeTiming();
 
-    for (const Transcripts& transcripts : runs) {
-      REQUIRE(transcripts.Unpacked() == 0);
-    }
-  };
+    transcripts->Pack();
+  }
+
+  if (transcripts && transcripts->Unpacked() != 0) {
+    throw std::logic_error{"smolqlite_service left rows unpacked"};
+  }
 }
+
+}  // namespace
+
+BENCHMARK(PackTranscripts)->Unit(benchmark::kMillisecond);

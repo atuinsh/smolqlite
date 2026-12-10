@@ -1,6 +1,8 @@
-_COMMIT = "b8a85ec76ec832541cf0379a391d4014e63b1253"
+_VERSION = "3.0.1"
 
-_HEADERS = [
+_HOOKS_COMMIT = "1ec92c8c9db59db2d0adc37f47d003d3db4e1c64"
+
+_HOOKS_HEADERS = [
   "callgrind.h",
   "compat.h",
   "core.h",
@@ -8,29 +10,162 @@ _HEADERS = [
   "zig.h",
 ]
 
+_CORE_SRCS = [
+  "codspeed.cpp",
+  "measurement.cpp",
+  "uri.cpp",
+  "walltime.cpp",
+  "workspace.cpp",
+]
+
+_CORE_HEADERS = [
+  "utils.h",
+  "walltime.h",
+]
+
+_CORE_EXPORTED_HEADERS = [
+  "codspeed.h",
+  "measurement.hpp",
+]
+
+_BENCHMARK_SRCS = [
+  "benchmark.cc",
+  "benchmark_api_internal.cc",
+  "benchmark_main.cc",
+  "benchmark_name.cc",
+  "benchmark_register.cc",
+  "benchmark_runner.cc",
+  "check.cc",
+  "colorprint.cc",
+  "commandlineflags.cc",
+  "complexity.cc",
+  "console_reporter.cc",
+  "counter.cc",
+  "csv_reporter.cc",
+  "json_reporter.cc",
+  "perf_counters.cc",
+  "reporter.cc",
+  "statistics.cc",
+  "string_util.cc",
+  "sysinfo.cc",
+  "timers.cc",
+]
+
+_BENCHMARK_HEADERS = [
+  "arraysize.h",
+  "benchmark_api_internal.h",
+  "benchmark_register.h",
+  "benchmark_runner.h",
+  "check.h",
+  "colorprint.h",
+  "commandlineflags.h",
+  "complexity.h",
+  "counter.h",
+  "cycleclock.h",
+  "internal_macros.h",
+  "log.h",
+  "mutex.h",
+  "perf_counters.h",
+  "re.h",
+  "statistics.h",
+  "string_util.h",
+  "thread_manager.h",
+  "thread_timer.h",
+  "timers.h",
+]
+
+_BENCHMARK_EXPORTED_HEADERS = [
+  "benchmark.h",
+  "export.h",
+]
+
+_MODES = {
+  "benchmark": [],
+  "benchmark_simulation": [
+    "-DCODSPEED_ENABLED",
+    "-DCODSPEED_ANALYSIS",
+    "-DCODSPEED_MODE_DISPLAY=\"simulation\"",
+  ],
+}
+
 http_archive(
-  name = "archive",
-  sha256 = "9b5a1810d21934f1bdb4455499a3c4a63d73ccaa5915847009ce48089a4853bb",
-  strip_prefix = "instrument-hooks-" + _COMMIT,
-  sub_targets = ["dist/core.c"] + ["includes/" + header for header in _HEADERS],
-  urls = ["https://github.com/CodSpeedHQ/instrument-hooks/archive/{}.tar.gz".format(_COMMIT)],
+  name = "hooks_archive",
+  sha256 = "a1a486756f307e3dfe42518784a9d8d29217878c5e36a9ebe72d3e5a89150bda",
+  strip_prefix = "instrument-hooks-" + _HOOKS_COMMIT,
+  sub_targets = ["dist/core.c"] + ["includes/" + header for header in _HOOKS_HEADERS],
+  urls = ["https://github.com/CodSpeedHQ/instrument-hooks/archive/{}.tar.gz".format(_HOOKS_COMMIT)],
+)
+
+http_archive(
+  name = "cpp_archive",
+  sha256 = "bc24454f9f929643ab379da55fada73deb82580a73cdee3fa4fc7bb075d23a46",
+  strip_prefix = "codspeed-cpp-" + _VERSION,
+  sub_targets = ["core/scripts/detect_toolchain.sh"] +
+                ["core/src/" + name for name in _CORE_SRCS + _CORE_HEADERS] +
+                ["core/include/" + name for name in _CORE_EXPORTED_HEADERS] +
+                ["google_benchmark/src/" + name for name in _BENCHMARK_SRCS + _BENCHMARK_HEADERS] +
+                ["google_benchmark/include/benchmark/" + name for name in _BENCHMARK_EXPORTED_HEADERS],
+  urls = ["https://github.com/CodSpeedHQ/codspeed-cpp/archive/refs/tags/v{}.tar.gz".format(_VERSION)],
 )
 
 cxx_library(
   name = "instrument_hooks",
-  srcs = [":archive[dist/core.c]"],
+  srcs = [":hooks_archive[dist/core.c]"],
   compiler_flags = [
     "-std=c11",
     "-w",
     "-Wno-incompatible-pointer-types",
   ],
   exported_header_style = "system",
-  exported_headers = {
-    "instrument_hooks/" + header: ":archive[includes/{}]".format(header)
-    for header in _HEADERS
-  },
+  exported_headers = {header: ":hooks_archive[includes/{}]".format(header) for header in _HOOKS_HEADERS},
   header_namespace = "",
-  headers = {header: ":archive[includes/{}]".format(header) for header in _HEADERS},
   preferred_linkage = "static",
-  visibility = ["PUBLIC"],
 )
+
+genrule(
+  name = "toolchain_info",
+  srcs = {"detect_toolchain.sh": ":cpp_archive[core/scripts/detect_toolchain.sh]"},
+  out = "toolchain_info.h",
+  cmd = "bash detect_toolchain.sh $(exe toolchains//:llvm[clang++]) " + select({
+    "constraints//:build_mode[debug]": "Debug",
+    "constraints//:build_mode[release]": "RelWithDebInfo",
+  }) + " > $OUT",
+)
+
+[
+  cxx_library(
+    name = name,
+    srcs = [":cpp_archive[core/src/{}]".format(src) for src in _CORE_SRCS] +
+           [":cpp_archive[google_benchmark/src/{}]".format(src) for src in _BENCHMARK_SRCS],
+    compiler_flags = ["-w"],
+    exported_deps = [":instrument_hooks"],
+    exported_header_style = "system",
+    exported_headers = {
+      header: ":cpp_archive[core/include/{}]".format(header)
+      for header in _CORE_EXPORTED_HEADERS
+    } | {
+      "benchmark/" + header: ":cpp_archive[google_benchmark/include/benchmark/{}]".format(header)
+      for header in _BENCHMARK_EXPORTED_HEADERS
+    },
+    exported_linker_flags = ["-pthread"],
+    exported_preprocessor_flags = ["-DBENCHMARK_STATIC_DEFINE"] + flags,
+    header_namespace = "",
+    headers = {
+      header: ":cpp_archive[core/src/{}]".format(header)
+      for header in _CORE_HEADERS
+    } | {
+      header: ":cpp_archive[google_benchmark/src/{}]".format(header)
+      for header in _BENCHMARK_HEADERS
+    } | {"toolchain_info.h": ":toolchain_info"},
+    preferred_linkage = "static",
+    preprocessor_flags = [
+      "-DBENCHMARK_VERSION=\"{}\"".format(_VERSION),
+      "-DCODSPEED_VERSION=\"{}\"".format(_VERSION),
+      "-D_FILE_OFFSET_BITS=64",
+      "-D_LARGEFILE64_SOURCE",
+      "-D_LARGEFILE_SOURCE",
+    ],
+    visibility = ["PUBLIC"],
+  )
+  for name, flags in _MODES.items()
+]

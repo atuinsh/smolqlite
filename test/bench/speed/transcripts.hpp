@@ -18,6 +18,12 @@ struct Table {
   std::string_view Writable;
 };
 
+inline constexpr Table kPlain = {.Name = "plain", .Writable = "body"};
+inline constexpr Table kSmolqlite = {
+    .Name = "smolqlite",
+    .Writable = "body_inline",
+};
+
 struct Message {
   std::int64_t Ord;
   std::string Body;
@@ -25,12 +31,11 @@ struct Message {
 
 class Transcripts final {
  public:
-  static constexpr std::array kTables = {
-      Table{.Name = "plain", .Writable = "body"},
-      Table{.Name = "smolqlite", .Writable = "body_inline"},
-  };
+  static constexpr std::array kTables = {kPlain, kSmolqlite};
 
   Transcripts();
+
+  [[nodiscard]] static auto Packed() -> const Transcripts&;
 
   void Pack() const;
 

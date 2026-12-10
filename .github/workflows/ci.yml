@@ -45,13 +45,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - run: echo "SPEED=$(buck2 build //test/bench/speed:speed --show-full-simple-output)" >> "$GITHUB_ENV"
+      - run: echo "CODSPEED=$(buck2 build //test/bench/speed:codspeed --show-full-simple-output)" >> "$GITHUB_ENV"
       - uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
         with:
           mode: simulation
-          run: '"$SPEED" --order lex --reporter JUnit::out=junit.xml --reporter console'
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: bench-junit
-          path: junit.xml
+          run: '"$CODSPEED"'
