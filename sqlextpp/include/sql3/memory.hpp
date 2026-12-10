@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <memory>
 #include <new>
+#include <type_traits>
 #include <utility>
 #include "sqlextpp/math.hpp"
 
@@ -13,6 +14,10 @@ SQLITE_EXTENSION_INIT3
 namespace sqlextpp::sql3 {
 
 inline constexpr std::size_t kMallocAlignment = 8;
+
+template <typename T>
+concept Ownable =
+    std::is_nothrow_destructible_v<T> && alignof(T) <= kMallocAlignment;
 
 struct Heap {};
 
