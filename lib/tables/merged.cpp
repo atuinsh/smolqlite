@@ -17,7 +17,7 @@ namespace smolqlite::tables {
 namespace {
 
 constexpr std::string_view kPackablePredicate =
-    "typeof({0}) IN ('text', 'blob') AND {0} IS NOT {1}";
+    "{0} COLLATE BINARY >= '' AND {0} IS NOT {1}";
 
 constexpr std::string_view kIdleGroupsSql = R"(
 SELECT {2} FROM main.{1} AS packable INDEXED BY _smolqlite_{0}_inline
