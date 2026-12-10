@@ -4,7 +4,7 @@
     srcs = {name + ".sql": name + ".sql"} | downloads,
     out = name + ".db",
     cmd = "$(exe third_party//sqlite:shell) -bail \"$OUT\" < {}.sql".format(name),
-    visibility = ["//test/bench/storage:"],
+    visibility = ["//test/bench/..."],
   )
   for name, downloads in {
     "agent_transcripts": {"deepswe.jsonl": "third_party//deepswe:deepswe.jsonl"},
