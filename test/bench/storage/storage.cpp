@@ -1,7 +1,5 @@
 #include <CLI/CLI.hpp>
 
-#include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -18,27 +16,14 @@
 
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlutils/db.hpp"
+#include "tiers/tiers.hpp"
 
 namespace {
 
 using smolqlite::sqlutils::Db;
 
-constexpr std::size_t kBytesPerKib = 1024;
-
-constexpr auto Tier(std::size_t chunkSizeKib, std::int8_t level) -> Db::Tier {
-  return {
-      .IdleTime = std::chrono::milliseconds::zero(),
-      .ChunkSizeBytes = chunkSizeKib * kBytesPerKib,
-      .Level = level,
-  };
-}
-
-constexpr std::array kTiers = {
-    Tier(16, 3),
-    Tier(64, 3),
-    Tier(256, 3),
-    Tier(256, 19),
-};
+using smolqlite::bench::kBytesPerKib;
+using smolqlite::bench::kTiers;
 
 struct Layout {
   std::string Name;

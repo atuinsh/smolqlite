@@ -81,6 +81,11 @@ _BENCHMARK_EXPORTED_HEADERS = [
 
 _MODES = {
   "benchmark": [],
+  "benchmark_memory": [
+    "-DCODSPEED_ENABLED",
+    "-DCODSPEED_ANALYSIS",
+    "-DCODSPEED_MODE_DISPLAY=\"memory\"",
+  ],
   "benchmark_simulation": [
     "-DCODSPEED_ENABLED",
     "-DCODSPEED_ANALYSIS",

@@ -10,6 +10,8 @@
     "agent_transcripts": {"deepswe.jsonl": "third_party//deepswe:deepswe.jsonl"},
     "agent_transcripts_sample": {"agent_transcripts.db": ":agent_transcripts"},
     "chat": {"oasst2.jsonl.gz": "third_party//oasst2:oasst2.jsonl.gz"},
+    "chat_sample": {"chat.db": ":chat"},
     "random_blobs": {},
+    "random_blobs_sample": {"random_blobs.db": ":random_blobs"},
   }.items()
 ]
