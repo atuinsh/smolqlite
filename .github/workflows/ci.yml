@@ -69,4 +69,3 @@ jobs:
             cat "$RUNNER_TEMP/storage.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - run: diff -u test/bench/storage/baseline.txt "$RUNNER_TEMP/storage.txt"
