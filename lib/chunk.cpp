@@ -36,6 +36,20 @@ Chunk::Row::Row(sqlextpp::StorageClass type, std::span<const std::byte> bytes)
         throw sqlextpp::exception::TypeMismatch{"TEXT or BLOB", type};
       }()) {}
 
+auto Chunk::Row::FromValue(const sqlextpp::AnyValue& value)
+    -> std::optional<Row> {
+  return std::visit(
+      Overloaded{
+          [](std::string_view text) -> std::optional<Row> { return text; },
+          [](std::span<const std::byte> blob) -> std::optional<Row> {
+            return blob;
+          },
+          [](std::int64_t) -> std::optional<Row> { return std::nullopt; },
+          [](double) -> std::optional<Row> { return std::nullopt; },
+      },
+      value);
+}
+
 auto Chunk::Row::Class() const -> sqlextpp::StorageClass {
   return std::visit(
       Overloaded{

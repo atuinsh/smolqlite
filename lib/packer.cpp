@@ -9,9 +9,7 @@
 #include <optional>
 #include <ranges>
 #include <span>
-#include <string_view>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "algos.hpp"
@@ -30,6 +28,10 @@ struct Candidate {
   std::int64_t Order;
   std::ptrdiff_t Gap;
   Chunk::Row Value;
+
+  [[nodiscard]] static auto From(std::span<const tables::Chunks::Range> packed,
+                                 const tables::Merged::InlineRow& row)
+      -> std::optional<Candidate>;
 };
 
 class PendingChunk {
@@ -95,29 +97,11 @@ class PendingChunk {
   return next - packed.begin();
 }
 
-[[nodiscard]] auto ChunkRow(const sqlextpp::AnyValue& value)
-    -> std::optional<Chunk::Row> {
-  return std::visit(
-      Overloaded{
-          [](std::string_view text) -> std::optional<Chunk::Row> {
-            return text;
-          },
-          [](std::span<const std::byte> blob) -> std::optional<Chunk::Row> {
-            return blob;
-          },
-          [](std::int64_t) -> std::optional<Chunk::Row> {
-            return std::nullopt;
-          },
-          [](double) -> std::optional<Chunk::Row> { return std::nullopt; },
-      },
-      value);
-}
-
-[[nodiscard]] auto CandidateFrom(std::span<const tables::Chunks::Range> packed,
-                                 const tables::Merged::InlineRow& row)
+auto Candidate::From(std::span<const tables::Chunks::Range> packed,
+                     const tables::Merged::InlineRow& row)
     -> std::optional<Candidate> {
   const auto gap = GapAt(packed, row.Order);
-  const auto value = row.Value.and_then(ChunkRow);
+  const auto value = row.Value.and_then(Chunk::Row::FromValue);
   if (!gap || !value) {
     return std::nullopt;
   }
@@ -147,7 +131,7 @@ auto Packer::PackGroup(const sqlextpp::AnyValue& group) -> bool {
   const auto packed = chunks_.Ranges(group);
   auto rows = merged_.InlineRows(group);
   auto candidates = rows | std::views::transform(std::bind_front(
-                               CandidateFrom, std::span{packed}));
+                               Candidate::From, std::span{packed}));
 
   return std::ranges::all_of(
       Batched(candidates, PendingChunk{chunk_size_bytes_}),

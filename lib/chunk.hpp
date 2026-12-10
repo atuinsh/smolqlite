@@ -16,6 +16,7 @@
 #include "buffer.hpp"
 #include "compressors/compressors.hpp"
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
 #include "tpac/bits.hpp"
 #include "tpac/endian.hpp"
@@ -34,6 +35,9 @@ struct Chunk {
     Row() = default;
 
     Row(sqlextpp::StorageClass type, std::span<const std::byte> bytes);
+
+    [[nodiscard]] static auto FromValue(const sqlextpp::AnyValue& value)
+        -> std::optional<Row>;
 
     [[nodiscard]] auto Class() const -> sqlextpp::StorageClass;
 
