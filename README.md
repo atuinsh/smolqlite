@@ -1,17 +1,39 @@
 # smolqlite
 
+<p align="center">
+  <a href="https://github.com/atuinsh/smolqlite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/atuinsh/smolqlite/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white" /></a>
+  <a href="https://codspeed.io/atuinsh/smolqlite"><img src="https://img.shields.io/endpoint?url=https://codspeed.io/badge.json&style=flat-square" /></a>
+  <a href="https://github.com/atuinsh/smolqlite/blob/main/LICENSE"><img src="https://img.shields.io/github/license/atuinsh/smolqlite?style=flat-square" /></a>
+</p>
+
 smolqlite is a SQLite extension for automatically compressing on-disk `TEXT`
 and `BLOB` data.
 
-TODO benchmarks
-
 smolqlite works by merging rows into chunks, and then compressing them with
-`zstd`.
+`zstd`. smolqlite works best when you rarely update/delete rows. It is not
+performant for rows you keep rewriting.
+
+We built this for [Atuin](https://github.com/atuinsh/atuin) to make our storage
+of agent transcripts smaller on user machines.
+
+## Benchmarks
+
+TODO add a graph here
+
+TODO(markovejnovic): add [sqlite-zstd](https://github.com/phiresky/sqlite-zstd)
+with a trained dictionary as a row in the benchmark. It is the first thing
+people will compare against.
+
+TODO(markovejnovic): a read benchmark: one point read and one full-group scan,
+inline against packed.
 
 ## Getting Started
 
 Download a release of smolqlite off
 [GitHub Releases](https://github.com/atuinsh/smolqlite/releases).
+
+TODO(markovejnovic): there are no releases yet. Cut one with Linux x86-64 and
+arm64 and macOS arm64 builds.
 
 Load it in `sqlite3` (3.44 or newer):
 
@@ -51,9 +73,9 @@ integers.
 - Create private `_smolqlite_*` tables, indexes and triggers that keep track of
   merged rows.
 
-You can keep reading from `body` as before. 
+You can keep reading from `body` as before.
 
-> [!WARN]
+> [!IMPORTANT]
 >
 > Writes **must** go to `body_inline`,
 > since SQLite does not allow writing to a generated column:
@@ -75,12 +97,48 @@ SELECT smolqlite_service(1000);
 
 This collects rows into chunks as required, compresses the chunks, and stores
 them in a private `_smolqlite_<id>_chunks` table. It stops roughly after
-`timeout_ms`.
+`timeout_ms`, which can be at most 65535.
 
-> [!WARN]
+TODO(markovejnovic): how often to call it, and from where (a background
+thread, a cron job).
+
+> [!NOTE]
 >
-> smolqlite packs data based on age. Do not expect the first
-> `smolqlite_service(timeout_ms)` call to do anything, consequently.
+> smolqlite packs a group once its newest row has been idle for
+> `idle_time_ms`, one day by default. It learns how old rows are from its own
+> `smolqlite_service` calls, so the first call packs nothing. To get it to
+> merge right away, pass a tier with no idle time:
+>
+> ```sql
+> SELECT smolqlite_column(
+>   'messages',
+>   'body',
+>   '{"group": "session", "order": "idx",
+>     "tiers": [{"idle_time_ms": 0, "chunk_size_bytes": 262144, "level": 3}]}'
+> );
+> ```
+
+Packing alone doesn't shrink disk usage (as a matter of fact it grows it). You
+need to `VACUUM`.
+
+## How it works
+
+TODO(markovejnovic)
+
+## Trade-offs
+
+TODO(markovejnovic)
+
+## Building
+
+smolqlite builds with [buck2](https://buck2.build) and LLVM 23:
+
+```sh
+buck2 build -m release //:smolqlite --show-output
+buck2 test //...
+```
+
+`buck2 run //:sqlite` opens a `sqlite3` shell with smolqlite already loaded.
 
 ## License
 
