@@ -1,0 +1,15 @@
+_VERSION = "2.7.2"
+
+http_file(
+  name = "CLI11.hpp",
+  sha256 = "ffa9a30da295c5858fb5f91f9f45771bab09471d7010a34c7c68c857a330dd76",
+  urls = ["https://github.com/CLIUtils/CLI11/releases/download/v{}/CLI11.hpp".format(_VERSION)],
+)
+
+cxx_library(
+  name = "cli11",
+  exported_header_style = "system",
+  exported_headers = {"CLI/CLI.hpp": ":CLI11.hpp"},
+  header_namespace = "",
+  visibility = ["PUBLIC"],
+)

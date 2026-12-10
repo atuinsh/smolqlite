@@ -1,0 +1,9 @@
+_REVISION = "2a2175e291a0606376592af08b64c25afabe72a9"
+
+http_file(
+  name = "deepswe.jsonl",
+  sha256 = "25a209fccdeda571f79ee50ea5db1798b96a3e1586c86e91484b29c3c8e0081b",
+  size_bytes = 237391034,
+  urls = ["https://huggingface.co/datasets/SWE-Factory/DeepSWE-Agent-Kimi-K2-Trajectories-2.8K/resolve/{}/DeepSWE-Agent-Kimi-K2-Trajectories-2.8K.jsonl".format(_REVISION)],
+  visibility = ["PUBLIC"],
+)

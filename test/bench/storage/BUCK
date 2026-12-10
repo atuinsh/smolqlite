@@ -1,0 +1,21 @@
+cxx_binary(
+  name = "bin",
+  srcs = ["storage.cpp"],
+  deps = [
+    "//test/support/sqlutils:sqlutils",
+    "third_party//cli11:cli11",
+  ],
+)
+
+# buck2 run -m release //test/bench/storage
+# buck2 run -m release //test/bench/storage -- mine.db
+command_alias(
+  name = "storage",
+  args = [
+    "$(location //test/bench/storage/datasets:agent_transcripts)",
+    "$(location //test/bench/storage/datasets:chat)",
+    "$(location //test/bench/storage/datasets:random_blobs)",
+  ],
+  env = {"SMOLQLITE_EXTENSION": "$(location //:smolqlite[shared])"},
+  exe = ":bin",
+)

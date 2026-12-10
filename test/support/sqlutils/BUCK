@@ -1,0 +1,13 @@
+cxx_library(
+  name = "sqlutils",
+  srcs = glob(["*.cpp"]),
+  exported_deps = [
+    "//:lib",
+    "//sqlextpp:testing_db",
+  ],
+  exported_headers = glob(["*.hpp"]),
+  header_namespace = "sqlutils",
+  preferred_linkage = "static",
+  visibility = ["//..."],
+  deps = ["third_party//zstd:zstd"],
+)
