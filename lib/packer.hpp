@@ -3,13 +3,11 @@
 
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
-#include <vector>
+#include <span>
 
 #include "chunk.hpp"
 #include "compressors/zstd.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
-#include "sqlextpp/sql3/storage_class.hpp"
 #include "tables/tables.hpp"
 
 namespace smolqlite {
@@ -27,35 +25,10 @@ class Packer {
   void PackIdleGroups(const sqlextpp::AnyValue& counter);
 
  private:
-  class PendingChunk {
-   public:
-    [[nodiscard]] auto Empty() const noexcept -> bool { return rows_.empty(); }
-
-    [[nodiscard]] auto DecodedBytesWith(const Chunk::Row& row) const
-        -> std::size_t;
-
-    [[nodiscard]] auto Rows() const -> std::vector<Chunk::OrderedRow>;
-
-    void Append(std::int64_t order, const Chunk::Row& row);
-
-    void Clear() noexcept;
-
-   private:
-    struct Row {
-      std::int64_t Order;
-      sqlextpp::StorageClass Type;
-      std::size_t Offset;
-      std::size_t Size;
-    };
-
-    std::vector<Row> rows_;
-    std::vector<std::byte> bytes_;
-  };
-
   [[nodiscard]] auto PackGroup(const sqlextpp::AnyValue& group) -> bool;
 
-  [[nodiscard]] auto Flush(const sqlextpp::AnyValue& group,
-                           PendingChunk& pending) -> bool;
+  void Write(const sqlextpp::AnyValue& group,
+             std::span<const Chunk::OrderedRow> rows);
 
   tables::Merged merged_;
   tables::Chunks chunks_;

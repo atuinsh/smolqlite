@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -16,6 +17,7 @@
 #include "algos.hpp"
 #include "chunk.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/storage_class.hpp"
 #include "tables/tables.hpp"
 
 namespace smolqlite {
@@ -24,9 +26,78 @@ namespace {
 
 constexpr std::int64_t kFirstTier = 0;
 
-[[nodiscard]] auto Packable(const sqlextpp::AnyValue& value)
+struct Candidate {
+  std::int64_t Order;
+  std::ptrdiff_t Gap;
+  Chunk::Row Value;
+};
+
+class PendingChunk {
+ public:
+  [[nodiscard]] explicit PendingChunk(std::size_t targetBytes)
+      : target_bytes_(targetBytes) {}
+
+  [[nodiscard]] auto Empty() const noexcept -> bool { return rows_.empty(); }
+
+  [[nodiscard]] auto Accepts(const Candidate& row) const -> bool {
+    const std::size_t size = Chunk::DecodedBytes(
+        rows_.size() + 1, bytes_.size() + row.Value.Bytes().size());
+    return Empty() ? size <= Chunk::kMaxDecodedBytes
+                   : row.Gap == gap_ && size <= target_bytes_;
+  }
+
+  void Append(const Candidate& row) {
+    const auto bytes = row.Value.Bytes();
+    gap_ = row.Gap;
+    rows_.push_back({
+        .Order = row.Order,
+        .Type = row.Value.Class(),
+        .Offset = bytes_.size(),
+        .Size = bytes.size(),
+    });
+    bytes_.append_range(bytes);
+  }
+
+  [[nodiscard]] auto Rows() const -> std::vector<Chunk::OrderedRow> {
+    return rows_ |
+           std::views::transform([this](const Slot& row) -> Chunk::OrderedRow {
+             return {
+                 .Order = row.Order,
+                 .Value = Chunk::Row{row.Type, std::span{bytes_}.subspan(
+                                                   row.Offset, row.Size)},
+             };
+           }) |
+           std::ranges::to<std::vector>();
+  }
+
+ private:
+  struct Slot {
+    std::int64_t Order;
+    sqlextpp::StorageClass Type;
+    std::size_t Offset;
+    std::size_t Size;
+  };
+
+  std::size_t target_bytes_;
+  std::ptrdiff_t gap_ = 0;
+  std::vector<Slot> rows_;
+  std::vector<std::byte> bytes_;
+};
+
+[[nodiscard]] auto GapAt(std::span<const tables::Chunks::Range> packed,
+                         std::int64_t order) -> std::optional<std::ptrdiff_t> {
+  const auto next = std::ranges::upper_bound(packed, order, {},
+                                             &tables::Chunks::Range::First);
+  if (next != packed.begin() && std::prev(next)->Last >= order) {
+    return std::nullopt;
+  }
+
+  return next - packed.begin();
+}
+
+[[nodiscard]] auto ChunkRow(const sqlextpp::AnyValue& value)
     -> std::optional<Chunk::Row> {
-  const auto row = std::visit(
+  return std::visit(
       Overloaded{
           [](std::string_view text) -> std::optional<Chunk::Row> {
             return text;
@@ -40,12 +111,18 @@ constexpr std::int64_t kFirstTier = 0;
           [](double) -> std::optional<Chunk::Row> { return std::nullopt; },
       },
       value);
-  if (!row ||
-      Chunk::DecodedBytes(1, row->Bytes().size()) > Chunk::kMaxDecodedBytes) {
+}
+
+[[nodiscard]] auto CandidateFrom(std::span<const tables::Chunks::Range> packed,
+                                 const tables::Merged::InlineRow& row)
+    -> std::optional<Candidate> {
+  const auto gap = GapAt(packed, row.Order);
+  const auto value = row.Value.and_then(ChunkRow);
+  if (!gap || !value) {
     return std::nullopt;
   }
 
-  return row;
+  return Candidate{.Order = row.Order, .Gap = *gap, .Value = *value};
 }
 
 }  // namespace
@@ -68,40 +145,20 @@ void Packer::PackIdleGroups(const sqlextpp::AnyValue& counter) {
 
 auto Packer::PackGroup(const sqlextpp::AnyValue& group) -> bool {
   const auto packed = chunks_.Ranges(group);
-  auto gap = packed.begin();
-  PendingChunk pending;
+  auto rows = merged_.InlineRows(group);
+  auto candidates = rows | std::views::transform(std::bind_front(
+                               CandidateFrom, std::span{packed}));
 
-  for (const auto& [order, value] : merged_.InlineRows(group)) {
-    const auto next = std::ranges::upper_bound(packed, order, {},
-                                               &tables::Chunks::Range::First);
-    if (next != packed.begin() && std::prev(next)->Last >= order) {
-      continue;
-    }
-
-    const auto row = value.and_then(Packable);
-    const bool joins = row && next == gap &&
-                       (pending.Empty() ||
-                        pending.DecodedBytesWith(*row) <= chunk_size_bytes_);
-    if (!joins && !Flush(group, pending)) {
-      return false;
-    }
-
-    gap = next;
-    if (row) {
-      pending.Append(order, *row);
-    }
-  }
-
-  return Flush(group, pending);
+  return std::ranges::all_of(
+      Batched(candidates, PendingChunk{chunk_size_bytes_}),
+      [&](const PendingChunk& chunk) -> bool {
+        Write(group, chunk.Rows());
+        return std::chrono::steady_clock::now() < deadline_;
+      });
 }
 
-auto Packer::Flush(const sqlextpp::AnyValue& group, PendingChunk& pending)
-    -> bool {
-  if (pending.Empty()) {
-    return true;
-  }
-
-  const auto rows = pending.Rows();
+void Packer::Write(const sqlextpp::AnyValue& group,
+                   std::span<const Chunk::OrderedRow> rows) {
   const tables::Chunks::Range orders = {
       .First = rows.front().Order,
       .Last = rows.back().Order,
@@ -113,42 +170,6 @@ auto Packer::Flush(const sqlextpp::AnyValue& group, PendingChunk& pending)
       .Data = Chunk::Encode(rows, zstd_),
   });
   merged_.MarkPacked(group, orders);
-  pending.Clear();
-  return std::chrono::steady_clock::now() < deadline_;
-}
-
-auto Packer::PendingChunk::DecodedBytesWith(const Chunk::Row& row) const
-    -> std::size_t {
-  return Chunk::DecodedBytes(rows_.size() + 1,
-                             bytes_.size() + row.Bytes().size());
-}
-
-auto Packer::PendingChunk::Rows() const -> std::vector<Chunk::OrderedRow> {
-  return rows_ |
-         std::views::transform([this](const Row& row) -> Chunk::OrderedRow {
-           return {
-               .Order = row.Order,
-               .Value = Chunk::Row{row.Type, std::span{bytes_}.subspan(
-                                                 row.Offset, row.Size)},
-           };
-         }) |
-         std::ranges::to<std::vector>();
-}
-
-void Packer::PendingChunk::Append(std::int64_t order, const Chunk::Row& row) {
-  const auto bytes = row.Bytes();
-  rows_.push_back({
-      .Order = order,
-      .Type = row.Class(),
-      .Offset = bytes_.size(),
-      .Size = bytes.size(),
-  });
-  bytes_.append_range(bytes);
-}
-
-void Packer::PendingChunk::Clear() noexcept {
-  rows_.clear();
-  bytes_.clear();
 }
 
 }  // namespace smolqlite
