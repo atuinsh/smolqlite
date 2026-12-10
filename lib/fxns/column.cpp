@@ -53,7 +53,7 @@ constexpr std::string_view kNonIntegerOrderSql =
 
 constexpr std::string_view kCreateMergeObjectsSql = R"(
 CREATE INDEX main._smolqlite_{0}_inline ON {1}({2}, {3})
-WHERE {4} IS NOT NULL AND {4} IS NOT {5};
+WHERE {8};
 CREATE TRIGGER main._smolqlite_{0}_delete AFTER DELETE ON {1}
 WHEN OLD.{4} IS {5}
 BEGIN
@@ -372,8 +372,8 @@ void MergeColumn::operator()(
 
   const std::string table_name = target.Table.Name.Quoted();
   const std::string merged_column = target.Merged.Name.Quoted();
-  const std::string inline_column =
-      tables::Merged::InlineColumn(target.Merged.Name).Quoted();
+  const auto inline_name = tables::Merged::InlineColumn(target.Merged.Name);
+  const std::string inline_column = inline_name.Quoted();
   const std::string group_column = target.Group.Name.Quoted();
   const std::string order_column = target.Order.Name.Quoted();
 
@@ -463,7 +463,8 @@ void MergeColumn::operator()(
 
   db.Exec(std::format(kCreateMergeObjectsSql, config_id, table_name,
                       group_column, order_column, inline_column,
-                      tables::Merged::kPackedMarker, dead.Name(), chunks.Name())
+                      tables::Merged::kPackedMarker, dead.Name(), chunks.Name(),
+                      tables::Merged::PackablePredicate(inline_name))
               .c_str());
 
   std::move(transaction).Commit();

@@ -36,6 +36,9 @@ class Merged {
   [[nodiscard]] static auto InlineColumn(std::string_view column)
       -> sqlextpp::Identifier;
 
+  [[nodiscard]] static auto PackablePredicate(
+      const sqlextpp::Identifier& inlineColumn) -> std::string;
+
   [[nodiscard]] auto IdleGroups(const sqlextpp::AnyValue& counter) const
       -> sqlextpp::Select<sqlextpp::AnyValue>;
 
