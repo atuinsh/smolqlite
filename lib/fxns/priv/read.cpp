@@ -189,7 +189,8 @@ using ChunkCaches = std::unordered_map<std::int64_t, ChunkCache>;
 
 auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
                       std::optional<sqlextpp::AnyValue> inlineColumn,
-                      sqlextpp::AnyValue group, std::int64_t ord) const
+                      std::optional<sqlextpp::AnyValue> group,
+                      std::optional<sqlextpp::AnyValue> ord) const
     -> std::optional<sqlextpp::AnyValue> {
   if (!inlineColumn) {
     return std::nullopt;
@@ -201,11 +202,16 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
     return inlineColumn;
   }
 
+  const auto* const order = ord ? std::get_if<std::int64_t>(&*ord) : nullptr;
+  if (!group || order == nullptr) {
+    return inlineColumn;
+  }
+
   auto db = ctx.Db();
   const auto row = db.ClientData()
                        .TryEmplace<ChunkCaches>(kChunkCaches)
                        .first.try_emplace(configId, db, configId)
-                       .first->second.Find(group, ord);
+                       .first->second.Find(*group, *order);
   if (!row) {
     return inlineColumn;
   }

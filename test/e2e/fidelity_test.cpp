@@ -3,6 +3,7 @@
 #include <chrono>
 #include <format>
 #include <string>
+#include <string_view>
 
 #include "sqlutils/db.hpp"
 
@@ -55,19 +56,42 @@ TEST_CASE("packing keeps the bytes of ill-formed UTF-16 text",
   CHECK(db.Eval("(SELECT hex(CAST(body AS BLOB)) FROM t)") == "'00D84100'");
 }
 
-// TODO(#37): `_smolqlite_read` rejects a NULL group or order before
-// sqlite checks NOT NULL; return the inline value for a NULL key and drop
-// [!shouldfail].
-TEST_CASE("a NULL group fails NOT NULL when an index reads the merged body",
-          "[!shouldfail]") {
+TEST_CASE("a NULL group fails NOT NULL, or is skipped by OR IGNORE") {
+  const bool indexed = GENERATE(false, true);
+  const std::string body = GENERATE("'x'", "x''");
+  CAPTURE(indexed, body);
   const smolqlite::sqlutils::Db db;
   db.CreateTable("t");
   db.Merge("t", {kPackAll});
-  db.Exec("CREATE INDEX t_body ON t (body)");
+  if (indexed) {
+    db.Exec("CREATE INDEX t_body ON t (body)");
+  }
 
-  CHECK_THROWS_WITH(
-      db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES (NULL, 1, 'x')"),
-      "NOT NULL constraint failed: t.grp");
+  const auto insert = [&body](std::string_view conflict) -> std::string {
+    return std::format(
+        "INSERT {}INTO t (grp, ord, body_inline) VALUES (NULL, 1, {})",
+        conflict, body);
+  };
+  CHECK_THROWS_WITH(db.Exec(insert("").c_str()),
+                    "NOT NULL constraint failed: t.grp");
+  CHECK_NOTHROW(db.Exec(insert("OR IGNORE ").c_str()));
+  CHECK(db.Int("SELECT count(*) FROM t") == 0);
+}
+
+TEST_CASE("an order that overflows to REAL is refused as a non-integer") {
+  const std::string body = GENERATE("'x'", "x''");
+  CAPTURE(body);
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.Merge("t", {kPackAll});
+  db.Exec(std::format("INSERT INTO t (grp, ord, body_inline) "
+                      "VALUES ('g', -9223372036854775808, {})",
+                      body)
+              .c_str());
+
+  CHECK_THROWS_WITH(db.Exec("UPDATE t SET ord = ord - 2"),
+                    "smolqlite: order values must be integers");
+  CHECK(db.Eval("(SELECT ord FROM t)") == "-9223372036854775808");
 }
 
 // TODO(#39): the BEFORE INSERT order trigger makes sqlite
