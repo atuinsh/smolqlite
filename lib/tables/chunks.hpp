@@ -1,12 +1,15 @@
 #ifndef SMOLQLITE_TABLES_CHUNKS_HPP
 #define SMOLQLITE_TABLES_CHUNKS_HPP
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <vector>
 
+#include "../chunk.hpp"
+#include "../compressors/zstd.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -23,12 +26,15 @@ class Chunks {
   struct Extent {
     std::int64_t Id;
     Range Orders;
+    std::int64_t Tier;
+    std::chrono::sys_time<std::chrono::milliseconds> IdleSince;
   };
 
   struct Entry {
     sqlextpp::AnyValue Group;
     Range Orders;
     std::int64_t Tier;
+    std::chrono::sys_time<std::chrono::milliseconds> IdleSince;
     std::span<const std::byte> Data;
   };
 
@@ -42,6 +48,9 @@ class Chunks {
   [[nodiscard]] auto Data(std::int64_t chunkId) const
       -> sqlextpp::Select<std::span<const std::byte>>;
 
+  [[nodiscard]] auto Decode(std::int64_t chunkId, ZstdCompressor& zstd) const
+      -> Chunk;
+
   [[nodiscard]] auto Extents(const sqlextpp::AnyValue& group) const
       -> std::vector<Extent>;
 
@@ -49,6 +58,8 @@ class Chunks {
       -> std::vector<Range>;
 
   void Insert(const Entry& entry);
+
+  void Delete(std::int64_t chunkId);
 
  private:
   sqlextpp::Sqlite3 db_;

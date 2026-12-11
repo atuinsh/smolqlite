@@ -2,12 +2,15 @@
 
 #include <cstdint>
 #include <format>
+#include <ranges>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "../chunk.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -39,6 +42,24 @@ HAVING max({4} > ?1) = 0
             AND newer.{2} = packable.{2} COLLATE BINARY
             AND newer.{4} > ?1))";
 
+constexpr std::string_view kIdleGroupsInTierSql = R"(
+SELECT grp FROM main.{0} AS chunk
+ WHERE tier = ?1 AND idle_since_ms <= ?2
+ GROUP BY grp
+HAVING NOT EXISTS (
+         SELECT 1 FROM main.{0} AS newer
+          WHERE newer.grp = chunk.grp AND newer.idle_since_ms > ?2)
+   AND NOT EXISTS (
+         SELECT 1 FROM main.{1} AS newer
+          WHERE newer.{2} = chunk.grp
+            AND newer.{2} = chunk.grp COLLATE BINARY
+            AND newer.{3} > ?3))";
+
+constexpr std::string_view kPackedOrdersSql = R"(
+SELECT {2} FROM main.{0}
+ WHERE {1} = ?1 AND {1} = ?1 COLLATE BINARY AND {3} IS {4}
+ ORDER BY {2})";
+
 constexpr std::string_view kInlineRowsSql = R"(
 SELECT {3}, iif(octet_length({4}) <= {6}, {4}, NULL)
   FROM main.{1} INDEXED BY _smolqlite_{0}_inline
@@ -60,6 +81,12 @@ Merged::Merged(sqlextpp::Sqlite3 db, std::int64_t configId,
           columns.Order.Quoted(), columns.Counter.Quoted(),
           columns.Inline.Quoted(), PackablePredicate(columns.Inline),
           Chunks{db, configId}.Name(), Chunk::kMaxDecodedBytes)),
+      idle_groups_in_tier_sql_(std::format(
+          kIdleGroupsInTierSql, Chunks{db, configId}.Name(), table.Quoted(),
+          columns.Group.Quoted(), columns.Counter.Quoted())),
+      packed_orders_sql_(std::format(
+          kPackedOrdersSql, table.Quoted(), columns.Group.Quoted(),
+          columns.Order.Quoted(), columns.Inline.Quoted(), kPackedMarker)),
       inline_rows_sql_(std::format(
           kInlineRowsSql, configId, table.Quoted(), columns.Group.Quoted(),
           columns.Order.Quoted(), columns.Inline.Quoted(),
@@ -88,6 +115,30 @@ auto Merged::IdleGroups(const sqlextpp::AnyValue& counter) const
       },
       counter,
   };
+}
+
+auto Merged::IdleGroupsInTier(std::int64_t tier, const Idle& idle) const
+    -> sqlextpp::Select<sqlextpp::AnyValue> {
+  return {
+      db_,
+      idle_groups_in_tier_sql_,
+      [](const sqlextpp::Cursor& row) -> sqlextpp::AnyValue {
+        return row.Any(0).value();
+      },
+      tier,
+      static_cast<std::int64_t>(idle.Since.time_since_epoch().count()),
+      idle.Counter,
+  };
+}
+
+auto Merged::PackedOrders(const sqlextpp::AnyValue& group) const
+    -> std::vector<std::int64_t> {
+  auto packed = db_.Prepare(packed_orders_sql_);
+  return packed.Open(group) |
+         std::views::transform([](const sqlextpp::Cursor& row) -> std::int64_t {
+           return row.Int(0);
+         }) |
+         std::ranges::to<std::vector>();
 }
 
 auto Merged::InlineRows(const sqlextpp::AnyValue& group) const

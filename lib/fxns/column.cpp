@@ -60,12 +60,14 @@ WHERE {8};
 CREATE TRIGGER main._smolqlite_{0}_delete AFTER DELETE ON {1}
 WHEN OLD.{4} IS {5}
 BEGIN
-  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
+  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3})
+  ON CONFLICT DO NOTHING;
 END;
 CREATE TRIGGER main._smolqlite_{0}_update AFTER UPDATE OF {4} ON {1}
 WHEN OLD.{4} IS {5} AND NEW.{4} IS NOT {5}
 BEGIN
-  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
+  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3})
+  ON CONFLICT DO NOTHING;
 END;
 CREATE TRIGGER main._smolqlite_{0}_rekey BEFORE UPDATE OF {2}, {3} ON {1}
 WHEN OLD.{4} IS {5}

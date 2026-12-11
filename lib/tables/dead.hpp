@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <string>
 
+#include "chunks.hpp"
+#include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
 namespace smolqlite::tables {
@@ -16,6 +18,8 @@ class Dead {
       -> Dead;
 
   [[nodiscard]] auto Name() const -> std::string;
+
+  void Forget(const sqlextpp::AnyValue& group, Chunks::Range orders);
 
  private:
   sqlextpp::Sqlite3 db_;
