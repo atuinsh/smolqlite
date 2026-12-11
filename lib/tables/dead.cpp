@@ -5,14 +5,20 @@
 #include <string>
 #include <string_view>
 
+#include "chunks.hpp"
+#include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
 namespace smolqlite::tables {
 
 namespace {
 
-constexpr std::string_view kCreateSql =
-    "CREATE TABLE main.{0}(grp, ord INTEGER NOT NULL)";
+constexpr std::string_view kCreateSql = R"(
+CREATE TABLE main.{0}(grp, ord INTEGER NOT NULL);
+CREATE INDEX main.{0}_grp ON {0}(grp, ord);)";
+
+constexpr std::string_view kForgetSql =
+    "DELETE FROM main.{0} WHERE grp = ?1 AND ord BETWEEN ?2 AND ?3";
 
 }  // namespace
 
@@ -27,6 +33,11 @@ auto Dead::Create(sqlextpp::Sqlite3 db, std::int64_t configId) -> Dead {
   const Dead table{db, configId};
   db.Exec(std::format(kCreateSql, table.Name()).c_str());
   return table;
+}
+
+void Dead::Forget(const sqlextpp::AnyValue& group, Chunks::Range orders) {
+  auto forget = db_.Prepare(std::format(kForgetSql, Name()));
+  forget.Open(group, orders.First, orders.Last).Exec();
 }
 
 }  // namespace smolqlite::tables

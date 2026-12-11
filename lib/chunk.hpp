@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -69,6 +70,13 @@ struct Chunk {
   }
 
   [[nodiscard]] auto Find(std::int64_t ord) const -> std::optional<Row>;
+
+  [[nodiscard]] auto Rows() const {
+    return entries_ |
+           std::views::transform([](const Entry& entry) -> OrderedRow {
+             return {.Order = entry.Order(), .Value = entry.Value()};
+           });
+  }
 
   [[nodiscard]] auto SizeBytes() const noexcept -> std::size_t {
     return decoded_.capacity() + (entries_.capacity() * sizeof(Entry));

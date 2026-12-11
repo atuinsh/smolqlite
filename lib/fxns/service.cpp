@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <ranges>
 #include <utility>
 
 #include "../packer.hpp"
@@ -48,32 +49,47 @@ void Service::operator()(sqlextpp::Context& ctx,
     checkpoints.Record(now, entry.Table, options.Counter);
     checkpoints.Prune(now - options.Tiers.back().IdleTime);
 
-    const auto& tier = options.Tiers.front();
-    const auto idle_counter = checkpoints.CounterAt(now - tier.IdleTime);
+    const auto& tiers = options.Tiers;
+    const auto idle_counter =
+        checkpoints.CounterAt(now - tiers.front().IdleTime);
     if (!idle_counter) {
       continue;
     }
 
-    Packer packer{
-        tables::Merged{
-            db,
-            entry.Id,
-            entry.Table,
-            {
-                .Inline = std::move(inline_column),
-                .Group = options.Group,
-                .Order = options.Order,
-                .Counter = options.Counter,
-            },
-        },
-        tables::Chunks{db, entry.Id},
+    const tables::Merged merged{
+        db,
+        entry.Id,
+        entry.Table,
         {
-            .ChunkSizeBytes = tier.ChunkSizeBytes,
-            .Level = tier.Level,
-            .Deadline = deadline,
+            .Inline = std::move(inline_column),
+            .Group = options.Group,
+            .Order = options.Order,
+            .Counter = options.Counter,
         },
     };
-    packer.PackIdleGroups(idle_counter->View());
+    const auto packer = [&](std::int64_t index,
+                            const MergeColumn::Options::Tier& tier) -> Packer {
+      return {
+          merged,
+          tables::Chunks{db, entry.Id},
+          tables::Dead{db, entry.Id},
+          {
+              .Tier = index,
+              .ChunkSizeBytes = tier.ChunkSizeBytes,
+              .Level = tier.Level,
+              .Deadline = deadline,
+          },
+      };
+    };
+
+    packer(0, tiers.front()).PackIdleGroups(idle_counter->View());
+    for (const auto& [index, tier] : std::views::enumerate(tiers) |
+                                         std::views::drop(1) |
+                                         std::views::reverse) {
+      if (const auto counter = checkpoints.CounterAt(now - tier.IdleTime)) {
+        packer(index, tier).PromoteIdleGroups(counter->View());
+      }
+    }
   }
 
   std::move(transaction).Commit();

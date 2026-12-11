@@ -148,35 +148,18 @@ class ChunkCache {
                            std::int64_t configId)
       : db_(db),
         chunks_(db, configId),
-        config_id_(configId),
         revision_(Revision::Of(db)),
         extents_(budgetBytes),
         decoded_(budgetBytes) {}
 
   [[nodiscard]] auto Decoded(std::int64_t chunkId) -> const Chunk& {
-    return decoded_.GetOrInsert(
-        chunkId, [this, chunkId] -> Chunk { return Load(chunkId); });
-  }
-
-  [[nodiscard]] auto Load(std::int64_t chunkId) -> Chunk {
-    auto stored = chunks_.Data(chunkId);
-    const auto data = stored.begin();
-    if (data == stored.end()) {
-      throw MissingChunk{config_id_, chunkId};
-    }
-
-    try {
-      return Chunk::Decode(*data, zstd_);
-    } catch (const CorruptChunk& err) {
-      throw CorruptChunk{config_id_, chunkId, err};
-    } catch (const OversizedChunk& err) {
-      throw OversizedChunk{config_id_, chunkId, err};
-    }
+    return decoded_.GetOrInsert(chunkId, [this, chunkId] -> Chunk {
+      return chunks_.Decode(chunkId, zstd_);
+    });
   }
 
   sqlextpp::Sqlite3 db_;
   tables::Chunks chunks_;
-  std::int64_t config_id_;
   Revision revision_;
   LruCache<GroupKey, GroupExtents, GroupKey::Hash> extents_;
   LruCache<std::int64_t, Chunk> decoded_;

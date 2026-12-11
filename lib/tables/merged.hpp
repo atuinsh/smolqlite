@@ -5,10 +5,12 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "chunks.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
@@ -42,6 +44,13 @@ class Merged {
   [[nodiscard]] auto IdleGroups(const sqlextpp::AnyValue& counter) const
       -> sqlextpp::Select<sqlextpp::AnyValue>;
 
+  [[nodiscard]] auto IdleGroupsInTier(const sqlextpp::AnyValue& counter,
+                                      std::int64_t tier) const
+      -> std::vector<sqlextpp::OwnedValue>;
+
+  [[nodiscard]] auto PackedOrders(const sqlextpp::AnyValue& group) const
+      -> std::vector<std::int64_t>;
+
   [[nodiscard]] auto InlineRows(const sqlextpp::AnyValue& group) const
       -> sqlextpp::Select<InlineRow>;
 
@@ -50,6 +59,8 @@ class Merged {
  private:
   sqlextpp::Sqlite3 db_;
   std::string idle_groups_sql_;
+  std::string idle_groups_in_tier_sql_;
+  std::string packed_orders_sql_;
   std::string inline_rows_sql_;
   std::string mark_packed_sql_;
 };
