@@ -344,20 +344,6 @@ enum class Orders : std::uint8_t {
   return __builtin_add_overflow(*integer, step, &sum) ? *integer : sum;
 }
 
-/// Whether a write failed only because `_smolqlite_read` saw a key it cannot
-/// look up.
-///
-/// TODO(#37): `_smolqlite_read` rejects a NULL group or order and a
-/// non-integer order, so whenever sqlite computes the merged column first, for
-/// an index on it or a trigger reading it, a write that NOT NULL would refuse,
-/// OR IGNORE would skip, or the order trigger would refuse fails with
-/// SQLITE_ERROR; return the inline value for such a key and drop this.
-[[nodiscard]] auto IsKeyTypeError(const Outcome& smol) -> bool {
-  return smol.Code == SQLITE_ERROR &&
-         (smol.Message.contains("expected a non-NULL value, got NULL") ||
-          smol.Message.contains("argument 4: expected INTEGER, got "));
-}
-
 /// Whether both statements failed on a constraint, which sqlite may report in
 /// any order once a generated column exists.
 [[nodiscard]] auto BothViolate(const Outcome& smol, const Outcome& plain)
@@ -1218,8 +1204,7 @@ auto Twin::Pair(const Connection& db, const Statement& statement) -> bool {
     return false;
   }
 
-  const bool refused =
-      !smol.Ok() && ((converted_ && IsRefusal(smol)) || IsKeyTypeError(smol));
+  const bool refused = !smol.Ok() && converted_ && IsRefusal(smol);
   const bool rolled_back = in_transaction && db.IsAutocommit();
   if (smol.Ok() || (!refused && !rolled_back)) {
     const Outcome plain = Run(

@@ -18,7 +18,8 @@ struct Read {
 
   auto operator()(sqlextpp::Context& ctx, std::int64_t configId,
                   std::optional<sqlextpp::AnyValue> inlineColumn,
-                  sqlextpp::AnyValue group, std::int64_t ord) const
+                  std::optional<sqlextpp::AnyValue> group,
+                  std::optional<sqlextpp::AnyValue> ord) const
       -> std::optional<sqlextpp::AnyValue>;
 };
 

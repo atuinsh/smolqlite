@@ -24,6 +24,14 @@ TEST_CASE("_smolqlite_read returns the inline value when there is one") {
         quoted);
 }
 
+TEST_CASE("_smolqlite_read returns x'' for a key it cannot look up") {
+  const auto key = GENERATE(as<std::string_view>{}, "NULL, 1", "'g', NULL",
+                            "'g', 1.5", "'g', '1'");
+  CAPTURE(key);
+  const smolqlite::sqlutils::Db db;
+  CHECK(db.Eval(std::format("_smolqlite_read(1, x'', {})", key)) == "X''");
+}
+
 TEST_CASE("a statement alternating between groups reads each row's own chunk") {
   const std::size_t cache_size_bytes =
       GENERATE(0UZ, Options::kDefaultCacheSizeBytes);
