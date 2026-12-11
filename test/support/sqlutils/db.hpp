@@ -22,6 +22,8 @@ class Db final : public sqlextpp::testing::Db {
 
   Db();
 
+  explicit Db(const char* filename);
+
   void LoadExtension() const;
 
   void CreateTable(std::string_view table) const;

@@ -31,7 +31,9 @@ SELECT group_concat(key, ' ')
 
 }  // namespace
 
-Db::Db() {
+Db::Db() : Db(":memory:") {}
+
+Db::Db(const char* filename) : sqlextpp::testing::Db(filename) {
   LoadExtension();
   sqlextpp::Sqlite3 sqlite{Get()};
   sqlite.CreateFunction<Zstd>();

@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -26,6 +27,8 @@
 namespace smolqlite::fxns::priv {
 
 namespace {
+
+constexpr auto kChunkCaches = "smolqlite_chunk_caches";
 
 [[nodiscard]] auto CacheSizeBytes(sqlextpp::Sqlite3 db, std::int64_t configId)
     -> std::size_t {
@@ -83,6 +86,17 @@ class GroupKey {
   std::string bytes_;
 };
 
+struct Revision {
+  std::int64_t Changes;
+  unsigned int DataVersion;
+
+  [[nodiscard]] static auto Of(sqlextpp::Sqlite3 db) -> Revision {
+    return {.Changes = db.TotalChanges(), .DataVersion = db.DataVersion()};
+  }
+
+  [[nodiscard]] auto operator==(const Revision& other) const -> bool = default;
+};
+
 struct GroupExtents {
   std::vector<tables::Chunks::Extent> Chunks;
 
@@ -99,10 +113,10 @@ class ChunkCache {
 
   [[nodiscard]] auto Find(const sqlextpp::AnyValue& group, std::int64_t ord)
       -> std::optional<Chunk::Row> {
-    if (const auto changes = db_.TotalChanges(); changes != changes_) {
+    if (const auto revision = Revision::Of(db_); revision != revision_) {
       extents_.Clear();
       decoded_.Clear();
-      changes_ = changes;
+      revision_ = revision;
     }
 
     const auto& extents =
@@ -137,7 +151,7 @@ class ChunkCache {
       : db_(db),
         chunks_(db, configId),
         config_id_(configId),
-        changes_(db.TotalChanges()),
+        revision_(Revision::Of(db)),
         extents_(budgetBytes),
         decoded_(budgetBytes) {}
 
@@ -165,11 +179,13 @@ class ChunkCache {
   sqlextpp::Sqlite3 db_;
   tables::Chunks chunks_;
   std::int64_t config_id_;
-  std::int64_t changes_;
+  Revision revision_;
   LruCache<GroupKey, GroupExtents, GroupKey::Hash> extents_;
   LruCache<std::int64_t, Chunk> decoded_;
   ZstdCompressor zstd_;
 };
+
+using ChunkCaches = std::unordered_map<std::int64_t, ChunkCache>;
 
 }  // namespace
 
@@ -187,9 +203,11 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
     return inlineColumn;
   }
 
-  const auto row = ctx.AuxData()
-                       .TryEmplace<ChunkCache, 0>(ctx.Db(), configId)
-                       .first.Find(group, ord);
+  auto db = ctx.Db();
+  const auto row = db.ClientData()
+                       .TryEmplace<ChunkCaches>(kChunkCaches)
+                       .first.try_emplace(configId, db, configId)
+                       .first->second.Find(group, ord);
   if (!row) {
     return inlineColumn;
   }
