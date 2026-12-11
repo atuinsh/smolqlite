@@ -132,7 +132,26 @@ template <typename T, std::size_t N>
   return Pick(fdp, groups);
 }
 
-[[nodiscard]] auto OrderValue(FuzzedDataProvider& fdp, bool integers) -> Value {
+/// Which order values a statement may write.
+enum class Orders : std::uint8_t {
+  kIntegers,
+  /// Anything but NULL: sqlite gives a NULL rowid alias a random rowid once
+  /// the largest is taken, which the two tables would pick differently.
+  kNonNull,
+  kAny,
+};
+
+/// The orders a statement may write once `converted`.
+[[nodiscard]] auto OrdersFor(const Schema& schema, bool converted) -> Orders {
+  if (converted || schema.Risk == Hazards::kNone) {
+    return Orders::kIntegers;
+  }
+
+  return schema.Shape == Schema::Layout::kOrderIsRowid ? Orders::kNonNull
+                                                       : Orders::kAny;
+}
+
+[[nodiscard]] auto OrderValue(FuzzedDataProvider& fdp, Orders orders) -> Value {
   constexpr int kUnusualOdds = 6;
   constexpr std::array kBoundaries = {
       std::numeric_limits<std::int64_t>::min(),
@@ -148,7 +167,7 @@ template <typename T, std::size_t N>
     return Pick(fdp, kBoundaries);
   }
 
-  if (integers) {
+  if (orders == Orders::kIntegers) {
     return fdp.ConsumeIntegral<std::int64_t>();
   }
 
@@ -157,17 +176,23 @@ template <typename T, std::size_t N>
       Real{3.0},
       Text{"7"},
       Text{"x"},
-      std::monostate{},
   });
+  if (orders == Orders::kAny && fdp.ConsumeIntegralInRange<std::size_t>(
+                                    0, others.size()) == others.size()) {
+    return std::monostate{};
+  }
+
   return Pick(fdp, others);
 }
 
-/// `bytes` as well-formed UTF-16, each unpaired surrogate replaced by U+FFFD.
+/// `bytes` as well-formed UTF-16 in host order, each unpaired surrogate and a
+/// leading byte-swapped byte order mark replaced by U+FFFD.
 [[nodiscard]] auto WellFormed16(std::string bytes) -> std::string {
   constexpr char16_t kHighSurrogate = 0xd800;
   constexpr char16_t kLowSurrogate = 0xdc00;
   constexpr char16_t kSurrogateEnd = 0xe000;
   constexpr char16_t kReplacement = 0xfffd;
+  constexpr char16_t kSwappedByteOrderMark = 0xfffe;
   const auto is_high = [](char16_t unit) -> bool {
     return unit >= kHighSurrogate && unit < kLowSurrogate;
   };
@@ -181,6 +206,12 @@ template <typename T, std::size_t N>
   }
 
   std::memcpy(units.data(), bytes.data(), units.size() * sizeof(char16_t));
+  // sqlite swaps every unit after a byte-swapped byte order mark, which would
+  // break the pairs below.
+  if (units.front() == kSwappedByteOrderMark) {
+    units.front() = kReplacement;
+  }
+
   for (std::size_t index = 0; index < units.size(); ++index) {
     if (is_high(units[index]) && index + 1 < units.size() &&
         is_low(units[index + 1])) {
@@ -1278,7 +1309,7 @@ auto Twin::Compare(const Connection& db, const Statement& statement) const
 }
 
 auto Twin::NextInsert() -> Statement {
-  const bool integers = converted_ || schema_.Risk == Hazards::kNone;
+  const Orders orders = OrdersFor(schema_, converted_);
   std::string columns = "{g}, {o}";
   std::string values = "?, ?";
   if (schema_.Sequence) {
@@ -1303,7 +1334,7 @@ auto Twin::NextInsert() -> Statement {
   std::vector<std::string> tuples;
   for (int row = 0; row < rows; ++row) {
     const Value group = GroupValue(fdp_);
-    const Value order = OrderValue(fdp_, integers);
+    const Value order = OrderValue(fdp_, orders);
     statement.Params.push_back(group);
     statement.Params.push_back(order);
     if (schema_.Sequence) {
@@ -1355,11 +1386,11 @@ auto Twin::NextInsert() -> Statement {
 }
 
 auto Twin::NextWrite() -> Statement {
-  const bool integers = converted_ || schema_.Risk == Hazards::kNone;
+  const Orders orders = OrdersFor(schema_, converted_);
   const auto body =
       fdp_.ConsumeIntegralInRange<std::size_t>(0, schema_.Bodies.size() - 1);
   const Value group = GroupValue(fdp_);
-  const Value order = OrderValue(fdp_, integers);
+  const Value order = OrderValue(fdp_, orders);
   const Value last = Above(order, fdp_.ConsumeIntegralInRange(0, 4));
   const std::string_view returning =
       fdp_.ConsumeBool() ? "" : " RETURNING {g}, {o}, {r}";
@@ -1435,7 +1466,7 @@ auto Twin::NextWrite() -> Statement {
           "OR REPLACE ",
       };
       const Value new_group = fdp_.ConsumeBool() ? group : GroupValue(fdp_);
-      const Value new_order = OrderValue(fdp_, integers);
+      const Value new_order = OrderValue(fdp_, orders);
       return {
           .Sql = std::format("UPDATE {}{{t}} SET {{g}} = ?1, {{o}} = ?2 "
                              "WHERE {{g}} = ?3 AND {{o}} = ?4",
@@ -1624,7 +1655,7 @@ auto Twin::NextRead() -> Statement {
           .Sql = std::format("SELECT {} FROM {{t}} WHERE {{g}} = ?1 AND "
                              "{{o}} = ?2 ORDER BY {}",
                              Columns(), order),
-          .Params = {GroupValue(fdp_), OrderValue(fdp_, true)},
+          .Params = {GroupValue(fdp_), OrderValue(fdp_, Orders::kIntegers)},
           .Body = body,
           .Key = std::nullopt,
           .Sorted = false,
