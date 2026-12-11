@@ -83,7 +83,7 @@ auto Merged::IdleGroups(const sqlextpp::AnyValue& counter) const
   return {
       db_,
       idle_groups_sql_,
-      [](const sqlextpp::Query& row) -> sqlextpp::AnyValue {
+      [](const sqlextpp::Cursor& row) -> sqlextpp::AnyValue {
         return row.Any(0).value();
       },
       counter,
@@ -95,7 +95,7 @@ auto Merged::InlineRows(const sqlextpp::AnyValue& group) const
   return {
       db_,
       inline_rows_sql_,
-      [](const sqlextpp::Query& row) -> InlineRow {
+      [](const sqlextpp::Cursor& row) -> InlineRow {
         return {.Order = row.Int(0), .Value = row.Any(1)};
       },
       group,
@@ -104,7 +104,7 @@ auto Merged::InlineRows(const sqlextpp::AnyValue& group) const
 
 void Merged::MarkPacked(const sqlextpp::AnyValue& group, Chunks::Range orders) {
   auto mark = db_.Prepare(mark_packed_sql_);
-  static_cast<void>(mark.Bind(group, orders.First, orders.Last).Step());
+  mark.Open(group, orders.First, orders.Last).Exec();
 }
 
 }  // namespace smolqlite::tables

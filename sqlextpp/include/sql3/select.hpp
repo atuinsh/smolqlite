@@ -3,6 +3,7 @@
 
 #include <ranges>
 #include <string_view>
+#include <utility>
 
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -12,14 +13,13 @@ namespace sqlextpp {
 template <typename T>
 class Select {
  public:
-  using Projection = auto (*)(const Query&) -> T;
+  using Projection = auto (*)(const Cursor&) -> T;
 
-  template <typename... Ts>
+  template <Borrowable... Ts>
   [[nodiscard]] Select(Sqlite3 db, std::string_view sql, Projection projection,
-                       const Ts&... values)
-      : query_(db.Prepare(sql)), rows_(query_.Rows(), projection) {
-    query_.Bind(values...);
-  }
+                       Ts&&... values)
+      : query_(db.Prepare(sql)),
+        rows_(query_.Open(std::forward<Ts>(values)...), projection) {}
 
   Select(const Select&) = delete;
   Select(Select&&) = delete;
@@ -33,7 +33,7 @@ class Select {
 
  private:
   Query query_;
-  std::ranges::transform_view<Rows, Projection> rows_;
+  std::ranges::transform_view<Cursor, Projection> rows_;
 };
 
 }  // namespace sqlextpp

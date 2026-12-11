@@ -105,8 +105,9 @@ constexpr std::array kTableKinds = {
 
 auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
                          std::string_view table) -> std::optional<TableSchema> {
-  auto list = db.Prepare(kTableSql);
-  if (!list.Bind(schema, table).Step()) {
+  auto table_list = db.Prepare(kTableSql);
+  auto list = table_list.Open(schema, table);
+  if (!list.Step()) {
     return std::nullopt;
   }
 
@@ -128,7 +129,7 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
   const auto read_columns = [&] -> std::vector<ColumnSchema> {
     enum Field : std::uint8_t { kIdx, kName, kType, kNotNull, kKey, kHidden };
 
-    const auto read_column = [&](const Query& row) -> ColumnSchema {
+    const auto read_column = [&](const Cursor& row) -> ColumnSchema {
       std::string column{row.Text(kName).value_or("")};
       auto column_collation =
           has_collations ? std::optional{collation(column)} : std::nullopt;
@@ -151,14 +152,14 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
     };
 
     auto query = db.Prepare(kColumnsSql);
-    return query.Bind(schema_name, name).Rows() |
-           std::views::transform(read_column) | std::ranges::to<std::vector>();
+    return query.Open(schema_name, name) | std::views::transform(read_column) |
+           std::ranges::to<std::vector>();
   };
 
   const auto read_indexes = [&] -> std::vector<IndexSchema> {
     auto keys = db.Prepare(kIndexKeysSql);
 
-    const auto read_key = [](const Query& row) -> IndexKey {
+    const auto read_key = [](const Cursor& row) -> IndexKey {
       return {
           .Column = ColumnIdx::FromCid(row.Int(0)),
           .Collation = std::string{row.Text(1).value_or("")},
@@ -168,11 +169,11 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
     const auto read_keys =
         [&keys, &schema_name,
          &read_key](std::string_view index) -> std::vector<IndexKey> {
-      return keys.Bind(schema_name, index).Rows() |
-             std::views::transform(read_key) | std::ranges::to<std::vector>();
+      return keys.Open(schema_name, index) | std::views::transform(read_key) |
+             std::ranges::to<std::vector>();
     };
 
-    const auto read_index = [&](const Query& row) -> IndexSchema {
+    const auto read_index = [&](const Cursor& row) -> IndexSchema {
       std::string index{row.Text(0).value_or("")};
       auto index_keys = read_keys(index);
       return {
@@ -185,8 +186,8 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
     };
 
     auto query = db.Prepare(kIndexesSql);
-    return query.Bind(schema_name, name).Rows() |
-           std::views::transform(read_index) | std::ranges::to<std::vector>();
+    return query.Open(schema_name, name) | std::views::transform(read_index) |
+           std::ranges::to<std::vector>();
   };
 
   auto columns = read_columns();
@@ -272,9 +273,9 @@ auto TableSchema::EnforcesUnique(
 
 auto DatabaseSchema::FromDb(const Sqlite3& db) -> DatabaseSchema {
   const auto read_objects =
-      [&db](const Query& database) -> std::vector<SchemaObject> {
+      [&db](const Cursor& database) -> std::vector<SchemaObject> {
     const std::string schema{database.Text(0).value_or("")};
-    const auto read_object = [&schema](const Query& row) -> SchemaObject {
+    const auto read_object = [&schema](const Cursor& row) -> SchemaObject {
       return {
           .Schema = schema,
           .Type = std::string{row.Text(0).value_or("")},
@@ -287,13 +288,13 @@ auto DatabaseSchema::FromDb(const Sqlite3& db) -> DatabaseSchema {
 
     auto objects =
         db.Prepare(std::format(kObjectsSql, Identifier{schema}.Quoted()));
-    return objects.Rows() | std::views::transform(read_object) |
+    return objects.Open() | std::views::transform(read_object) |
            std::ranges::to<std::vector>();
   };
 
   auto databases = db.Prepare(kDatabasesSql);
   return {
-      .Objects = databases.Rows() | std::views::transform(read_objects) |
+      .Objects = databases.Open() | std::views::transform(read_objects) |
                  std::views::join | std::ranges::to<std::vector>(),
   };
 }

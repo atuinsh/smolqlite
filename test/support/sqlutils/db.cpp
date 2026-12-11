@@ -76,16 +76,18 @@ void Db::Service() const {
 
 auto Db::Int(std::string_view sql) const -> std::int64_t {
   auto query = sqlextpp::Sqlite3{Get()}.Prepare(sql);
-  static_cast<void>(query.Step());
-  return query.Int(0);
+  auto rows = query.Open();
+  static_cast<void>(rows.Step());
+  return rows.Int(0);
 }
 
 auto Db::Mismatches(std::string_view expected, std::string_view actual,
                     std::string_view same) const -> std::optional<std::string> {
   auto query = sqlextpp::Sqlite3{Get()}.Prepare(
       std::format(kMismatchesSql, expected, actual, same));
-  static_cast<void>(query.Step());
-  return query.Text(0).transform(
+  auto rows = query.Open();
+  static_cast<void>(rows.Step());
+  return rows.Text(0).transform(
       [](std::string_view keys) -> std::string { return std::string{keys}; });
 }
 

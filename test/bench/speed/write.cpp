@@ -35,13 +35,13 @@ void WriteGroup(benchmark::State& state, const Source& source,
     for (const Row& row : rows) {
       std::visit(
           [&](const auto& body) -> void {
-            static_cast<void>(insert.Bind(kNewGroup, row.Ord, body).Step());
+            insert.Open(kNewGroup, row.Ord, body).Exec();
           },
           row.Body);
     }
 
     state.PauseTiming();
-    static_cast<void>(remove.Bind(kNewGroup).Step());
+    remove.Open(kNewGroup).Exec();
     state.ResumeTiming();
   }
 }

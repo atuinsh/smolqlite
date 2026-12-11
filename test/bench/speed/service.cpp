@@ -35,7 +35,7 @@ auto WithNewGroup(const Source& source) -> std::unique_ptr<const Dataset> {
   for (const Row& row : dataset->Rows(dataset->MiddleGroup())) {
     std::visit(
         [&](const auto& body) -> void {
-          static_cast<void>(insert.Bind(kNewGroup, row.Ord, body).Step());
+          insert.Open(kNewGroup, row.Ord, body).Exec();
         },
         row.Body);
   }

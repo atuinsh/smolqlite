@@ -63,7 +63,7 @@ auto Chunks::Covering(const sqlextpp::AnyValue& group, std::int64_t ord) const
   return {
       db_,
       std::format(kCoveringSql, Name()),
-      [](const sqlextpp::Query& row) -> std::int64_t { return row.Int(0); },
+      [](const sqlextpp::Cursor& row) -> std::int64_t { return row.Int(0); },
       group,
       ord,
   };
@@ -74,7 +74,7 @@ auto Chunks::Data(std::int64_t chunkId) const
   return {
       db_,
       std::format(kDataSql, Name()),
-      [](const sqlextpp::Query& row) -> std::span<const std::byte> {
+      [](const sqlextpp::Cursor& row) -> std::span<const std::byte> {
         return row.Blob(0).value_or(std::span<const std::byte>{});
       },
       chunkId,
@@ -84,8 +84,8 @@ auto Chunks::Data(std::int64_t chunkId) const
 auto Chunks::Ranges(const sqlextpp::AnyValue& group) const
     -> std::vector<Range> {
   auto ranges = db_.Prepare(std::format(kRangesSql, Name()));
-  return ranges.Bind(group).Rows() |
-         std::views::transform([](const sqlextpp::Query& row) -> Range {
+  return ranges.Open(group) |
+         std::views::transform([](const sqlextpp::Cursor& row) -> Range {
            return {.First = row.Int(0), .Last = row.Int(1)};
          }) |
          std::ranges::to<std::vector>();
@@ -93,10 +93,10 @@ auto Chunks::Ranges(const sqlextpp::AnyValue& group) const
 
 void Chunks::Insert(const Entry& entry) {
   auto insert = db_.Prepare(std::format(kInsertSql, Name()));
-  static_cast<void>(insert
-                        .Bind(entry.Group, entry.Orders.First,
-                              entry.Orders.Last, entry.Tier, entry.Data)
-                        .Step());
+  insert
+      .Open(entry.Group, entry.Orders.First, entry.Orders.Last, entry.Tier,
+            entry.Data)
+      .Exec();
 }
 
 }  // namespace smolqlite::tables

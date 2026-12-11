@@ -79,9 +79,10 @@ TEST_CASE("a statement paused across a rollback reads a reused chunk id anew") {
 
   db.Exec("BEGIN");
   db.Service();
-  auto read = sqlextpp::Sqlite3{db.Get()}.Prepare(
+  auto query = sqlextpp::Sqlite3{db.Get()}.Prepare(
       "SELECT m.body FROM keys CROSS JOIN merged AS m "
       "ON m.grp = keys.grp AND m.ord = 1");
+  auto read = query.Open();
   REQUIRE(read.Step());
   REQUIRE(read.Text(0) == "a1");
   db.Exec("ROLLBACK");

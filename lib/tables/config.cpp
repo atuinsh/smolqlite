@@ -53,44 +53,47 @@ auto Config::Create(sqlextpp::Sqlite3 db) -> Config {
 
 auto Config::Exists() const -> bool {
   auto exists = db_.Prepare(kExistsSql);
-  return exists.Step();
+  return exists.Open().Step();
 }
 
 auto Config::Find(std::string_view table, std::string_view column) const
     -> std::optional<std::int64_t> {
   auto find = db_.Prepare(kFindSql);
-  if (!find.Bind(table, column).Step()) {
+  auto found = find.Open(table, column);
+  if (!found.Step()) {
     return std::nullopt;
   }
 
-  return find.Int(0);
+  return found.Int(0);
 }
 
 auto Config::Options(std::int64_t configId) const
     -> std::optional<std::string> {
   auto options = db_.Prepare(kOptionsSql);
-  if (!options.Bind(configId).Step()) {
+  auto found = options.Open(configId);
+  if (!found.Step()) {
     return std::nullopt;
   }
 
-  return options.Text(0).transform(
+  return found.Text(0).transform(
       [](std::string_view text) -> std::string { return std::string{text}; });
 }
 
 auto Config::Insert(std::string_view table, std::string_view column,
                     std::string_view options) -> std::optional<std::int64_t> {
   auto insert = db_.Prepare(kInsertSql);
-  if (!insert.Bind(table, column, options).Step()) {
+  auto inserted = insert.Open(table, column, options);
+  if (!inserted.Step()) {
     return std::nullopt;
   }
 
-  return insert.Int(0);
+  return inserted.Int(0);
 }
 
 auto Config::All() const -> std::vector<Entry> {
   auto all = db_.Prepare(kAllSql);
-  return all.Rows() |
-         std::views::transform([](const sqlextpp::Query& row) -> Entry {
+  return all.Open() |
+         std::views::transform([](const sqlextpp::Cursor& row) -> Entry {
            return {
                .Id = row.Int(0),
                .Table =

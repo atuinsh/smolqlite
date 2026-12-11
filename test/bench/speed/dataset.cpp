@@ -48,7 +48,7 @@ Dataset::Dataset(const Source& source, const sqlutils::Db::Tier& tier) {
         "{} is not set; run the target through buck2", source.Variable)};
   }
 
-  static_cast<void>(Prepare("ATTACH ?1 AS dataset").Bind(path).Step());
+  Prepare("ATTACH ?1 AS dataset").Open(path).Exec();
   for (const Table& table : kTables) {
     db_.CreateTable(table.Name);
     db_.Exec(std::format("INSERT INTO {} SELECT grp, ord, body FROM "
@@ -65,10 +65,11 @@ Dataset::Dataset(const Source& source, const sqlutils::Db::Tier& tier) {
   auto middle_ord = Prepare(
       "SELECT ord FROM plain WHERE grp = ?1 ORDER BY ord LIMIT 1 "
       "OFFSET (SELECT count(*) FROM plain WHERE grp = ?1) / 2");
-  if (!middle_ord.Bind(middle_group_).Step()) {
+  auto found = middle_ord.Open(middle_group_);
+  if (!found.Step()) {
     throw std::logic_error{"the middle group has no rows"};
   }
-  middle_ord_ = middle_ord.Int(0);
+  middle_ord_ = found.Int(0);
 }
 
 auto Dataset::Packed(const Source& source, const sqlutils::Db::Tier& tier)
@@ -108,7 +109,7 @@ auto Dataset::Rows(std::int64_t grp) const -> std::vector<Row> {
   auto query =
       Prepare("SELECT ord, body FROM plain WHERE grp = ?1 ORDER BY ord");
   std::vector<Row> rows;
-  for (const auto& row : query.Bind(grp).Rows()) {
+  for (const auto& row : query.Open(grp)) {
     rows.push_back({.Ord = row.Int(0), .Body = Owned(row.Any(1))});
   }
   return rows;
