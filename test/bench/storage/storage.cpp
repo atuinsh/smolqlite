@@ -70,10 +70,10 @@ struct Size {
 };
 
 void Attach(const Db& db, const std::filesystem::path& dataset) {
-  static_cast<void>(sqlextpp::Sqlite3{db.Get()}
-                        .Prepare("ATTACH ?1 AS dataset")
-                        .Bind(dataset.native())
-                        .Step());
+  sqlextpp::Sqlite3{db.Get()}
+      .Prepare("ATTACH ?1 AS dataset")
+      .Open(dataset.native())
+      .Exec();
 }
 
 void PackAll(const Db& db) {

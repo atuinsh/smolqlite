@@ -57,9 +57,7 @@ void UpdateRow(benchmark::State& state, const Source& source,
                   table.Name, table.Writable));
   RolledBack(state, dataset, [&] -> void {
     std::visit(
-        [&](const auto& body) -> void {
-          static_cast<void>(update.Bind(group, ord, body).Step());
-        },
+        [&](const auto& body) -> void { update.Open(group, ord, body).Exec(); },
         row->Body);
   });
 }
@@ -70,8 +68,7 @@ void DeleteRow(benchmark::State& state, const Source& source,
   auto remove = dataset.Prepare(
       std::format("DELETE FROM {} WHERE grp = ?1 AND ord = ?2", table.Name));
   RolledBack(state, dataset, [&] -> void {
-    static_cast<void>(
-        remove.Bind(dataset.MiddleGroup(), dataset.MiddleOrd()).Step());
+    remove.Open(dataset.MiddleGroup(), dataset.MiddleOrd()).Exec();
   });
 }
 
@@ -80,9 +77,8 @@ void DeleteGroup(benchmark::State& state, const Source& source,
   const Dataset& dataset = Dataset::Packed(source, kDefaultTier);
   auto remove =
       dataset.Prepare(std::format("DELETE FROM {} WHERE grp = ?1", table.Name));
-  RolledBack(state, dataset, [&] -> void {
-    static_cast<void>(remove.Bind(dataset.MiddleGroup()).Step());
-  });
+  RolledBack(state, dataset,
+             [&] -> void { remove.Open(dataset.MiddleGroup()).Exec(); });
 }
 
 }  // namespace

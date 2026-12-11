@@ -60,6 +60,13 @@ FunctionRegistration::FunctionRegistration(const char* name, const char* reason)
 
 Sqlite::Sqlite(sqlite3* db) : Base(sqlite3_errmsg(db)) {}
 
+ParameterCount::ParameterCount(int parameters, std::size_t values)
+    : Base(std::format("query takes {} parameters, opened with {} values",
+                       parameters, values)) {}
+
+CursorOpen::CursorOpen()
+    : Base("query opened while a cursor of it is still open") {}
+
 UnsupportedDbConfig::UnsupportedDbConfig(int option)
     : Base(std::format("sqlite {} does not support db_config option {}",
                        sqlite3_libversion(), option)) {}

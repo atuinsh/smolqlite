@@ -23,9 +23,9 @@ using smolqlite::bench::Table;
 using smolqlite::bench::Tier;
 using smolqlite::sqlutils::Db;
 
-auto Bytes(sqlextpp::Query& query) -> std::size_t {
+auto Bytes(sqlextpp::Cursor rows) -> std::size_t {
   std::size_t bytes = 0;
-  for (const auto& row : query.Rows()) {
+  for (const auto& row : rows) {
     bytes += row.Blob(0).value_or(std::span<const std::byte>{}).size();
   }
   return bytes;
@@ -37,7 +37,7 @@ void ReadGroup(benchmark::State& state, const Source& source,
   auto query = dataset.Prepare(std::format(
       "SELECT body FROM {} WHERE grp = ?1 ORDER BY ord", table.Name));
   for ([[maybe_unused]] const auto iteration : state) {
-    benchmark::DoNotOptimize(Bytes(query.Bind(dataset.MiddleGroup())));
+    benchmark::DoNotOptimize(Bytes(query.Open(dataset.MiddleGroup())));
   }
 }
 
@@ -48,7 +48,7 @@ void ReadRow(benchmark::State& state, const Source& source, const Table& table,
       "SELECT body FROM {} WHERE grp = ?1 AND ord = ?2", table.Name));
   for ([[maybe_unused]] const auto iteration : state) {
     benchmark::DoNotOptimize(
-        Bytes(query.Bind(dataset.MiddleGroup(), dataset.MiddleOrd())));
+        Bytes(query.Open(dataset.MiddleGroup(), dataset.MiddleOrd())));
   }
 }
 

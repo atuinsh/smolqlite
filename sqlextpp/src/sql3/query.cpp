@@ -29,91 +29,17 @@ Query::~Query() {
   sqlite3_finalize(inner_);
 }
 
-auto Query::Step() -> bool {
-  switch (sqlite3_step(inner_)) {
-    case SQLITE_ROW:
-      return true;
-    case SQLITE_DONE:
-      return false;
-    case SQLITE_NOMEM:
-      throw std::bad_alloc{};
-    default:
-      throw exception::Sqlite{db_};
-  }
-}
-
-auto Query::Class(int column) const noexcept -> StorageClass {
-  return static_cast<StorageClass>(sqlite3_column_type(inner_, column));
-}
-
-auto Query::Text(int column) const -> std::optional<std::string_view> {
-  if (Class(column) == StorageClass::kNull) {
-    return std::nullopt;
+void Query::Claim(std::size_t values) {
+  if (open_) {
+    throw exception::CursorOpen{};
   }
 
-  const unsigned char* const text = sqlite3_column_text(inner_, column);
-  if (text == nullptr) {
-    throw std::bad_alloc{};
+  if (const int parameters = sqlite3_bind_parameter_count(inner_);
+      std::cmp_not_equal(parameters, values)) {
+    throw exception::ParameterCount{parameters, values};
   }
 
-  return std::string_view{
-      reinterpret_cast<const char*>(text),
-      static_cast<std::size_t>(sqlite3_column_bytes(inner_, column))};
-}
-
-auto Query::Int(int column) const noexcept -> std::int64_t {
-  return sqlite3_column_int64(inner_, column);
-}
-
-auto Query::Blob(int column) const
-    -> std::optional<std::span<const std::byte>> {
-  if (Class(column) == StorageClass::kNull) {
-    return std::nullopt;
-  }
-
-  const void* const blob = sqlite3_column_blob(inner_, column);
-  const auto size =
-      static_cast<std::size_t>(sqlite3_column_bytes(inner_, column));
-  if (blob == nullptr && size != 0) {
-    throw std::bad_alloc{};
-  }
-
-  return std::span{static_cast<const std::byte*>(blob), size};
-}
-
-auto Query::Any(int column) const -> std::optional<AnyValue> {
-  switch (Class(column)) {
-    case StorageClass::kInteger:
-      return Int(column);
-    case StorageClass::kReal:
-      return sqlite3_column_double(inner_, column);
-    case StorageClass::kText:
-      return Text(column);
-    case StorageClass::kBlob:
-      return Blob(column);
-    case StorageClass::kNull:
-      return std::nullopt;
-  }
-
-  throw exception::Internal{};
-}
-
-auto Rows::Iterator::operator++() -> Iterator& {
-  if (!query_->Step()) {
-    query_->Reset();
-    query_ = nullptr;
-  }
-
-  return *this;
-}
-
-auto Rows::begin() -> Iterator {
-  return ++Iterator{query_};
-}
-
-void Query::Reset() noexcept {
-  sqlite3_reset(inner_);
-  sqlite3_clear_bindings(inner_);
+  open_ = true;
 }
 
 void Query::BindInt(int index, std::int64_t value) {
@@ -135,6 +61,117 @@ void Query::BindBlob(int index, std::span<const std::byte> blob) {
       blob.empty() ? static_cast<const void*>("") : blob.data();
   ConsumeSqliteError(db_, sqlite3_bind_blob64(inner_, index, data, blob.size(),
                                               SQLITE_STATIC));
+}
+
+Cursor::Cursor(Cursor&& other) noexcept
+    : query_(std::exchange(other.query_, nullptr)) {}
+
+auto Cursor::operator=(Cursor&& other) noexcept -> Cursor& {
+  if (this != &other) {
+    Close();
+    query_ = std::exchange(other.query_, nullptr);
+  }
+
+  return *this;
+}
+
+Cursor::~Cursor() {
+  Close();
+}
+
+void Cursor::Close() noexcept {
+  if (query_ == nullptr) {
+    return;
+  }
+
+  sqlite3_reset(query_->inner_);
+  query_->open_ = false;
+  query_ = nullptr;
+}
+
+auto Cursor::Step() -> bool {
+  switch (sqlite3_step(query_->inner_)) {
+    case SQLITE_ROW:
+      return true;
+    case SQLITE_DONE:
+      return false;
+    case SQLITE_NOMEM:
+      throw std::bad_alloc{};
+    default:
+      throw exception::Sqlite{query_->db_};
+  }
+}
+
+void Cursor::Exec() {
+  while (Step()) {}
+}
+
+auto Cursor::Iterator::operator++() -> Iterator& {
+  if (!cursor_->Step()) {
+    cursor_ = nullptr;
+  }
+
+  return *this;
+}
+
+auto Cursor::begin() -> Iterator {
+  return ++Iterator{this};
+}
+
+auto Cursor::Class(int column) const noexcept -> StorageClass {
+  return static_cast<StorageClass>(sqlite3_column_type(query_->inner_, column));
+}
+
+auto Cursor::Text(int column) const -> std::optional<std::string_view> {
+  if (Class(column) == StorageClass::kNull) {
+    return std::nullopt;
+  }
+
+  const unsigned char* const text = sqlite3_column_text(query_->inner_, column);
+  if (text == nullptr) {
+    throw std::bad_alloc{};
+  }
+
+  return std::string_view{
+      reinterpret_cast<const char*>(text),
+      static_cast<std::size_t>(sqlite3_column_bytes(query_->inner_, column))};
+}
+
+auto Cursor::Int(int column) const noexcept -> std::int64_t {
+  return sqlite3_column_int64(query_->inner_, column);
+}
+
+auto Cursor::Blob(int column) const
+    -> std::optional<std::span<const std::byte>> {
+  if (Class(column) == StorageClass::kNull) {
+    return std::nullopt;
+  }
+
+  const void* const blob = sqlite3_column_blob(query_->inner_, column);
+  const auto size =
+      static_cast<std::size_t>(sqlite3_column_bytes(query_->inner_, column));
+  if (blob == nullptr && size != 0) {
+    throw std::bad_alloc{};
+  }
+
+  return std::span{static_cast<const std::byte*>(blob), size};
+}
+
+auto Cursor::Any(int column) const -> std::optional<AnyValue> {
+  switch (Class(column)) {
+    case StorageClass::kInteger:
+      return Int(column);
+    case StorageClass::kReal:
+      return sqlite3_column_double(query_->inner_, column);
+    case StorageClass::kText:
+      return Text(column);
+    case StorageClass::kBlob:
+      return Blob(column);
+    case StorageClass::kNull:
+      return std::nullopt;
+  }
+
+  throw exception::Internal{};
 }
 
 }  // namespace sqlextpp

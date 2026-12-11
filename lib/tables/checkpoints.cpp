@@ -58,18 +58,18 @@ void Checkpoints::RecordAt(std::chrono::milliseconds sinceEpoch,
                            const sqlextpp::Identifier& counter) {
   auto record = db_.Prepare(
       std::format(kRecordSql, Name(), table.Quoted(), counter.Quoted()));
-  static_cast<void>(
-      record.Bind(static_cast<std::int64_t>(sinceEpoch.count())).Step());
+  record.Open(static_cast<std::int64_t>(sinceEpoch.count())).Exec();
 }
 
 auto Checkpoints::NewestCounter(std::chrono::milliseconds sinceEpoch) const
     -> std::optional<sqlextpp::OwnedValue> {
   auto newest = db_.Prepare(std::format(kNewestCounterSql, Name()));
-  if (!newest.Bind(static_cast<std::int64_t>(sinceEpoch.count())).Step()) {
+  auto found = newest.Open(static_cast<std::int64_t>(sinceEpoch.count()));
+  if (!found.Step()) {
     return std::nullopt;
   }
 
-  return newest.Any(0).transform(
+  return found.Any(0).transform(
       [](const sqlextpp::AnyValue& counter) -> sqlextpp::OwnedValue {
         return sqlextpp::OwnedValue{counter};
       });
@@ -77,8 +77,7 @@ auto Checkpoints::NewestCounter(std::chrono::milliseconds sinceEpoch) const
 
 void Checkpoints::PruneBefore(std::chrono::milliseconds sinceEpoch) {
   auto prune = db_.Prepare(std::format(kPruneSql, Name()));
-  static_cast<void>(
-      prune.Bind(static_cast<std::int64_t>(sinceEpoch.count())).Step());
+  prune.Open(static_cast<std::int64_t>(sinceEpoch.count())).Exec();
 }
 
 }  // namespace smolqlite::tables

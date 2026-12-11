@@ -384,12 +384,12 @@ void MergeColumn::operator()(
   const std::string group_column = target.Group.Name.Quoted();
   const std::string order_column = target.Order.Name.Quoted();
 
-  if (auto non_integer = db.Prepare(
-          std::format(kNonIntegerOrderSql, table_name, order_column));
-      non_integer.Step()) {
+  auto non_integer =
+      db.Prepare(std::format(kNonIntegerOrderSql, table_name, order_column));
+  if (auto found = non_integer.Open(); found.Step()) {
     throw UnsupportedTable{target.Table,
                            "{} holds a {} value; order values must be integers",
-                           target.Order.Name, non_integer.Text(0).value_or("")};
+                           target.Order.Name, found.Text(0).value_or("")};
   }
 
   const auto inserted =

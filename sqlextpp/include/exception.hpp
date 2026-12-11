@@ -93,6 +93,14 @@ struct WriteInProgress final : public Base {
                                 const Statement& writer);
 };
 
+struct ParameterCount final : public Base {
+  [[nodiscard]] ParameterCount(int parameters, std::size_t values);
+};
+
+struct CursorOpen final : public Base {
+  [[nodiscard]] CursorOpen();
+};
+
 struct UnknownPragmaValue final : public Base {
   template <typename T>
   [[nodiscard]] constexpr UnknownPragmaValue(std::string_view column,

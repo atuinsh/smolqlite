@@ -10,6 +10,7 @@
 #include <ranges>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -20,48 +21,14 @@ SQLITE_EXTENSION_INIT3
 
 namespace sqlextpp {
 
-struct Query;
+class Cursor;
 
-struct Rows : std::ranges::view_interface<Rows> {
-  struct Iterator {
-    using iterator_concept = std::input_iterator_tag;
-    using value_type = Query;
-    using difference_type = std::ptrdiff_t;
-
-    constexpr Iterator() noexcept = default;
-
-    [[nodiscard]] constexpr explicit Iterator(Query* query) noexcept
-        : query_(query) {}
-
-    [[nodiscard]] constexpr auto operator*() const noexcept -> const Query& {
-      return *query_;
-    }
-
-    auto operator++() -> Iterator&;
-
-    constexpr void operator++(int) { ++*this; }
-
-    [[nodiscard]] constexpr auto operator==(std::default_sentinel_t /*end*/
-    ) const noexcept -> bool {
-      return query_ == nullptr;
-    }
-
-   private:
-    Query* query_ = nullptr;
-  };
-
-  [[nodiscard]] constexpr explicit Rows(Query* query) noexcept
-      : query_(query) {}
-
-  [[nodiscard]] auto begin() -> Iterator;
-
-  [[nodiscard]] constexpr auto end() const noexcept -> std::default_sentinel_t {
-    return std::default_sentinel;
-  }
-
- private:
-  Query* query_;
-};
+template <typename T>
+concept Borrowable = std::is_lvalue_reference_v<T> ||
+                     std::is_arithmetic_v<std::remove_cvref_t<T>> ||
+                     std::is_pointer_v<std::remove_cvref_t<T>> ||
+                     std::ranges::borrowed_range<T> ||
+                     std::same_as<std::remove_cvref_t<T>, AnyValue>;
 
 struct Query {
   Query(const Query&) = delete;
@@ -71,43 +38,17 @@ struct Query {
   ~Query();
 
   /// Binds `values` to `?1`, `?2`, ... without copying them, so they must
-  /// outlive the query or its next `Bind`.
-  template <typename... Ts>
-  auto Bind(const Ts&... values) -> Query& {
-    Reset();
-    [&]<std::size_t... Is>(std::index_sequence<Is...> /*indices*/) -> void {
-      (BindValue(static_cast<int>(Is + 1), values), ...);
-    }(std::index_sequence_for<Ts...>{});
-    return *this;
-  }
-
-  [[nodiscard]] auto Step() -> bool;
-
-  /// Steps through the remaining rows, then resets the query and clears its
-  /// bindings.
-  [[nodiscard]] constexpr auto Rows() noexcept -> struct Rows {
-    return sqlextpp::Rows{this};
-  }
-
-  [[nodiscard]] auto
-  Text(int column) const -> std::optional<std::string_view>;
-
-  [[nodiscard]] auto Int(int column) const noexcept -> std::int64_t;
-
-  [[nodiscard]] auto Blob(int column) const
-      -> std::optional<std::span<const std::byte>>;
-
-  [[nodiscard]] auto Any(int column) const -> std::optional<AnyValue>;
+  /// outlive the cursor.
+  template <Borrowable... Ts>
+  [[nodiscard]] auto Open(Ts&&... values) [[clang::lifetimebound]] -> Cursor;
 
  private:
+  friend class Cursor;
   friend struct Sqlite3;
-  friend struct Rows;
 
   Query(sqlite3* db, std::string_view sql);
 
-  [[nodiscard]] auto Class(int column) const noexcept -> StorageClass;
-
-  void Reset() noexcept;
+  void Claim(std::size_t values);
 
   template <typename T>
   void BindValue(int index, const T& value) {
@@ -138,7 +79,85 @@ struct Query {
 
   sqlite3* db_;
   sqlite3_stmt* inner_ = nullptr;
+  bool open_ = false;
 };
+
+class Cursor : public std::ranges::view_interface<Cursor> {
+ public:
+  struct Iterator {
+    using iterator_concept = std::input_iterator_tag;
+    using value_type = Cursor;
+    using difference_type = std::ptrdiff_t;
+
+    constexpr Iterator() noexcept = default;
+
+    [[nodiscard]] constexpr explicit Iterator(Cursor* cursor) noexcept
+        : cursor_(cursor) {}
+
+    [[nodiscard]] constexpr auto operator*() const noexcept -> const Cursor& {
+      return *cursor_;
+    }
+
+    auto operator++() -> Iterator&;
+
+    constexpr void operator++(int) { ++*this; }
+
+    [[nodiscard]] constexpr auto operator==(std::default_sentinel_t /*end*/
+    ) const noexcept -> bool {
+      return cursor_ == nullptr;
+    }
+
+   private:
+    Cursor* cursor_ = nullptr;
+  };
+
+  Cursor(const Cursor&) = delete;
+  Cursor(Cursor&& other) noexcept;
+  auto operator=(const Cursor&) -> Cursor& = delete;
+  auto operator=(Cursor&& other) noexcept -> Cursor&;
+  ~Cursor();
+
+  [[nodiscard]] auto Step() -> bool;
+
+  void Exec();
+
+  [[nodiscard]] auto begin() -> Iterator;
+
+  [[nodiscard]] constexpr auto end() const noexcept -> std::default_sentinel_t {
+    return std::default_sentinel;
+  }
+
+  [[nodiscard]] auto Text(int column) const -> std::optional<std::string_view>;
+
+  [[nodiscard]] auto Int(int column) const noexcept -> std::int64_t;
+
+  [[nodiscard]] auto Blob(int column) const
+      -> std::optional<std::span<const std::byte>>;
+
+  [[nodiscard]] auto Any(int column) const -> std::optional<AnyValue>;
+
+ private:
+  friend struct Query;
+
+  [[nodiscard]] constexpr explicit Cursor(Query* query) noexcept
+      : query_(query) {}
+
+  [[nodiscard]] auto Class(int column) const noexcept -> StorageClass;
+
+  void Close() noexcept;
+
+  Query* query_;
+};
+
+template <Borrowable... Ts>
+auto Query::Open(Ts&&... values) -> Cursor {
+  Claim(sizeof...(Ts));
+  Cursor cursor{this};
+  [&]<std::size_t... Is>(std::index_sequence<Is...> /*indices*/) -> void {
+    (BindValue(static_cast<int>(Is + 1), std::forward<Ts>(values)), ...);
+  }(std::index_sequence_for<Ts...>{});
+  return cursor;
+}
 
 }  // namespace sqlextpp
 
