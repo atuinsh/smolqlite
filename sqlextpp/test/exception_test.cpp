@@ -9,6 +9,7 @@
 
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/memory.hpp"
+#include "sqlextpp/testing/db.hpp"
 
 TEST_CASE("TryExcept maps each exception to an sqlite code and message") {
   const auto [raise, code, message] = GENERATE(table<std::function<void()>, int,
@@ -30,4 +31,13 @@ TEST_CASE("TryExcept maps each exception to an sqlite code and message") {
   CHECK(result.error() == code);
   REQUIRE(error != nullptr);
   CHECK(std::string_view{error.get()} == message);
+}
+
+TEST_CASE(
+    "an SQLITE_NOMEM from sqlite returns from TryExcept as SQLITE_NOMEM") {
+  const sqlextpp::testing::Db db;
+  const auto result = sqlextpp::TryExcept(
+      [&db] -> void { sqlextpp::ConsumeSqliteError(db.Get(), SQLITE_NOMEM); });
+  REQUIRE_FALSE(result.has_value());
+  CHECK(result.error() == SQLITE_NOMEM);
 }

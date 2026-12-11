@@ -1,13 +1,16 @@
 #include <catch2/catch_amalgamated.hpp>
 
 #include <sqlite3ext.h>
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
@@ -18,6 +21,15 @@
 SQLITE_EXTENSION_INIT3
 
 namespace {
+
+constexpr double kReal = 1.5;
+constexpr std::array kBlob{std::byte{0x00}, std::byte{0xff}};
+
+template <typename T>
+auto As(const std::optional<sqlextpp::AnyValue>& value) -> std::optional<T> {
+  return value.transform(
+      [](const sqlextpp::AnyValue& any) -> T { return std::get<T>(any); });
+}
 
 auto CountSelects(void* selects, int action, const char* /*arg1*/,
                   const char* /*arg2*/, const char* /*database*/,
@@ -101,4 +113,87 @@ TEST_CASE("a Cursor closed before its last row releases its query") {
   REQUIRE(query.Open().Step());
 
   CHECK_NOTHROW(db.Exec("DROP TABLE t"));
+}
+
+TEST_CASE("Query::Open binds each value as its SQL type, empty ones included") {
+  const auto [value, quoted] =
+      GENERATE(table<sqlextpp::AnyValue, std::string_view>({
+          {std::int64_t{1}, "1"},
+          {kReal, "1.5"},
+          {std::string_view{"a"}, "'a'"},
+          {std::string_view{}, "''"},
+          {std::span<const std::byte>{kBlob}, "X'00FF'"},
+          {std::span<const std::byte>{}, "X''"},
+      }));
+  const sqlextpp::testing::Db db;
+  auto query = sqlextpp::Sqlite3{db.Get()}.Prepare("SELECT quote(?1)");
+  auto rows = query.Open(value);
+  REQUIRE(rows.Step());
+  CHECK(rows.Text(0) == quoted);
+}
+
+TEST_CASE("Cursor::Any reads each column as its storage class") {
+  const sqlextpp::testing::Db db;
+  auto query =
+      sqlextpp::Sqlite3{db.Get()}.Prepare("SELECT 1, 1.5, 'a', X'00FF'");
+  auto rows = query.Open();
+  REQUIRE(rows.Step());
+  CHECK(As<std::int64_t>(rows.Any(0)) == 1);
+  CHECK(As<double>(rows.Any(1)) == kReal);
+  CHECK(As<std::string_view>(rows.Any(2)) == "a");
+  CHECK(std::ranges::equal(As<std::span<const std::byte>>(rows.Any(3))
+                               .value_or(std::span<const std::byte>{}),
+                           kBlob));
+}
+
+TEST_CASE("a Cursor reads a NULL column as no value") {
+  const sqlextpp::testing::Db db;
+  auto query = sqlextpp::Sqlite3{db.Get()}.Prepare("SELECT NULL");
+  auto rows = query.Open();
+  REQUIRE(rows.Step());
+  CHECK_FALSE(rows.Text(0).has_value());
+  CHECK_FALSE(rows.Blob(0).has_value());
+  CHECK_FALSE(rows.Any(0).has_value());
+}
+
+TEST_CASE("a failing statement throws sqlite's error") {
+  const auto [sql, message] =
+      GENERATE(table<std::string_view, std::string_view>({
+          {"SELEC 1", R"(near "SELEC": syntax error)"},
+          {"SELECT 1 UNION ALL SELECT abs(-9223372036854775808)",
+           "integer overflow"},
+      }));
+  const sqlextpp::testing::Db db;
+  const sqlextpp::Sqlite3 sqlite{db.Get()};
+  CHECK_THROWS_MATCHES(sqlite.Prepare(sql).Open().Exec(),
+                       sqlextpp::exception::Sqlite,
+                       Catch::Matchers::Message(std::string{message}));
+}
+
+TEST_CASE("assigning over a Cursor releases the query it held") {
+  const sqlextpp::testing::Db db;
+  const sqlextpp::Sqlite3 sqlite{db.Get()};
+  auto first = sqlite.Prepare("SELECT 1");
+  auto second = sqlite.Prepare("SELECT 2");
+  auto rows = first.Open();
+
+  rows = second.Open();
+
+  CHECK_NOTHROW(first.Open());
+  CHECK_THROWS_AS(second.Open(), sqlextpp::exception::CursorOpen);
+  REQUIRE(rows.Step());
+  CHECK(rows.Int(0) == 2);
+}
+
+TEST_CASE("moving a Cursor onto itself keeps it open") {
+  const sqlextpp::testing::Db db;
+  auto query = sqlextpp::Sqlite3{db.Get()}.Prepare("SELECT 1");
+  auto rows = query.Open();
+  auto& same = rows;
+
+  rows = std::move(same);
+
+  CHECK_THROWS_AS(query.Open(), sqlextpp::exception::CursorOpen);
+  REQUIRE(rows.Step());
+  CHECK(rows.Int(0) == 1);
 }
