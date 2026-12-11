@@ -991,10 +991,10 @@ auto Twin::DecoyStatements() const -> std::vector<std::string> {
         SqlString(schema_.Bodies.front().Name)));
     statements.push_back(std::format(
         "CREATE TABLE {}_chunks(id INTEGER PRIMARY KEY, grp, first_ord, "
-        "last_ord, tier, data)",
+        "last_ord, tier, idle_counter, data)",
         prefix));
     statements.push_back(
-        std::format("INSERT INTO {}_chunks SELECT NULL, value, {}, {}, 0, "
+        std::format("INSERT INTO {}_chunks SELECT NULL, value, {}, {}, 0, 0, "
                     "x'0100' FROM json_each('[0, 1, -1, \"a\", \"b\", \"\"]')",
                     prefix, std::numeric_limits<std::int64_t>::min(),
                     std::numeric_limits<std::int64_t>::max()));

@@ -10,6 +10,8 @@
 #include <string_view>
 #include <vector>
 
+#include "smolqlite/chunk.hpp"
+#include "smolqlite/compressors/zstd.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/query.hpp"
@@ -27,9 +29,12 @@ CREATE TABLE main.{0}(
   first_ord INTEGER NOT NULL,
   last_ord INTEGER NOT NULL,
   tier INTEGER NOT NULL,
+  idle_counter NOT NULL,
   data BLOB NOT NULL);
 CREATE INDEX main.{0}_grp
-  ON {0}(grp, first_ord);)";
+  ON {0}(grp, first_ord);
+CREATE INDEX main.{0}_tier
+  ON {0}(tier, idle_counter);)";
 
 constexpr std::string_view kExistsSql =
     "SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = ?1";
@@ -37,13 +42,15 @@ constexpr std::string_view kExistsSql =
 constexpr std::string_view kDataSql = "SELECT data FROM main.{0} WHERE id = ?1";
 
 constexpr std::string_view kExtentsSql = R"(
-SELECT id, first_ord, last_ord FROM main.{0}
+SELECT id, first_ord, last_ord, tier FROM main.{0}
  WHERE grp = ?1 ORDER BY first_ord, id)";
 
 constexpr std::string_view kInsertSql = R"(
-INSERT INTO main.{0}(grp, first_ord, last_ord, tier, data)
-VALUES (?1, ?2, ?3, ?4, ?5)
+INSERT INTO main.{0}(grp, first_ord, last_ord, tier, idle_counter, data)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
 RETURNING id)";
+
+constexpr std::string_view kDeleteSql = "DELETE FROM main.{0} WHERE id = ?1";
 
 }  // namespace
 
@@ -78,6 +85,27 @@ auto Chunks::Data(std::int64_t chunkId) const
   };
 }
 
+auto Chunks::Decode(std::int64_t chunkId, ZstdCompressor& zstd) const -> Chunk {
+  auto stored = Data(chunkId);
+  const auto data = stored.begin();
+  if (data == stored.end()) {
+    throw MissingChunk{config_id_, chunkId};
+  }
+
+  return Decode(chunkId, *data, zstd);
+}
+
+auto Chunks::Decode(std::int64_t chunkId, std::span<const std::byte> stored,
+                    ZstdCompressor& zstd) const -> Chunk {
+  try {
+    return Chunk::Decode(stored, zstd);
+  } catch (const CorruptChunk& err) {
+    throw CorruptChunk{config_id_, chunkId, err};
+  } catch (const OversizedChunk& err) {
+    throw OversizedChunk{config_id_, chunkId, err};
+  }
+}
+
 auto Chunks::Extents(const sqlextpp::AnyValue& group) const
     -> std::vector<Extent> {
   auto extents = db_.Prepare(std::format(kExtentsSql, Name()));
@@ -86,6 +114,7 @@ auto Chunks::Extents(const sqlextpp::AnyValue& group) const
            return {
                .Id = row.Int(0),
                .Orders = {.First = row.Int(1), .Last = row.Int(2)},
+               .Tier = row.Int(3),
            };
          }) |
          std::ranges::to<std::vector>();
@@ -99,13 +128,19 @@ auto Chunks::Ranges(const sqlextpp::AnyValue& group) const
 
 auto Chunks::Insert(const Entry& entry) -> std::int64_t {
   auto insert = db_.Prepare(std::format(kInsertSql, Name()));
-  auto inserted = insert.Open(entry.Group, entry.Orders.First,
-                              entry.Orders.Last, entry.Tier, entry.Data);
+  auto inserted =
+      insert.Open(entry.Group, entry.Orders.First, entry.Orders.Last,
+                  entry.Tier, entry.IdleCounter, entry.Data);
   if (!inserted.Step()) {
     throw sqlextpp::exception::Internal{};
   }
 
   return inserted.Int(0);
+}
+
+void Chunks::Delete(std::int64_t chunkId) {
+  auto remove = db_.Prepare(std::format(kDeleteSql, Name()));
+  remove.Open(chunkId).Exec();
 }
 
 }  // namespace smolqlite::tables

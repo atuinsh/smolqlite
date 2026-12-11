@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <ratio>
 #include <string>
 #include <string_view>
@@ -41,7 +42,8 @@ constexpr auto kSettledTables = "smolqlite_settled_tables";
 
 struct SettledTables {
   std::optional<SeenWrites> At;
-  std::unordered_map<ConfigId, sqlextpp::OwnedValue> PackedThrough;
+  std::unordered_map<ConfigId, std::vector<std::optional<sqlextpp::OwnedValue>>>
+      PackedThrough;
 };
 
 [[nodiscard]] auto RestoreObjects(sqlextpp::Sqlite3 db, ConfigId configId,
@@ -108,14 +110,19 @@ void Service::operator()(sqlextpp::Context& ctx,
   auto& settled =
       db.ClientData().TryEmplace<SettledTables>(kSettledTables).first;
   const bool unchanged = settled.At == SeenWrites::Of(db);
-  std::unordered_map<ConfigId, sqlextpp::OwnedValue> packed_through;
+  std::unordered_map<ConfigId, std::vector<std::optional<sqlextpp::OwnedValue>>>
+      packed_through;
   for (const auto& entry : entries) {
     const auto options = MergeColumn::Options::FromJson(entry.Options);
-    const auto& tier = options.Tiers.front();
+    const auto& tiers = options.Tiers;
     tables::Checkpoints checkpoints{db, entry.Id};
+    const auto idle_counter = [&](const MergeColumn::Options::Tier& tier)
+        -> std::optional<sqlextpp::OwnedValue> {
+      return checkpoints.CounterAt(now - tier.IdleTime);
+    };
     if (const auto packed = settled.PackedThrough.find(entry.Id);
         unchanged && packed != settled.PackedThrough.end() &&
-        checkpoints.CounterAt(now - tier.IdleTime) == packed->second) {
+        std::ranges::equal(tiers, packed->second, {}, idle_counter)) {
       packed_through.insert(*packed);
       continue;
     }
@@ -139,28 +146,47 @@ void Service::operator()(sqlextpp::Context& ctx,
     }
 
     checkpoints.Record(now, names.Table, names.Counter);
-    checkpoints.Prune(now - options.Tiers.back().IdleTime);
+    checkpoints.Prune(now - tiers.back().IdleTime);
 
-    const auto idle_counter = checkpoints.CounterAt(now - tier.IdleTime);
-    if (!idle_counter) {
+    const auto idle_counters = tiers | std::views::transform(idle_counter) |
+                               std::ranges::to<std::vector>();
+    const auto& fresh = idle_counters.front();
+    if (!fresh) {
       continue;
     }
 
-    Packer packer{
-        tables::Merged{db, entry.Id, names},
-        tables::Chunks{db, entry.Id},
-        tables::Dead{db, entry.Id},
-        cache.value(),
-        {
-            .ChunkSizeBytes = tier.ChunkSizeBytes,
-            .Level = tier.Level,
-            .Deadline = deadline,
-            .Encoding = encoding,
-        },
+    const tables::Merged merged{db, entry.Id, names};
+    auto& chunk_cache = cache.value();
+    const auto packer = [&](std::int64_t index,
+                            const MergeColumn::Options::Tier& tier) -> Packer {
+      return {
+          merged,
+          tables::Chunks{db, entry.Id},
+          tables::Dead{db, entry.Id},
+          chunk_cache,
+          {
+              .Tier = index,
+              .ChunkSizeBytes = tier.ChunkSizeBytes,
+              .Level = tier.Level,
+              .Deadline = deadline,
+              .Encoding = encoding,
+          },
+      };
     };
-    if (packer.PackIdleGroups(idle_counter->View()) ==
-        Packer::Pass::kFinished) {
-      packed_through.emplace(entry.Id, *idle_counter);
+
+    auto pass = packer(0, tiers.front()).PackIdleGroups(fresh->View());
+    for (const auto& [index, tier] : std::views::enumerate(tiers) |
+                                         std::views::drop(1) |
+                                         std::views::reverse) {
+      const auto& counter = idle_counters[index];
+      if (counter && packer(index, tier).PromoteIdleGroups(counter->View()) ==
+                         Packer::Pass::kOutOfTime) {
+        pass = Packer::Pass::kOutOfTime;
+      }
+    }
+
+    if (pass == Packer::Pass::kFinished) {
+      packed_through.emplace(entry.Id, idle_counters);
     }
   }
 

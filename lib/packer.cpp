@@ -5,6 +5,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <functional>
 #include <optional>
 #include <ranges>
@@ -15,6 +16,7 @@
 #include "algos.hpp"
 #include "chunk.hpp"
 #include "chunk_cache.hpp"
+#include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "tables/chunks.hpp"
@@ -29,7 +31,10 @@ namespace smolqlite {
 
 namespace {
 
-constexpr std::int64_t kFirstTier = 0;
+[[nodiscard]] auto OrdersOf(std::span<const Chunk::OrderedRow> rows)
+    -> tables::Chunks::Range {
+  return {.First = rows.front().Order, .Last = rows.back().Order};
+}
 
 [[nodiscard]] auto GapAt(std::span<const tables::Chunks::Range> packed,
                          std::int64_t order) -> std::optional<std::ptrdiff_t> {
@@ -42,11 +47,35 @@ constexpr std::int64_t kFirstTier = 0;
   return next - packed.begin();
 }
 
+struct OverlappingChunks final : public sqlextpp::exception::Base {
+  [[nodiscard]] explicit OverlappingChunks(std::int64_t order)
+      : sqlextpp::exception::Base(std::format(
+            "a group's chunks overlap: order {} is in a chunk being promoted "
+            "and inside the range of a chunk already in a higher tier",
+            order)) {}
+};
+
 struct Candidate {
   std::int64_t Order;
   std::ptrdiff_t Gap;
   sqlextpp::StorageClass Type;
   std::span<const std::byte> Bytes;
+
+  [[nodiscard]] static auto Promoted(
+      std::span<const tables::Chunks::Range> kept, const Chunk::OrderedRow& row)
+      -> Candidate {
+    const auto gap = GapAt(kept, row.Order);
+    if (!gap) {
+      throw OverlappingChunks{row.Order};
+    }
+
+    return {
+        .Order = row.Order,
+        .Gap = *gap,
+        .Type = row.Value.Class(),
+        .Bytes = row.Value.Bytes(),
+    };
+  }
 
   [[nodiscard]] static auto From(std::span<const tables::Chunks::Range> packed,
                                  const tables::Merged::InlineRow& row)
@@ -128,6 +157,7 @@ Packer::Packer(tables::Merged merged, tables::Chunks chunks, tables::Dead dead,
       chunks_(chunks),
       dead_(dead),
       cache_(cache),
+      tier_(options.Tier),
       chunk_size_bytes_(options.ChunkSizeBytes),
       deadline_(options.Deadline),
       encoding_(options.Encoding),
@@ -135,12 +165,15 @@ Packer::Packer(tables::Merged merged, tables::Chunks chunks, tables::Dead dead,
 
 auto Packer::PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass {
   return std::ranges::all_of(merged_.IdleGroups(counter),
-                             std::bind_front(&Packer::PackGroup, this))
+                             [&](const sqlextpp::AnyValue& group) -> bool {
+                               return PackGroup(group, counter);
+                             })
              ? Pass::kFinished
              : Pass::kOutOfTime;
 }
 
-auto Packer::PackGroup(const sqlextpp::AnyValue& group) -> bool {
+auto Packer::PackGroup(const sqlextpp::AnyValue& group,
+                       const sqlextpp::AnyValue& counter) -> bool {
   const auto packed = chunks_.Ranges(group);
   auto rows = merged_.InlineRows(group);
   auto candidates = rows | std::views::transform(std::bind_front(
@@ -149,27 +182,80 @@ auto Packer::PackGroup(const sqlextpp::AnyValue& group) -> bool {
   return std::ranges::all_of(
       Batched(candidates, PendingChunk{chunk_size_bytes_, encoding_}),
       [&](const PendingChunk& chunk) -> bool {
-        Write(group, chunk.Rows());
+        const auto rows = chunk.Rows();
+        const auto orders = OrdersOf(rows);
+        Write(group, counter, rows);
+        merged_.MarkPacked(group, orders);
+        dead_.Forget(group, orders);
         return std::chrono::steady_clock::now() < deadline_;
       });
 }
 
-void Packer::Write(const sqlextpp::AnyValue& group,
-                   std::span<const Chunk::OrderedRow> rows) {
-  const tables::Chunks::Range orders = {
-      .First = rows.front().Order,
-      .Last = rows.back().Order,
+auto Packer::PromoteIdleGroups(const sqlextpp::AnyValue& counter) -> Pass {
+  for (const auto source : std::views::iota(std::int64_t{0}, tier_)) {
+    for (const auto& group : merged_.IdleGroupsInTier(counter, source)) {
+      if (!PromoteGroup(group.View(), counter)) {
+        return Pass::kOutOfTime;
+      }
+    }
+  }
+
+  return Pass::kFinished;
+}
+
+auto Packer::PromoteGroup(const sqlextpp::AnyValue& group,
+                          const sqlextpp::AnyValue& counter) -> bool {
+  const auto extents = chunks_.Extents(group);
+  const auto below = [this](const tables::Chunks::Extent& extent) -> bool {
+    return extent.Tier < tier_;
   };
+  const auto kept = extents | std::views::filter(std::not_fn(below)) |
+                    std::views::transform(&tables::Chunks::Extent::Orders) |
+                    std::ranges::to<std::vector>();
+  const auto packed = merged_.PackedOrders(group);
+  const auto live = [&packed](const Chunk::OrderedRow& row) -> bool {
+    return std::ranges::binary_search(packed, row.Order);
+  };
+
+  PendingChunk pending{chunk_size_bytes_, encoding_};
+  for (const auto& extent : extents | std::views::filter(below)) {
+    const auto chunk = chunks_.Decode(extent.Id, zstd_);
+    for (const auto& row : chunk.Rows() | std::views::filter(live)) {
+      const auto candidate = Candidate::Promoted(kept, row);
+      if (!pending.Accepts(candidate)) {
+        Write(group, counter, pending.Rows());
+        pending = PendingChunk{chunk_size_bytes_, encoding_};
+      }
+
+      pending.Append(candidate);
+    }
+
+    chunks_.Delete(extent.Id);
+    dead_.Forget(group, extent.Orders);
+    if (std::chrono::steady_clock::now() >= deadline_) {
+      break;
+    }
+  }
+
+  if (!pending.Empty()) {
+    Write(group, counter, pending.Rows());
+  }
+
+  return std::chrono::steady_clock::now() < deadline_;
+}
+
+void Packer::Write(const sqlextpp::AnyValue& group,
+                   const sqlextpp::AnyValue& counter,
+                   std::span<const Chunk::OrderedRow> rows) {
   auto chunk = Chunk::Of(rows);
   const auto chunk_id = chunks_.Insert({
       .Group = group,
-      .Orders = orders,
-      .Tier = kFirstTier,
+      .Orders = OrdersOf(rows),
+      .Tier = tier_,
+      .IdleCounter = counter,
       .Data = chunk.Encode(zstd_),
   });
   cache_.Remember(chunk_id, std::move(chunk));
-  merged_.MarkPacked(group, orders);
-  dead_.Forget(group, orders);
 }
 
 }  // namespace smolqlite

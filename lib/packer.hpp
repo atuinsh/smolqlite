@@ -26,6 +26,7 @@ class Packer {
   enum class Pass : std::uint8_t { kFinished, kOutOfTime };
 
   struct Options {
+    std::int64_t Tier;
     std::size_t ChunkSizeBytes;
     int Level;
     std::chrono::steady_clock::time_point Deadline;
@@ -37,16 +38,24 @@ class Packer {
 
   [[nodiscard]] auto PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass;
 
- private:
-  [[nodiscard]] auto PackGroup(const sqlextpp::AnyValue& group) -> bool;
+  [[nodiscard]] auto PromoteIdleGroups(const sqlextpp::AnyValue& counter)
+      -> Pass;
 
-  void Write(const sqlextpp::AnyValue& group,
+ private:
+  [[nodiscard]] auto PackGroup(const sqlextpp::AnyValue& group,
+                               const sqlextpp::AnyValue& counter) -> bool;
+
+  [[nodiscard]] auto PromoteGroup(const sqlextpp::AnyValue& group,
+                                  const sqlextpp::AnyValue& counter) -> bool;
+
+  void Write(const sqlextpp::AnyValue& group, const sqlextpp::AnyValue& counter,
              std::span<const Chunk::OrderedRow> rows);
 
   tables::Merged merged_;
   tables::Chunks chunks_;
   tables::Dead dead_;
   ChunkCache& cache_;
+  std::int64_t tier_;
   std::size_t chunk_size_bytes_;
   std::chrono::steady_clock::time_point deadline_;
   sqlextpp::TextEncoding encoding_;

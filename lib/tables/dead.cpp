@@ -13,8 +13,9 @@ namespace smolqlite::tables {
 
 namespace {
 
-constexpr std::string_view kCreateSql =
-    "CREATE TABLE main.{0}(grp, ord INTEGER NOT NULL)";
+constexpr std::string_view kCreateSql = R"(
+CREATE TABLE main.{0}(grp, ord INTEGER NOT NULL);
+CREATE INDEX main.{0}_grp ON {0}(grp, ord);)";
 
 constexpr std::string_view kForgetSql =
     "DELETE FROM main.{0} WHERE grp = ?1 AND ord BETWEEN ?2 AND ?3";
