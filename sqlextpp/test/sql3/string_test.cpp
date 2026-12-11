@@ -1,5 +1,6 @@
 #include <catch2/catch_amalgamated.hpp>
 
+#include <compare>
 #include <string_view>
 
 #include "sqlextpp/sql3/memory.hpp"
@@ -31,4 +32,40 @@ TEST_CASE("String::release on a default-constructed String still allocates") {
   const sqlextpp::sql3::UniquePtr<char> released{string.release()};
   REQUIRE(released != nullptr);
   CHECK(*released == '\0');
+}
+
+TEST_CASE("a default-constructed String reads as an empty C string") {
+  const sqlextpp::String string;
+  REQUIRE(string.c_str() != nullptr);
+  CHECK(*string.c_str() == '\0');
+}
+
+TEST_CASE("a copied String owns its own copy of the bytes") {
+  const sqlextpp::String original{"abc"};
+  // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
+  const sqlextpp::String constructed{original};
+  sqlextpp::String assigned;
+  assigned = original;
+
+  CHECK(constructed == original);
+  CHECK(constructed.data() != original.data());
+  CHECK(assigned == original);
+  CHECK(assigned.data() != original.data());
+}
+
+TEST_CASE("String compares by its bytes, NUL included") {
+  const auto [lhs, rhs, order] =
+      GENERATE(table<std::string_view, std::string_view, std::strong_ordering>({
+          {"a", "a", std::strong_ordering::equal},
+          {"a", "b", std::strong_ordering::less},
+          {"b", "a", std::strong_ordering::greater},
+          {"a", std::string_view{"a\0", 2}, std::strong_ordering::less},
+          {std::string_view{"a\0b", 3}, std::string_view{"a\0a", 3},
+           std::strong_ordering::greater},
+      }));
+  const sqlextpp::String string{lhs};
+  CHECK((string <=> sqlextpp::String{rhs}) == order);
+  CHECK((string <=> rhs) == order);
+  CHECK((string == sqlextpp::String{rhs}) == std::is_eq(order));
+  CHECK((string == rhs) == std::is_eq(order));
 }
