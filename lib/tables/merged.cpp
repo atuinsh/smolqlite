@@ -44,15 +44,15 @@ HAVING max({4} > ?1) = 0
 
 constexpr std::string_view kIdleGroupsInTierSql = R"(
 SELECT DISTINCT grp FROM main.{0} AS chunk
- WHERE tier = ?2 AND idle_counter <= ?1
+ WHERE tier = ?1 AND idle_since_ms <= ?2
    AND NOT EXISTS (
          SELECT 1 FROM main.{0} AS newer
-          WHERE newer.grp = chunk.grp AND newer.idle_counter > ?1)
+          WHERE newer.grp = chunk.grp AND newer.idle_since_ms > ?2)
    AND NOT EXISTS (
          SELECT 1 FROM main.{1} AS newer
           WHERE newer.{2} = chunk.grp
             AND newer.{2} = chunk.grp COLLATE BINARY
-            AND newer.{3} > ?1))";
+            AND newer.{3} > ?3))";
 
 constexpr std::string_view kPackedOrdersSql = R"(
 SELECT {2} FROM main.{0}
@@ -116,11 +116,11 @@ auto Merged::IdleGroups(const sqlextpp::AnyValue& counter) const
   };
 }
 
-auto Merged::IdleGroupsInTier(const sqlextpp::AnyValue& counter,
-                              std::int64_t tier) const
+auto Merged::IdleGroupsInTier(std::int64_t tier, const Idle& idle) const
     -> std::vector<sqlextpp::OwnedValue> {
-  auto idle = db_.Prepare(idle_groups_in_tier_sql_);
-  return idle.Open(counter, tier) |
+  auto groups = db_.Prepare(idle_groups_in_tier_sql_);
+  return groups.Open(tier, idle.Since.time_since_epoch().count(),
+                     idle.Counter) |
          std::views::transform(
              [](const sqlextpp::Cursor& row) -> sqlextpp::OwnedValue {
                return sqlextpp::OwnedValue{row.Any(0).value()};

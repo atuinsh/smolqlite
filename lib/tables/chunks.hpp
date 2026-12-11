@@ -1,6 +1,7 @@
 #ifndef SMOLQLITE_TABLES_CHUNKS_HPP
 #define SMOLQLITE_TABLES_CHUNKS_HPP
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -32,7 +33,7 @@ class Chunks {
     sqlextpp::AnyValue Group;
     Range Orders;
     std::int64_t Tier;
-    sqlextpp::AnyValue IdleCounter;
+    std::chrono::sys_time<std::chrono::milliseconds> IdleSince;
     std::span<const std::byte> Data;
   };
 

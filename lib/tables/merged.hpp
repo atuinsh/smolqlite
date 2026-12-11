@@ -1,6 +1,7 @@
 #ifndef SMOLQLITE_TABLES_MERGED_HPP
 #define SMOLQLITE_TABLES_MERGED_HPP
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -27,6 +28,11 @@ class Merged {
     sqlextpp::Identifier Counter;
   };
 
+  struct Idle {
+    std::chrono::sys_time<std::chrono::milliseconds> Since;
+    sqlextpp::AnyValue Counter;
+  };
+
   struct InlineRow {
     std::int64_t Order;
     std::optional<sqlextpp::AnyValue> Value;
@@ -44,8 +50,7 @@ class Merged {
   [[nodiscard]] auto IdleGroups(const sqlextpp::AnyValue& counter) const
       -> sqlextpp::Select<sqlextpp::AnyValue>;
 
-  [[nodiscard]] auto IdleGroupsInTier(const sqlextpp::AnyValue& counter,
-                                      std::int64_t tier) const
+  [[nodiscard]] auto IdleGroupsInTier(std::int64_t tier, const Idle& idle) const
       -> std::vector<sqlextpp::OwnedValue>;
 
   [[nodiscard]] auto PackedOrders(const sqlextpp::AnyValue& group) const

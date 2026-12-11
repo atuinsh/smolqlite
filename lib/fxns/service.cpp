@@ -50,9 +50,8 @@ void Service::operator()(sqlextpp::Context& ctx,
     checkpoints.Prune(now - options.Tiers.back().IdleTime);
 
     const auto& tiers = options.Tiers;
-    const auto idle_counter =
-        checkpoints.CounterAt(now - tiers.front().IdleTime);
-    if (!idle_counter) {
+    const auto fresh = checkpoints.NewestAt(now - tiers.front().IdleTime);
+    if (!fresh) {
       continue;
     }
 
@@ -82,12 +81,16 @@ void Service::operator()(sqlextpp::Context& ctx,
       };
     };
 
-    packer(0, tiers.front()).PackIdleGroups(idle_counter->View());
+    packer(0, tiers.front())
+        .PackIdleGroups(
+            {.Since = fresh->Time, .Counter = fresh->Counter.View()});
     for (const auto& [index, tier] : std::views::enumerate(tiers) |
                                          std::views::drop(1) |
                                          std::views::reverse) {
-      if (const auto counter = checkpoints.CounterAt(now - tier.IdleTime)) {
-        packer(index, tier).PromoteIdleGroups(counter->View());
+      if (const auto idle = checkpoints.NewestAt(now - tier.IdleTime)) {
+        packer(index, tier)
+            .PromoteIdleGroups(
+                {.Since = idle->Time, .Counter = idle->Counter.View()});
       }
     }
   }
