@@ -7,7 +7,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <format>
 #include <functional>
 #include <limits>
@@ -185,69 +184,8 @@ enum class Orders : std::uint8_t {
   return Pick(fdp, others);
 }
 
-/// `bytes` as well-formed UTF-16 in host order, each unpaired surrogate and a
-/// leading byte-swapped byte order mark replaced by U+FFFD.
-[[nodiscard]] auto WellFormed16(std::string bytes) -> std::string {
-  constexpr char16_t kHighSurrogate = 0xd800;
-  constexpr char16_t kLowSurrogate = 0xdc00;
-  constexpr char16_t kSurrogateEnd = 0xe000;
-  constexpr char16_t kReplacement = 0xfffd;
-  constexpr char16_t kSwappedByteOrderMark = 0xfffe;
-  const auto is_high = [](char16_t unit) -> bool {
-    return unit >= kHighSurrogate && unit < kLowSurrogate;
-  };
-  const auto is_low = [](char16_t unit) -> bool {
-    return unit >= kLowSurrogate && unit < kSurrogateEnd;
-  };
-
-  std::vector<char16_t> units(bytes.size() / sizeof(char16_t));
-  if (units.empty()) {
-    return bytes;
-  }
-
-  std::memcpy(units.data(), bytes.data(), units.size() * sizeof(char16_t));
-  // sqlite swaps every unit after a byte-swapped byte order mark, which would
-  // break the pairs below.
-  if (units.front() == kSwappedByteOrderMark) {
-    units.front() = kReplacement;
-  }
-
-  for (std::size_t index = 0; index < units.size(); ++index) {
-    if (is_high(units[index]) && index + 1 < units.size() &&
-        is_low(units[index + 1])) {
-      ++index;
-    } else if (is_high(units[index]) || is_low(units[index])) {
-      units[index] = kReplacement;
-    }
-  }
-
-  std::memcpy(bytes.data(), units.data(), units.size() * sizeof(char16_t));
-  return bytes;
-}
-
-/// `bytes` with the high bit of each byte cleared, so valid UTF-8.
-[[nodiscard]] auto Ascii(std::string bytes) -> std::string {
-  constexpr unsigned char kAsciiMask = 0x7f;
-  std::ranges::transform(bytes, bytes.begin(), [](char byte) -> char {
-    return static_cast<char>(static_cast<unsigned char>(byte) & kAsciiMask);
-  });
-  return bytes;
-}
-
-/// Whether a statement may concatenate onto a body in a database storing text
-/// as `encoding`.
-///
-/// TODO(#36): `||` makes text of a blob's raw bytes, which in a
-/// UTF-16 database can be ill-formed, and packing rewrites ill-formed UTF-16
-/// text; drop this along with the gate in `BodyValue`.
-[[nodiscard]] auto MayConcatenate(TextEncoding encoding) -> bool {
-  return encoding != TextEncoding::kUtf16;
-}
-
 /// A value to write to a body column.
-///
-/// Text is well-formed when `utf16` says the database stores UTF-16.
-[[nodiscard]] auto BodyValue(FuzzedDataProvider& fdp, bool utf16) -> Value {
+[[nodiscard]] auto BodyValue(FuzzedDataProvider& fdp) -> Value {
   enum class Kind : std::uint8_t {
     kNull,
     kInteger,
@@ -274,10 +212,6 @@ enum class Orders : std::uint8_t {
       std::numeric_limits<double>::denorm_min(),
   };
 
-  // TODO(#36): smolqlite packs text as UTF-8, so in a UTF-16
-  // database an unpaired surrogate comes back rewritten where a plain table
-  // returns it as stored; keep that text out of UTF-16 databases until
-  // packing keeps the database's own encoding.
   switch (Pick(fdp, kKinds)) {
     case Kind::kNull:
       return std::monostate{};
@@ -287,14 +221,12 @@ enum class Orders : std::uint8_t {
                  : fdp.ConsumeIntegralInRange(kSmallest, kLargestSmall);
     case Kind::kReal:
       return Real{Pick(fdp, kReals)};
-    case Kind::kText: {
-      std::string bytes = Bytes(fdp);
-      return Text{utf16 ? Ascii(std::move(bytes)) : std::move(bytes)};
-    }
+    case Kind::kText:
+      return Text{Bytes(fdp)};
     case Kind::kText16: {
       std::string bytes = Bytes(fdp);
       bytes.resize(bytes.size() & ~std::size_t{1});
-      return Text16{utf16 ? WellFormed16(std::move(bytes)) : std::move(bytes)};
+      return Text16{std::move(bytes)};
     }
     case Kind::kBlob:
       return Blob{Bytes(fdp)};
@@ -1322,8 +1254,7 @@ auto Twin::NextInsert() -> Statement {
     }
 
     for (std::size_t body = 0; body < schema_.Bodies.size(); ++body) {
-      statement.Params.push_back(
-          BodyValue(fdp_, encoding_ == TextEncoding::kUtf16));
+      statement.Params.push_back(BodyValue(fdp_));
     }
 
     tuples.push_back(std::format("({})", values));
@@ -1348,9 +1279,7 @@ auto Twin::NextInsert() -> Statement {
       values,
       Pick(fdp_, std::array<std::string_view, 3>{
                      "DO UPDATE SET {w} = excluded.{w}",
-                     MayConcatenate(encoding_)
-                         ? "DO UPDATE SET {w} = excluded.{w} || {r}"
-                         : "DO UPDATE SET {w} = excluded.{w}",
+                     "DO UPDATE SET {w} = excluded.{w} || {r}",
                      "DO NOTHING",
                  }));
   statement.Body =
@@ -1397,7 +1326,7 @@ auto Twin::NextWrite() -> Statement {
                              Conflict(fdp_), returning),
           .Params =
               {
-                  BodyValue(fdp_, encoding_ == TextEncoding::kUtf16),
+                  BodyValue(fdp_),
                   group,
                   order,
               },
@@ -1409,7 +1338,7 @@ auto Twin::NextWrite() -> Statement {
       const auto expressions = std::to_array<std::string>({
           "?1",
           "{r}",
-          MayConcatenate(encoding_) ? "{r} || ?1" : "?1",
+          "{r} || ?1",
           "substr({r}, 2)",
           "CAST({r} AS BLOB)",
           "upper({r})",
@@ -1422,7 +1351,7 @@ auto Twin::NextWrite() -> Statement {
                              expression, returning),
           .Params =
               {
-                  BodyValue(fdp_, encoding_ == TextEncoding::kUtf16),
+                  BodyValue(fdp_),
                   group,
                   order,
                   last,
@@ -1509,7 +1438,7 @@ auto Twin::NextWrite() -> Statement {
       return {
           .Sql = std::format("DELETE FROM {{t}} WHERE {}{}",
                              Pick(fdp_, kConditions), returning),
-          .Params = {BodyValue(fdp_, encoding_ == TextEncoding::kUtf16), group},
+          .Params = {BodyValue(fdp_), group},
           .Body = body,
           .Key = std::nullopt,
           .Sorted = true,
@@ -1569,7 +1498,7 @@ auto Twin::NextRead() -> Statement {
           .Sql = std::format("SELECT {{g}}, {{o}}, {{r}} FROM {{t}} WHERE "
                              "{{r}} = ?1 ORDER BY {}",
                              order),
-          .Params = {BodyValue(fdp_, encoding_ == TextEncoding::kUtf16)},
+          .Params = {BodyValue(fdp_)},
           .Body = body,
           .Key = std::nullopt,
           .Sorted = false,
@@ -1579,7 +1508,7 @@ auto Twin::NextRead() -> Statement {
           .Sql = std::format("SELECT {{g}}, {{o}} FROM {{t}} WHERE {{r}} > "
                              "?1 ORDER BY {}",
                              order),
-          .Params = {BodyValue(fdp_, encoding_ == TextEncoding::kUtf16)},
+          .Params = {BodyValue(fdp_)},
           .Body = body,
           .Key = std::nullopt,
           .Sorted = false,

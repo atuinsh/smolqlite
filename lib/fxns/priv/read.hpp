@@ -3,8 +3,12 @@
 
 #include <cstdint>
 #include <optional>
+#include <variant>
 
 #include "sqlextpp/functions.hpp"
+#include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/encoded_text.hpp"
+#include "sqlextpp/sql3/value.hpp"
 
 namespace smolqlite::fxns::priv {
 
@@ -16,11 +20,13 @@ struct Read {
 
   constexpr static auto kName = "_smolqlite_read";
 
+  using Result =
+      std::variant<sqlextpp::Value, sqlextpp::AnyValue, sqlextpp::EncodedText>;
+
   auto operator()(sqlextpp::Context& ctx, std::int64_t configId,
-                  std::optional<sqlextpp::AnyValue> inlineColumn,
+                  sqlextpp::Value inlineColumn,
                   std::optional<sqlextpp::AnyValue> group,
-                  std::optional<sqlextpp::AnyValue> ord) const
-      -> std::optional<sqlextpp::AnyValue>;
+                  std::optional<sqlextpp::AnyValue> ord) const -> Result;
 };
 
 }  // namespace smolqlite::fxns::priv

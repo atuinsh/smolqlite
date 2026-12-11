@@ -3,16 +3,32 @@
 #include <sqlite3ext.h>
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/sql3/encoded_text.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/statement.hpp"
 
 namespace sqlextpp {
+
+namespace {
+
+constexpr std::string_view kEncodingSql = "PRAGMA encoding";
+
+constexpr auto kEncodings =
+    std::to_array<std::pair<std::string_view, TextEncoding>>({
+        {"UTF-8", TextEncoding::kUtf8},
+        {"UTF-16le", TextEncoding::kUtf16le},
+        {"UTF-16be", TextEncoding::kUtf16be},
+    });
+
+}  // namespace
 
 auto Sqlite3::ActiveWriter() const noexcept -> std::optional<Statement> {
   const auto statements = Statements();
@@ -37,6 +53,20 @@ auto Sqlite3::DataVersion() const -> unsigned int {
       inner_, sqlite3_file_control(inner_, "main", SQLITE_FCNTL_DATA_VERSION,
                                    &version));
   return version;
+}
+
+auto Sqlite3::Encoding() const -> TextEncoding {
+  auto pragma = Prepare(kEncodingSql);
+  auto found = pragma.Open();
+  const std::string_view name =
+      found.Step() ? found.Text(0).value_or("") : std::string_view{};
+  const auto* const encoding = std::ranges::find(
+      kEncodings, name, &decltype(kEncodings)::value_type::first);
+  if (encoding == kEncodings.end()) {
+    throw exception::UnknownPragmaValue{"encoding", name};
+  }
+
+  return encoding->second;
 }
 
 void Sqlite3::Exec(const char* sql) {

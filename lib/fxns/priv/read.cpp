@@ -23,6 +23,7 @@
 #include "../../tables/tables.hpp"
 #include "../column.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
+#include "sqlextpp/sql3/storage_class.hpp"
 
 namespace smolqlite::fxns::priv {
 
@@ -38,6 +39,22 @@ constexpr auto kChunkCaches = "smolqlite_chunk_caches";
         return MergeColumn::Options::FromJson(json).CacheSizeBytes;
       })
       .value_or(MergeColumn::Options::kDefaultCacheSizeBytes);
+}
+
+[[nodiscard]] auto ResultOf(const Chunk::Row& row,
+                            sqlextpp::TextEncoding encoding) -> Read::Result {
+  return std::visit(Overloaded{
+                        [encoding](std::string_view text) -> Read::Result {
+                          return sqlextpp::EncodedText{
+                              .Bytes = std::as_bytes(std::span{text}),
+                              .Encoding = encoding,
+                          };
+                        },
+                        [](std::span<const std::byte> blob) -> Read::Result {
+                          return sqlextpp::AnyValue{blob};
+                        },
+                    },
+                    row);
 }
 
 class GroupKey {
@@ -110,7 +127,7 @@ class ChunkCache {
       : ChunkCache(CacheSizeBytes(db, configId), db, configId) {}
 
   [[nodiscard]] auto Find(const sqlextpp::AnyValue& group, std::int64_t ord)
-      -> std::optional<Chunk::Row> {
+      -> std::optional<Read::Result> {
     if (const auto revision = Revision::Of(db_); revision != revision_) {
       extents_.Clear();
       decoded_.Clear();
@@ -135,8 +152,9 @@ class ChunkCache {
     for (const auto& extent : std::ranges::subrange{extents.begin(), later} |
                                   std::views::reverse |
                                   std::views::filter(covers)) {
-      if (const auto row = Decoded(extent.Id).Find(ord)) {
-        return row;
+      const Chunk& chunk = Decoded(extent.Id);
+      if (const auto row = chunk.Find(ord)) {
+        return ResultOf(*row, chunk.Encoding());
       }
     }
 
@@ -188,17 +206,11 @@ using ChunkCaches = std::unordered_map<std::int64_t, ChunkCache>;
 }  // namespace
 
 auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
-                      std::optional<sqlextpp::AnyValue> inlineColumn,
+                      sqlextpp::Value inlineColumn,
                       std::optional<sqlextpp::AnyValue> group,
-                      std::optional<sqlextpp::AnyValue> ord) const
-    -> std::optional<sqlextpp::AnyValue> {
-  if (!inlineColumn) {
-    return std::nullopt;
-  }
-
-  if (const auto* const blob =
-          std::get_if<std::span<const std::byte>>(&*inlineColumn);
-      blob == nullptr || !blob->empty()) {
+                      std::optional<sqlextpp::AnyValue> ord) const -> Result {
+  if (inlineColumn.Class() != sqlextpp::StorageClass::kBlob ||
+      !inlineColumn.As<std::span<const std::byte>>().empty()) {
     return inlineColumn;
   }
 
@@ -208,16 +220,11 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
   }
 
   auto db = ctx.Db();
-  const auto row = db.ClientData()
-                       .TryEmplace<ChunkCaches>(kChunkCaches)
-                       .first.try_emplace(configId, db, configId)
-                       .first->second.Find(*group, *order);
-  if (!row) {
-    return inlineColumn;
-  }
-
-  return std::visit([](auto value) -> sqlextpp::AnyValue { return value; },
-                    *row);
+  return db.ClientData()
+      .TryEmplace<ChunkCaches>(kChunkCaches)
+      .first.try_emplace(configId, db, configId)
+      .first->second.Find(*group, *order)
+      .value_or(inlineColumn);
 }
 
 }  // namespace smolqlite::fxns::priv

@@ -44,12 +44,11 @@ struct Candidate {
                                  const tables::Merged::InlineRow& row)
       -> std::optional<Candidate> {
     const auto gap = GapAt(packed, row.Order);
-    const auto value = row.Value.and_then(Chunk::Row::FromValue);
-    if (!gap || !value) {
+    if (!gap || !row.Value) {
       return std::nullopt;
     }
 
-    return Candidate{.Order = row.Order, .Gap = *gap, .Value = *value};
+    return Candidate{.Order = row.Order, .Gap = *gap, .Value = *row.Value};
   }
 };
 
@@ -113,6 +112,7 @@ Packer::Packer(tables::Merged merged, tables::Chunks chunks,
       chunks_(chunks),
       chunk_size_bytes_(options.ChunkSizeBytes),
       deadline_(options.Deadline),
+      encoding_(options.Encoding),
       zstd_(options.Level) {}
 
 void Packer::PackIdleGroups(const sqlextpp::AnyValue& counter) {
@@ -147,7 +147,7 @@ void Packer::Write(const sqlextpp::AnyValue& group,
       .Group = group,
       .Orders = orders,
       .Tier = kFirstTier,
-      .Data = Chunk::Encode(rows, zstd_),
+      .Data = Chunk::Encode(rows, encoding_, zstd_),
   });
   merged_.MarkPacked(group, orders);
 }

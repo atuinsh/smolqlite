@@ -8,6 +8,7 @@
 #include "chunk.hpp"
 #include "compressors/zstd.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/encoded_text.hpp"
 #include "tables/tables.hpp"
 
 namespace smolqlite {
@@ -18,6 +19,7 @@ class Packer {
     std::size_t ChunkSizeBytes;
     int Level;
     std::chrono::steady_clock::time_point Deadline;
+    sqlextpp::TextEncoding Encoding;
   };
 
   Packer(tables::Merged merged, tables::Chunks chunks, const Options& options);
@@ -34,6 +36,7 @@ class Packer {
   tables::Chunks chunks_;
   std::size_t chunk_size_bytes_;
   std::chrono::steady_clock::time_point deadline_;
+  sqlextpp::TextEncoding encoding_;
   ZstdCompressor zstd_;
 };
 

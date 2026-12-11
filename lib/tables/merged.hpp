@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "../chunk.hpp"
 #include "chunks.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
@@ -27,7 +28,7 @@ class Merged {
 
   struct InlineRow {
     std::int64_t Order;
-    std::optional<sqlextpp::AnyValue> Value;
+    std::optional<Chunk::Row> Value;
   };
 
   Merged(sqlextpp::Sqlite3 db, std::int64_t configId,

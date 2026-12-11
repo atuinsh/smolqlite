@@ -16,7 +16,7 @@
 #include "buffer.hpp"
 #include "compressors/compressors.hpp"
 #include "sqlextpp/exception.hpp"
-#include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/encoded_text.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
 #include "tpac/bits.hpp"
 #include "tpac/endian.hpp"
@@ -35,9 +35,6 @@ struct Chunk {
     Row() = default;
 
     Row(sqlextpp::StorageClass type, std::span<const std::byte> bytes);
-
-    [[nodiscard]] static auto FromValue(const sqlextpp::AnyValue& value)
-        -> std::optional<Row>;
 
     [[nodiscard]] auto Class() const -> sqlextpp::StorageClass;
 
@@ -61,6 +58,7 @@ struct Chunk {
 
   template <Compressor C>
   [[nodiscard]] static auto Encode(std::span<const OrderedRow> rows,
+                                   sqlextpp::TextEncoding encoding,
                                    C& compressor) -> ByteBuffer;
 
   [[nodiscard]] static constexpr auto DecodedBytes(
@@ -70,33 +68,44 @@ struct Chunk {
 
   [[nodiscard]] auto Find(std::int64_t ord) const -> std::optional<Row>;
 
+  [[nodiscard]] auto Encoding() const noexcept -> sqlextpp::TextEncoding {
+    return encoding_;
+  }
+
   [[nodiscard]] auto SizeBytes() const noexcept -> std::size_t {
     return decoded_.capacity() + (entries_.capacity() * sizeof(Entry));
   }
 
  private:
   class Header {
-    static constexpr std::size_t kReservedBytes = 12;
+    static constexpr std::size_t kReservedBytes = 11;
 
     struct Count : tpac::Member<tpac::LE<std::uint32_t>> {};
+    struct Encoding : tpac::Member<tpac::LE<std::uint8_t>> {};
     struct Reserved : tpac::Member<tpac::Opaque<kReservedBytes>> {};
 
-    using Layout = tpac::Record<Count, Reserved>;
+    using Layout = tpac::Record<Count, Encoding, Reserved>;
 
    public:
     static constexpr std::size_t kBytes = sizeof(Layout);
 
     explicit Header(std::span<const std::byte> decoded);
 
-    [[nodiscard]] static auto Encode(std::uint32_t count)
+    [[nodiscard]] static auto Encode(std::uint32_t count,
+                                     sqlextpp::TextEncoding encoding)
         -> std::array<std::byte, kBytes>;
 
     [[nodiscard]] auto EntryCount() const noexcept -> std::size_t {
       return entry_count_;
     }
 
+    [[nodiscard]] auto TextEncoding() const noexcept -> sqlextpp::TextEncoding {
+      return text_encoding_;
+    }
+
    private:
     std::size_t entry_count_;
+    sqlextpp::TextEncoding text_encoding_;
   };
 
   class Entry {
@@ -149,10 +158,12 @@ struct Chunk {
   //                      be decoding from a span of rows into a new vector,
   //                      which we'll end up compressing one more time into yet
   //                      another vector, but, for now, this is good enough.
-  [[nodiscard]] static auto Decoded(std::span<const OrderedRow> rows)
+  [[nodiscard]] static auto Decoded(std::span<const OrderedRow> rows,
+                                    sqlextpp::TextEncoding encoding)
       -> std::vector<std::byte>;
 
   ByteBuffer decoded_;
+  sqlextpp::TextEncoding encoding_;
   std::vector<Entry> entries_;
 };
 
@@ -200,9 +211,10 @@ auto Chunk::Decode(std::span<const std::byte> stored, C& compressor) -> Chunk {
 }
 
 template <Compressor C>
-auto Chunk::Encode(std::span<const OrderedRow> rows, C& compressor)
+auto Chunk::Encode(std::span<const OrderedRow> rows,
+                   sqlextpp::TextEncoding encoding, C& compressor)
     -> ByteBuffer {
-  const std::vector<std::byte> decoded = Decoded(rows);
+  const std::vector<std::byte> decoded = Decoded(rows, encoding);
   ByteBuffer stored(1 + compressor.CompressBound(decoded.size()));
   stored.front() = std::byte{kFormat};
   const auto frame = compressor.Compress(decoded, std::span{stored}.subspan(1));

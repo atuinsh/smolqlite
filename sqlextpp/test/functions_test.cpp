@@ -13,6 +13,8 @@
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/context.hpp"
+#include "sqlextpp/sql3/encoded_text.hpp"
+#include "sqlextpp/sql3/value.hpp"
 
 namespace {
 
@@ -94,7 +96,8 @@ TEMPLATE_TEST_CASE(
     Fn<std::optional<std::string_view>(std::optional<std::int64_t>)>,
     Fn<std::span<const std::byte>(sqlextpp::AnyValue)>,
     Fn<sqlextpp::AnyValue(std::optional<sqlextpp::AnyValue>)>,
-    NamedWithLength<255>, WithArity<127>) {
+    Fn<sqlextpp::EncodedText(sqlextpp::Value)>, NamedWithLength<255>,
+    WithArity<127>) {
   STATIC_REQUIRE(sqlextpp::Function<TestType>);
 }
 
@@ -103,6 +106,7 @@ TEMPLATE_TEST_CASE("Function rejects a type sqlite cannot call", "", Stateful,
                    InnocuousAndDirectOnly, NonConstCall, Overloaded,
                    Fn<std::int64_t(bool)>, Fn<std::int64_t(char)>,
                    Fn<std::int64_t(float)>, Fn<std::int64_t(std::string)>,
+                   Fn<std::int64_t(std::optional<sqlextpp::Value>)>,
                    (Fn<std::int64_t(std::int64_t, sqlextpp::Context&)>),
                    Fn<int()>, WithArity<128>) {
   STATIC_REQUIRE_FALSE(sqlextpp::Function<TestType>);

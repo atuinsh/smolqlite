@@ -9,6 +9,7 @@
 
 #include "client_data.hpp"
 #include "db_config.hpp"
+#include "encoded_text.hpp"
 #include "query.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/functions.hpp"
@@ -56,6 +57,8 @@ struct Sqlite3 {
   [[nodiscard]] auto TotalChanges() const noexcept -> std::int64_t;
 
   [[nodiscard]] auto DataVersion() const -> unsigned int;
+
+  [[nodiscard]] auto Encoding() const -> TextEncoding;
 
   void Exec(const char* sql);
 

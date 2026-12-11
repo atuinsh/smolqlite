@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <new>
 #include <optional>
 #include <span>
@@ -15,8 +16,10 @@
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/context.hpp"
+#include "sqlextpp/sql3/encoded_text.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
+#include "sqlextpp/sql3/value.hpp"
 #include "sqlextpp/testing/db.hpp"
 
 namespace {
@@ -67,6 +70,25 @@ struct EchoBlob {
 
   auto operator()(std::span<const std::byte> value) const
       -> std::span<const std::byte> {
+    return value;
+  }
+};
+
+struct AsUtf16le {
+  static constexpr sqlextpp::FunctionFlags kFunctionFlags{};
+  static constexpr auto kName = "as_utf16le";
+
+  auto operator()(std::span<const std::byte> bytes) const
+      -> sqlextpp::EncodedText {
+    return {.Bytes = bytes, .Encoding = sqlextpp::TextEncoding::kUtf16le};
+  }
+};
+
+struct EchoValue {
+  static constexpr sqlextpp::FunctionFlags kFunctionFlags{};
+  static constexpr auto kName = "echo_value";
+
+  auto operator()(sqlextpp::Value value) const -> sqlextpp::Value {
     return value;
   }
 };
@@ -155,9 +177,9 @@ void Register(const sqlextpp::testing::Db& db) {
 }
 
 void RegisterAll(const sqlextpp::testing::Db& db) {
-  Register<EchoU16, Third, EchoReal, EchoText, EmptyText, EchoBlob,
-           EchoOptionalText, Kind, ThrowsBadAlloc, ThrowsRuntimeError,
-           ThrowsInt>(db);
+  Register<EchoU16, Third, EchoReal, EchoText, EmptyText, EchoBlob, AsUtf16le,
+           EchoValue, EchoOptionalText, Kind, ThrowsBadAlloc,
+           ThrowsRuntimeError, ThrowsInt>(db);
 }
 
 }  // namespace
@@ -182,6 +204,32 @@ TEST_CASE("functions convert SQL arguments and results") {
           {"kind(X'00')", "'blob'"},
       }));
   const sqlextpp::testing::Db db;
+  RegisterAll(db);
+  CHECK(db.Eval(expr) == quoted);
+}
+
+TEST_CASE("a function returns values in their own encoding") {
+  const auto [encoding, expr,
+              quoted] = GENERATE(table<std::string_view, std::string_view,
+                                       std::string_view>({
+      {"UTF-8", "as_utf16le(X'68006900')", "'hi'"},
+      {"UTF-8", "as_utf16le(X'')", "''"},
+      {"UTF-16le", "hex(CAST(as_utf16le(X'00D84100') AS BLOB))", "'00D84100'"},
+      {"UTF-16be", "hex(CAST(as_utf16le(X'68006900') AS BLOB))", "'00680069'"},
+      {"UTF-16le", "hex(CAST(as_utf16le(X'FFFE4100') AS BLOB))", "'FFFE4100'"},
+      {"UTF-16le", "hex(CAST(as_utf16le(X'FEFF4100') AS BLOB))", "'FEFF4100'"},
+      {"UTF-16le", "hex(CAST(as_utf16le(X'FFFE') AS BLOB))", "'FFFE'"},
+      {"UTF-16le",
+       "hex(CAST(echo_value(CAST(X'00D84100' AS TEXT)) AS "
+       "BLOB))",
+       "'00D84100'"},
+      {"UTF-8", "echo_value(NULL)", "NULL"},
+      {"UTF-8", "echo_value(1.5)", "1.5"},
+      {"UTF-8", "echo_value(X'01')", "X'01'"},
+  }));
+  CAPTURE(encoding, expr);
+  const sqlextpp::testing::Db db;
+  db.Exec(std::format("PRAGMA encoding = '{}'", encoding).c_str());
   RegisterAll(db);
   CHECK(db.Eval(expr) == quoted);
 }

@@ -21,6 +21,8 @@ SQLITE_EXTENSION_INIT3
 
 namespace sqlextpp {
 
+struct Context;
+
 struct Value {
   [[nodiscard]] constexpr explicit Value(sqlite3_value* inner) noexcept
       : inner_(inner) {}
@@ -82,8 +84,10 @@ struct Value {
     }
   }
 
- private:
   [[nodiscard]] auto Class() const noexcept -> StorageClass;
+
+ private:
+  friend struct Context;
 
   void Expect(StorageClass expected) const;
 

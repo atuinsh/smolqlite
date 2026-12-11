@@ -30,6 +30,7 @@ void Service::operator()(sqlextpp::Context& ctx,
     return;
   }
 
+  const auto encoding = db.Encoding();
   const auto now = std::chrono::floor<std::chrono::milliseconds>(
       std::chrono::system_clock::now());
 
@@ -71,6 +72,7 @@ void Service::operator()(sqlextpp::Context& ctx,
             .ChunkSizeBytes = tier.ChunkSizeBytes,
             .Level = tier.Level,
             .Deadline = deadline,
+            .Encoding = encoding,
         },
     };
     packer.PackIdleGroups(idle_counter->View());

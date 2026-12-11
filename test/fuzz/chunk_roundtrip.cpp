@@ -1,6 +1,7 @@
 #include <fuzzer/FuzzedDataProvider.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -14,6 +15,7 @@
 #include "fuzz/connection.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/compressors/zstd.hpp"
+#include "sqlextpp/sql3/encoded_text.hpp"
 
 namespace {
 
@@ -64,10 +66,15 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
     });
   }
 
+  const auto encoding = fdp.PickValueInArray(std::array{
+      sqlextpp::TextEncoding::kUtf8,
+      sqlextpp::TextEncoding::kUtf16le,
+      sqlextpp::TextEncoding::kUtf16be,
+  });
   smolqlite::ZstdCompressor zstd{fdp.ConsumeIntegralInRange(1, kMaxLevel)};
   smolqlite::ByteBuffer encoded;
   try {
-    encoded = smolqlite::Chunk::Encode(rows, zstd);
+    encoded = smolqlite::Chunk::Encode(rows, encoding, zstd);
   } catch (const smolqlite::UnencodableChunk&) {
     if (!rows.empty()) {
       Violation("every non-empty chunk encodes",
@@ -78,6 +85,11 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
   }
 
   const auto chunk = smolqlite::Chunk::Decode(encoded, zstd);
+  if (chunk.Encoding() != encoding) {
+    Violation("a chunk keeps the text encoding it was encoded with",
+              std::format("{} rows", rows.size()));
+  }
+
   for (const auto& [order, stored] : model) {
     const auto row = chunk.Find(order);
     if (!row ||

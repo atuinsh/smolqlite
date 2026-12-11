@@ -2,6 +2,7 @@
 #define SQLEXTPP_TRAMPOLINE_HPP
 
 #include <sqlite3ext.h>
+#include <concepts>
 #include <cstddef>
 #include <exception>
 #include <new>
@@ -17,12 +18,16 @@ namespace sqlextpp::detail {
 
 template <typename T>
 auto ReadArgument(sqlite3_value** argv, std::size_t index) -> T {
-  try {
-    return Value{argv[index]}.As<T>();
-  } catch (const exception::TypeMismatch& err) {
-    throw exception::TypeMismatch{index + 1, err};
-  } catch (const exception::OutOfRange& err) {
-    throw exception::OutOfRange{index + 1, err};
+  if constexpr (std::same_as<T, Value>) {
+    return Value{argv[index]};
+  } else {
+    try {
+      return Value{argv[index]}.As<T>();
+    } catch (const exception::TypeMismatch& err) {
+      throw exception::TypeMismatch{index + 1, err};
+    } catch (const exception::OutOfRange& err) {
+      throw exception::OutOfRange{index + 1, err};
+    }
   }
 }
 
