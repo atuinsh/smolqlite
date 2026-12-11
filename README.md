@@ -153,16 +153,12 @@ buck2 test //...
 
 ## Validation
 
-CI runs on every pull request and push to `main`:
+`buck2 test //...` and `buck2 test -m asan_ubsan //...` run unit and E2E tests
+in CI, linting and formatting.
 
-- `buck2 test //...` and `buck2 test -m asan_ubsan //...`, on Linux and macOS. These run the unit and e2e tests, and each fuzz harness over 200 fixed-seed inputs.
-- A coverage report for Codecov, and the speed benchmarks on CodSpeed.
-
-Lint and fuzzing need manual runs:
+Fuzzing is done manually:
 
 ```sh
-buck2 bxl //bzl/lint.bxl:tidy
-buck2 bxl //bzl/lint.bxl:format
 buck2 build -m release -m libfuzzer //test/fuzz/...  # -m afl or -m afl_cmplog for AFL++
 ```
 
