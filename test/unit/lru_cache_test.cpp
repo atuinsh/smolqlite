@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <ranges>
 #include <stdexcept>
@@ -21,6 +22,23 @@ struct Item {
 struct Access {
   std::int64_t Key;
   std::size_t Bytes;
+};
+
+struct WeighedKey {
+  std::int64_t Id;
+  std::size_t Bytes;
+
+  struct Hash {
+    [[nodiscard]] auto operator()(const WeighedKey& key) const noexcept
+        -> std::size_t {
+      return std::hash<std::int64_t>{}(key.Id);
+    }
+  };
+
+  [[nodiscard]] auto operator==(const WeighedKey& other) const
+      -> bool = default;
+
+  [[nodiscard]] auto SizeBytes() const noexcept -> std::size_t { return Bytes; }
 };
 
 using Cache = smolqlite::LruCache<std::int64_t, Item>;
@@ -83,8 +101,8 @@ TEST_CASE("LruCache forgets every entry and its bytes on Clear") {
 }
 
 TEST_CASE("LruCache counts the keys it holds toward its budget") {
-  smolqlite::LruCache<std::string, Item> cache{kBudgetBytes};
-  const auto outcome = [&cache](const std::string& key) -> char {
+  smolqlite::LruCache<WeighedKey, Item, WeighedKey::Hash> cache{kBudgetBytes};
+  const auto outcome = [&cache](const WeighedKey& key) -> char {
     bool made = false;
     static_cast<void>(cache.GetOrInsert(key, [&made] -> Item {
       made = true;
@@ -93,7 +111,7 @@ TEST_CASE("LruCache counts the keys it holds toward its budget") {
     return made ? 'M' : 'H';
   };
 
-  const std::string first(kBudgetBytes, 'a');
-  const std::string second(kBudgetBytes, 'b');
+  const WeighedKey first{.Id = 1, .Bytes = kBudgetBytes};
+  const WeighedKey second{.Id = 2, .Bytes = kBudgetBytes};
   CHECK(std::string{outcome(first), outcome(second), outcome(first)} == "MMM");
 }

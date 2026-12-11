@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <functional>
 #include <list>
-#include <ranges>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -17,7 +16,7 @@ concept Weighed = requires(const V& value) {
   { value.SizeBytes() } noexcept -> std::same_as<std::size_t>;
 };
 
-template <typename K, Weighed V>
+template <typename K, Weighed V, typename Hash = std::hash<K>>
 class LruCache {
  public:
   [[nodiscard]] explicit LruCache(std::size_t budgetBytes) noexcept
@@ -61,10 +60,8 @@ class LruCache {
   static constexpr std::size_t kKeyCopies = 2;
 
   [[nodiscard]] static auto Bytes(const Entry& entry) noexcept -> std::size_t {
-    if constexpr (std::ranges::sized_range<const K>) {
-      return (kKeyCopies * std::ranges::size(entry.Key) *
-              sizeof(std::ranges::range_value_t<const K>)) +
-             entry.Value.SizeBytes();
+    if constexpr (Weighed<K>) {
+      return (kKeyCopies * entry.Key.SizeBytes()) + entry.Value.SizeBytes();
     } else {
       return entry.Value.SizeBytes();
     }
@@ -81,7 +78,7 @@ class LruCache {
   std::size_t budget_bytes_;
   std::size_t bytes_ = 0;
   std::list<Entry> entries_;
-  std::unordered_map<K, typename std::list<Entry>::iterator> index_;
+  std::unordered_map<K, typename std::list<Entry>::iterator, Hash> index_;
 };
 
 }  // namespace smolqlite

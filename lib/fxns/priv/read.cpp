@@ -5,11 +5,13 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -35,29 +37,51 @@ namespace {
       .value_or(MergeColumn::Options::kDefaultCacheSizeBytes);
 }
 
-[[nodiscard]] auto GroupKey(const sqlextpp::AnyValue& group) -> std::string {
-  auto key = std::string(1, static_cast<char>(group.index()));
-  std::visit(
-      Overloaded{
-          [&key](std::int64_t integer) -> void {
-            key.append_range(
-                std::bit_cast<std::array<char, sizeof integer>>(integer));
-          },
-          [&key](double real) -> void {
-            key.append_range(
-                std::bit_cast<std::array<char, sizeof real>>(real));
-          },
-          [&key](std::string_view text) -> void { key.append(text); },
-          [&key](std::span<const std::byte> blob) -> void {
-            key.append_range(blob |
-                             std::views::transform([](std::byte byte) -> char {
-                               return static_cast<char>(byte);
-                             }));
-          },
-      },
-      group);
-  return key;
-}
+class GroupKey {
+ public:
+  struct Hash {
+    [[nodiscard]] auto operator()(const GroupKey& key) const noexcept
+        -> std::size_t {
+      return std::hash<std::string>{}(key.bytes_);
+    }
+  };
+
+  [[nodiscard]] static auto Of(const sqlextpp::AnyValue& group) -> GroupKey {
+    auto bytes = std::string(1, static_cast<char>(group.index()));
+    std::visit(
+        Overloaded{
+            [&bytes](std::int64_t integer) -> void {
+              bytes.append_range(
+                  std::bit_cast<std::array<char, sizeof integer>>(integer));
+            },
+            [&bytes](double real) -> void {
+              bytes.append_range(
+                  std::bit_cast<std::array<char, sizeof real>>(real));
+            },
+            [&bytes](std::string_view text) -> void { bytes.append(text); },
+            [&bytes](std::span<const std::byte> blob) -> void {
+              bytes.append_range(
+                  blob | std::views::transform([](std::byte byte) -> char {
+                    return static_cast<char>(byte);
+                  }));
+            },
+        },
+        group);
+    return GroupKey{std::move(bytes)};
+  }
+
+  [[nodiscard]] auto operator==(const GroupKey& other) const -> bool = default;
+
+  [[nodiscard]] auto SizeBytes() const noexcept -> std::size_t {
+    return bytes_.size();
+  }
+
+ private:
+  [[nodiscard]] explicit GroupKey(std::string bytes)
+      : bytes_(std::move(bytes)) {}
+
+  std::string bytes_;
+};
 
 struct GroupExtents {
   std::vector<tables::Chunks::Extent> Chunks;
@@ -83,7 +107,7 @@ class ChunkCache {
 
     const auto& extents =
         extents_
-            .GetOrInsert(GroupKey(group),
+            .GetOrInsert(GroupKey::Of(group),
                          [this, &group] -> GroupExtents {
                            return {.Chunks = chunks_.Extents(group)};
                          })
@@ -142,7 +166,7 @@ class ChunkCache {
   tables::Chunks chunks_;
   std::int64_t config_id_;
   std::int64_t changes_;
-  LruCache<std::string, GroupExtents> extents_;
+  LruCache<GroupKey, GroupExtents, GroupKey::Hash> extents_;
   LruCache<std::int64_t, Chunk> decoded_;
   ZstdCompressor zstd_;
 };
