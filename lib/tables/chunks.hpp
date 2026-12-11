@@ -44,6 +44,11 @@ class Chunks {
   [[nodiscard]] auto Data(std::int64_t chunkId) const
       -> sqlextpp::Select<std::span<const std::byte>>;
 
+  [[nodiscard]] auto Newest() const
+      -> sqlextpp::Select<std::span<const std::byte>>;
+
+  [[nodiscard]] auto StoredBytes() const -> std::int64_t;
+
   [[nodiscard]] auto Extents(const sqlextpp::AnyValue& group) const
       -> std::vector<Extent>;
 

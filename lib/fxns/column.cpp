@@ -24,6 +24,7 @@
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/config.hpp"
 #include "smolqlite/tables/dead.hpp"
+#include "smolqlite/tables/dictionaries.hpp"
 #include "smolqlite/tables/merged.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/context.hpp"
@@ -520,6 +521,7 @@ void MergeColumn::operator()(
   const auto chunks = tables::Chunks::Create(db, config_id);
   const auto dead = tables::Dead::Create(db, config_id);
   static_cast<void>(tables::Checkpoints::Create(db, config_id));
+  tables::Dictionaries{db, config_id}.Create();
 
   db.Exec(std::format("ALTER TABLE main.{} ADD COLUMN {}{}{} GENERATED ALWAYS "
                       "AS (_smolqlite_read({}, {}, {}, {})) VIRTUAL",

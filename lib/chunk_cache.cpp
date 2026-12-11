@@ -16,7 +16,9 @@
 #include <variant>
 
 #include "algos.hpp"
+#include "buffer.hpp"
 #include "chunk.hpp"
+#include "compressors/zstd.hpp"
 #include "fxns/column.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/client_data.hpp"
@@ -24,6 +26,7 @@
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "tables/chunks.hpp"
 #include "tables/config.hpp"
+#include "tables/dictionaries.hpp"
 
 namespace smolqlite {
 
@@ -82,7 +85,14 @@ ChunkCache::ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
       config_id_(configId),
       seen_writes_(SeenWrites::Of(db)),
       extents_(budgetBytes),
-      decoded_(budgetBytes) {}
+      decoded_(budgetBytes),
+      zstd_([dictionaries = tables::Dictionaries{db, configId}](
+                std::uint32_t dictionaryId) -> std::optional<ZstdDictionary> {
+        return dictionaries.Find(dictionaryId)
+            .transform([](ByteBuffer bytes) -> ZstdDictionary {
+              return ZstdDictionary{std::move(bytes)};
+            });
+      }) {}
 
 auto ChunkCache::Of(sqlextpp::Sqlite3 db, std::int64_t configId)
     -> std::optional<ChunkCache&> {

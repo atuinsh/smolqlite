@@ -10,15 +10,19 @@
 #include <ranges>
 #include <span>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "algos.hpp"
+#include "buffer.hpp"
 #include "chunk.hpp"
 #include "chunk_cache.hpp"
+#include "compressors/zstd.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "tables/chunks.hpp"
 #include "tables/dead.hpp"
+#include "tables/dictionaries.hpp"
 #include "tables/merged.hpp"
 
 namespace sqlextpp {
@@ -30,6 +34,28 @@ namespace smolqlite {
 namespace {
 
 constexpr std::int64_t kFirstTier = 0;
+constexpr std::size_t kDictionaryBytes = 112UZ * 1024;
+constexpr std::size_t kStoredBytesBeforeTraining = 1024UZ * 1024;
+constexpr std::size_t kSampleBytes = 4UZ * 1024 * 1024;
+
+[[nodiscard]] auto NewestChunks(const tables::Chunks& chunks,
+                                ZstdCompressor& zstd, std::size_t budgetBytes)
+    -> std::vector<ByteBuffer> {
+  std::vector<ByteBuffer> decoded;
+  std::size_t bytes = 0;
+  for (const auto stored : chunks.Newest()) {
+    if (bytes >= budgetBytes) {
+      break;
+    }
+
+    auto chunk = Chunk::Decompress(stored, zstd);
+    chunk.resize(std::min(chunk.size(), budgetBytes - bytes));
+    bytes += chunk.size();
+    decoded.push_back(std::move(chunk));
+  }
+
+  return decoded;
+}
 
 [[nodiscard]] auto GapAt(std::span<const tables::Chunks::Range> packed,
                          std::int64_t order) -> std::optional<std::ptrdiff_t> {
@@ -123,10 +149,12 @@ class PendingChunk {
 }  // namespace
 
 Packer::Packer(tables::Merged merged, tables::Chunks chunks, tables::Dead dead,
-               ChunkCache& cache, const Options& options)
+               tables::Dictionaries dictionaries, ChunkCache& cache,
+               const Options& options)
     : merged_(std::move(merged)),
       chunks_(chunks),
       dead_(dead),
+      dictionaries_(dictionaries),
       cache_(cache),
       chunk_size_bytes_(options.ChunkSizeBytes),
       deadline_(options.Deadline),
@@ -160,16 +188,62 @@ void Packer::Write(const sqlextpp::AnyValue& group,
       .First = rows.front().Order,
       .Last = rows.back().Order,
   };
+  const auto training = training_.has_value() ? *training_ : Load();
   auto chunk = Chunk::Of(rows);
+  const auto data = chunk.Encode(zstd_);
   const auto chunk_id = chunks_.Insert({
       .Group = group,
       .Orders = orders,
       .Tier = kFirstTier,
-      .Data = chunk.Encode(zstd_),
+      .Data = data,
   });
   cache_.Remember(chunk_id, std::move(chunk));
   merged_.MarkPacked(group, orders);
   dead_.Forget(group, orders);
+  training_ = Wrote(training, data.size());
+}
+
+auto Packer::Load() -> Training {
+  dictionaries_.Create();
+  auto trained = dictionaries_.Trained();
+  if (!trained) {
+    return Counting{static_cast<std::size_t>(chunks_.StoredBytes())};
+  }
+
+  zstd_.LoadDictionary(ZstdDictionary{*std::move(trained)});
+  return Settled{};
+}
+
+auto Packer::Wrote(Training training, std::size_t storedBytes) -> Training {
+  return std::visit(Overloaded{
+                        [](Settled settled) -> Training { return settled; },
+                        [this, storedBytes](Counting counting) -> Training {
+                          const std::size_t stored =
+                              counting.StoredBytes + storedBytes;
+                          if (stored < kStoredBytesBeforeTraining) {
+                            return Counting{stored};
+                          }
+
+                          Train();
+                          return Settled{};
+                        },
+                    },
+                    training);
+}
+
+void Packer::Train() {
+  const auto samples = NewestChunks(chunks_, zstd_, kSampleBytes);
+  const auto spans =
+      samples |
+      std::views::transform(
+          [](const ByteBuffer& sample) -> std::span<const std::byte> {
+            return sample;
+          }) |
+      std::ranges::to<std::vector>();
+  if (const auto dictionary = ZstdDictionary::Train(spans, kDictionaryBytes)) {
+    dictionaries_.Insert(dictionary->Id(), dictionary->Bytes());
+    zstd_.LoadDictionary(*dictionary);
+  }
 }
 
 }  // namespace smolqlite
