@@ -22,7 +22,8 @@ TEST_CASE("smolqlite_service prepares the chunk insert once across groups") {
   db.CreateTable("t");
   db.Exec(
       "INSERT INTO t (grp, ord, body) VALUES "
-      "('a', 1, zeroblob(4096)), ('a', 2, 'second'), (x'61', 1, 'third')");
+      "('a', 1, zeroblob(4096)), ('a', 2, printf('%.64c', 's')), (x'61', 1, "
+      "printf('%.64c', 't'))");
   db.Merge("t", {kPackAll});
 
   // SQLite calls the authorizer when it compiles a statement.
@@ -45,9 +46,11 @@ TEST_CASE("smolqlite_service prepares the chunk insert once across groups") {
       db.Int(
           "SELECT body IS zeroblob(4096) FROM t WHERE grp = 'a' AND ord = 1") ==
       1);
-  CHECK(db.Eval("(SELECT body FROM t WHERE grp = 'a' AND ord = 2)") ==
-        "'second'");
-  CHECK(db.Eval("(SELECT body FROM t WHERE grp = x'61')") == "'third'");
+  CHECK(db.Eval("(SELECT body = printf('%.64c', 's') FROM t WHERE grp = 'a' "
+                "AND ord = 2)") == "1");
+  CHECK(db.Eval(
+            "(SELECT body = printf('%.64c', 't') FROM t WHERE grp = x'61')") ==
+        "1");
 }
 
 TEST_CASE("smolqlite_service prepares the chunk delete once across groups") {
@@ -56,7 +59,8 @@ TEST_CASE("smolqlite_service prepares the chunk delete once across groups") {
   db.CreateTable("t");
   db.Exec(
       "INSERT INTO t (grp, ord, body) VALUES "
-      "('a', 1, 'first'), ('b', 1, 'second'), ('c', 1, 'third')");
+      "('a', 1, printf('%.64c', 'f')), ('b', 1, printf('%.64c', 's')), ('c', "
+      "1, printf('%.64c', 't'))");
   db.Merge("t",
            {kPackAll, {std::chrono::days{1}, kPackAll.ChunkSizeBytes(), 1}});
   db.Service();
@@ -79,8 +83,9 @@ TEST_CASE("smolqlite_service prepares the chunk delete once across groups") {
 
   CHECK(deletes == 1);
   CHECK(db.Int("SELECT count(*) FROM _smolqlite_1_chunks WHERE tier = 1") == 3);
-  CHECK(db.Eval("(SELECT group_concat(body, ' ' ORDER BY grp) FROM t)") ==
-        "'first second third'");
+  CHECK(db.Eval("(SELECT group_concat(body, ' ' ORDER BY grp) = "
+                "printf('%.64c', 'f') || ' ' || printf('%.64c', 's') || ' ' || "
+                "printf('%.64c', 't') FROM t)") == "1");
 }
 
 TEST_CASE("a write to a database another connection is writing fails busy") {
@@ -103,11 +108,14 @@ TEST_CASE(
   const smolqlite::sqlutils::Db db{"file:/service_settled_test?vfs=memdb"};
   db.CreateTable("t");
   db.Merge("t", {kPackAll});
-  db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, 'first')");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, printf('%.64c', "
+      "'f'))");
   db.Service();
   const smolqlite::sqlutils::Db writer{"file:/service_settled_test?vfs=memdb"};
   writer.Exec(
-      "INSERT INTO t (grp, ord, body_inline) VALUES ('h', 1, 'second')");
+      "INSERT INTO t (grp, ord, body_inline) VALUES ('h', 1, printf('%.64c', "
+      "'s'))");
 
   db.Service();
   CHECK(db.Eval("(SELECT count(*) FROM t WHERE body_inline IS NOT x'')") ==
@@ -120,7 +128,7 @@ TEST_CASE("smolqlite_service resumes an interrupted pass without new writes") {
   db.Merge("t", {kPackAll});
   db.Exec(
       "INSERT INTO t (grp, ord, body_inline) VALUES "
-      "('a', 1, 'first'), ('b', 1, 'second')");
+      "('a', 1, printf('%.64c', 'f')), ('b', 1, printf('%.64c', 's'))");
 
   db.Exec("SELECT smolqlite_service(0)");
   REQUIRE(db.Int("SELECT count(*) FROM t WHERE body_inline IS x''") == 1);
@@ -133,11 +141,17 @@ TEST_CASE("smolqlite_service packs again after its pass is rolled back") {
   const smolqlite::sqlutils::Db db;
   db.CreateTable("t");
   db.Merge("t", {kPackAll});
-  db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, 'kept')");
-  db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES ('h', 1, 'deleted')");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, printf('%.64c', "
+      "'k'))");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body_inline) VALUES ('h', 1, printf('%.64c', "
+      "'d'))");
   db.Service();
   db.Exec("DELETE FROM t WHERE grp = 'h'");
-  db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES ('k', 1, 'loose')");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body_inline) VALUES ('k', 1, printf('%.64c', "
+      "'l'))");
   db.Exec("BEGIN");
   db.Service();
   db.Exec("ROLLBACK");

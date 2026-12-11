@@ -99,8 +99,15 @@ void PackThrough(const Db& db, std::size_t tier) {
       tier == 0 ? std::string{kInline} : std::format(kBelowTier, tier);
   auto pending = db.Int(remaining);
   while (pending > 0) {
+    // A pass without writes since the last one is skipped, and rows left inline
+    // before a dictionary was trained are due again.
+    db.Exec("UPDATE _smolqlite_1_checkpoints SET time_ms = time_ms");
     db.Service();
     const auto next = db.Int(remaining);
+    // Rows that a chunk would not shrink stay inline.
+    if (next == pending && tier == 0) {
+      return;
+    }
     if (next >= pending) {
       throw std::runtime_error{std::format("no progress toward tier {}", tier)};
     }
@@ -185,8 +192,7 @@ auto MeasurePromotions(const std::filesystem::path& dataset, Writer& writer)
 
         PackThrough(db, static_cast<std::size_t>(index));
         const auto chunks = db.Int("SELECT count(*) FROM _smolqlite_1_chunks");
-        if (chunks == 0 ||
-            db.Int(std::format(
+        if (db.Int(std::format(
                 "SELECT count(*) FROM _smolqlite_1_chunks WHERE tier != {}",
                 index)) != 0) {
           throw std::runtime_error{

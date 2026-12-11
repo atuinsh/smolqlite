@@ -24,7 +24,10 @@ class ColumnDictionary {
 
   void DropUnused(const tables::Chunks& chunks);
   void Removed(std::size_t bytes);
-  void Wrote(const tables::Chunks& chunks, std::size_t bytes);
+
+  /// Returns whether the write was the one that trained a dictionary.
+  [[nodiscard]] auto Wrote(const tables::Chunks& chunks, std::size_t bytes)
+      -> bool;
 
  private:
   tables::Dictionaries dictionaries_;

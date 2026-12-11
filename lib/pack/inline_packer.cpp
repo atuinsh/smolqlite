@@ -16,7 +16,6 @@
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/merged.hpp"
-#include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/owned_value.hpp"
 
 namespace smolqlite::pack {
@@ -38,19 +37,21 @@ namespace {
 
 auto InlinePacker::PackIdleGroups(const tables::Checkpoints::Checkpoint& cutoff)
     -> bool {
-  return std::ranges::all_of(pass_.Merged.IdleGroups(cutoff.Counter.View()),
-                             [&](const sqlextpp::AnyValue& group) -> bool {
-                               return PackGroup(group, cutoff);
-                             });
+  return std::ranges::all_of(
+      pass_.Merged.IdleGroups(cutoff.Counter.View()),
+      [&](const tables::Merged::IdleGroup& idle) -> bool {
+        return PackGroup(idle, cutoff);
+      });
 }
 
-auto InlinePacker::PackGroup(const sqlextpp::AnyValue& group,
+auto InlinePacker::PackGroup(const tables::Merged::IdleGroup& idle,
                              const tables::Checkpoints::Checkpoint& cutoff)
     -> bool {
+  const auto& group = idle.Group;
   const auto packed = pass_.ChunkQueries().Ranges(group);
   auto& merged = pass_.MergedQueries();
   auto candidates =
-      merged.InlineRows(group) |
+      merged.InlineRows(idle) |
       std::views::transform([&](const tables::Merged::InlineRow& row)
                                 -> std::optional<ChunkBuilder::Row> {
         const auto gap = GapAt(packed, row.Order);
@@ -68,14 +69,27 @@ auto InlinePacker::PackGroup(const sqlextpp::AnyValue& group,
         };
       });
 
-  return std::ranges::all_of(Batched(candidates, writer_.NewChunk()),
-                             [&](const ChunkBuilder& chunk) -> bool {
-                               writer_.Write(group, chunk);
-                               merged.MarkPacked(group, chunk.Orders());
-                               pass_.DeadQueries().Forget(group,
-                                                          chunk.Orders());
-                               return !pass_.Expired();
-                             });
+  bool rejected = false;
+  std::int64_t reached = tables::Merged::kEveryOrder;
+  const bool finished =
+      std::ranges::all_of(Batched(candidates, writer_.NewChunk()),
+                          [&](const ChunkBuilder& chunk) -> bool {
+                            const auto orders = chunk.Orders();
+                            if (writer_.WriteIfSmaller(group, chunk)) {
+                              merged.MarkPacked(group, orders);
+                              pass_.DeadQueries().Forget(group, orders);
+                            } else {
+                              rejected = true;
+                            }
+
+                            reached = orders.Last;
+                            return !pass_.Expired();
+                          });
+  if (rejected) {
+    merged.MarkTried(group, finished ? tables::Merged::kEveryOrder : reached);
+  }
+
+  return finished;
 }
 
 }  // namespace smolqlite::pack

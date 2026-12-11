@@ -39,6 +39,10 @@ class ChunkBuilder {
     return {.First = rows_.front().Order, .Last = rows_.back().Order};
   }
 
+  [[nodiscard]] auto ValueBytes() const noexcept -> std::size_t {
+    return bytes_.size();
+  }
+
   [[nodiscard]] auto IdleSince() const noexcept { return idle_since_; }
 
   [[nodiscard]] auto Build() const -> Chunk;

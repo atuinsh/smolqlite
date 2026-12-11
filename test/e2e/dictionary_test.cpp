@@ -152,8 +152,10 @@ TEST_CASE("flushing midway through a source counts only surviving bytes") {
   // 300 + 300 | 160 + 160. The first flush splits the middle source.
   db.Exec(R"(
     INSERT INTO plain VALUES
-        (1, 1, randomblob(300 * 1024)), (1, 2, randomblob(300 * 1024)),
-        (1, 3, randomblob(160 * 1024)), (1, 4, randomblob(160 * 1024));
+        (1, 1, CAST(randomblob(292 * 1024) || zeroblob(8192) AS BLOB)),
+        (1, 2, CAST(randomblob(292 * 1024) || zeroblob(8192) AS BLOB)),
+        (1, 3, CAST(randomblob(152 * 1024) || zeroblob(8192) AS BLOB)),
+        (1, 4, CAST(randomblob(152 * 1024) || zeroblob(8192) AS BLOB));
     INSERT INTO merged (grp, ord, body_inline) SELECT * FROM plain)");
   db.Service();
   REQUIRE(db.Int("SELECT count(*) FROM _smolqlite_1_chunks") == 3);
@@ -172,7 +174,8 @@ TEST_CASE("a single large chunk supplies multiple training samples") {
   db.Merge("merged", {kFresh});
 
   db.Exec(R"(
-    INSERT INTO plain VALUES(0, 0, randomblob(5 * 1024 * 1024));
+    INSERT INTO plain VALUES
+        (0, 0, CAST(randomblob(5 * 1024 * 1024) || zeroblob(8192) AS BLOB));
     INSERT INTO merged (grp, ord, body_inline) SELECT * FROM plain)");
   db.Service();
   REQUIRE(db.Int(kDictionaryCount) == 1);
