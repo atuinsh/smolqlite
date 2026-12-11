@@ -37,7 +37,7 @@ CREATE INDEX main.{0}_tier
 constexpr std::string_view kDataSql = "SELECT data FROM main.{0} WHERE id = ?1";
 
 constexpr std::string_view kExtentsSql = R"(
-SELECT id, first_ord, last_ord, tier FROM main.{0}
+SELECT id, first_ord, last_ord, tier, idle_since_ms FROM main.{0}
  WHERE grp = ?1 ORDER BY first_ord, id)";
 
 constexpr std::string_view kInsertSql = R"(
@@ -98,6 +98,9 @@ auto Chunks::Extents(const sqlextpp::AnyValue& group) const
                .Id = row.Int(0),
                .Orders = {.First = row.Int(1), .Last = row.Int(2)},
                .Tier = row.Int(3),
+               .IdleSince =
+                   std::chrono::sys_time<std::chrono::milliseconds>{
+                       std::chrono::milliseconds{row.Int(4)}},
            };
          }) |
          std::ranges::to<std::vector>();

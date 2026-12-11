@@ -36,8 +36,7 @@ class Packer {
   [[nodiscard]] auto PackGroup(const sqlextpp::AnyValue& group, Time idleSince)
       -> bool;
 
-  [[nodiscard]] auto PromoteGroup(const sqlextpp::AnyValue& group,
-                                  Time idleSince) -> bool;
+  [[nodiscard]] auto PromoteGroup(const sqlextpp::AnyValue& group) -> bool;
 
   void Write(const sqlextpp::AnyValue& group, Time idleSince,
              std::span<const Chunk::OrderedRow> rows);

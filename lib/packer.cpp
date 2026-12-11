@@ -169,19 +169,23 @@ auto Packer::PackGroup(const sqlextpp::AnyValue& group, Time idleSince)
 void Packer::PromoteIdleGroups(const Idle& idle) {
   for (const auto source : std::views::iota(std::int64_t{0}, tier_)) {
     for (const auto& group : merged_.IdleGroupsInTier(source, idle)) {
-      if (!PromoteGroup(group, idle.Since)) {
+      if (!PromoteGroup(group)) {
         return;
       }
     }
   }
 }
 
-auto Packer::PromoteGroup(const sqlextpp::AnyValue& group, Time idleSince)
-    -> bool {
+auto Packer::PromoteGroup(const sqlextpp::AnyValue& group) -> bool {
   const auto extents = chunks_.Extents(group);
   const auto below = [this](const tables::Chunks::Extent& extent) -> bool {
     return extent.Tier < tier_;
   };
+  const auto idle_since = std::ranges::fold_left(
+      extents | std::views::filter(below) |
+          std::views::transform(&tables::Chunks::Extent::IdleSince),
+      Time::min(),
+      [](Time newest, Time since) -> Time { return std::max(newest, since); });
   const auto kept = extents | std::views::filter(std::not_fn(below)) |
                     std::views::transform(&tables::Chunks::Extent::Orders) |
                     std::ranges::to<std::vector>();
@@ -196,7 +200,7 @@ auto Packer::PromoteGroup(const sqlextpp::AnyValue& group, Time idleSince)
     for (const auto& row : chunk.Rows() | std::views::filter(live)) {
       const auto candidate = Candidate::Promoted(kept, row);
       if (!pending.Accepts(candidate)) {
-        Write(group, idleSince, pending.Rows());
+        Write(group, idle_since, pending.Rows());
         pending = PendingChunk{chunk_size_bytes_};
       }
 
@@ -211,7 +215,7 @@ auto Packer::PromoteGroup(const sqlextpp::AnyValue& group, Time idleSince)
   }
 
   if (!pending.Empty()) {
-    Write(group, idleSince, pending.Rows());
+    Write(group, idle_since, pending.Rows());
   }
 
   return std::chrono::steady_clock::now() < deadline_;

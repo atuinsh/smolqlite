@@ -27,6 +27,7 @@ class Chunks {
     std::int64_t Id;
     Range Orders;
     std::int64_t Tier;
+    std::chrono::sys_time<std::chrono::milliseconds> IdleSince;
   };
 
   struct Entry {

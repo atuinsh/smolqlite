@@ -215,6 +215,22 @@ TEST_CASE("promotion that runs out of time resumes on the next pass") {
   CHECK(sessions.Mismatches() == std::nullopt);
 }
 
+TEST_CASE("promotion cut short by time keeps a group due for the last tier") {
+  const Sessions sessions{{kFresh, kWeek, kQuarter}};
+  sessions.Write(kInsertLongSessionsSql);
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime - std::chrono::days{1});
+  sessions.Service();
+  sessions.Pass(kQuarter.IdleTime - kWeek.IdleTime + std::chrono::days{1});
+  static_cast<void>(sessions.Eval("smolqlite_service(0)"));
+  CHECK(sessions.Eval("(SELECT group_concat(DISTINCT tier ORDER BY tier) "
+                      "FROM _smolqlite_1_chunks)") == "'0,1,2'");
+
+  sessions.Service();
+  CHECK(sessions.Tiers() == "'a:2,2 b:2'");
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
 TEST_CASE("promotion leaves chunks already in its tier alone") {
   const Sessions sessions{{kFresh, kWeek}};
   sessions.Write(kInsertSessionsSql);
