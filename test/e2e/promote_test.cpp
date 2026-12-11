@@ -78,7 +78,9 @@ class Sessions final {
 
   void Pass(std::chrono::milliseconds elapsed) const {
     db_.Exec(std::format("UPDATE _smolqlite_1_checkpoints "
-                         "SET time_ms = time_ms - {}",
+                         "SET time_ms = time_ms - {0};"
+                         "UPDATE _smolqlite_1_chunks "
+                         "SET idle_since_ms = idle_since_ms - {0}",
                          elapsed.count())
                  .c_str());
   }
@@ -171,6 +173,20 @@ TEST_CASE("promotion waits for a newer row that is not packed yet") {
   CHECK(sessions.Mismatches() == std::nullopt);
 }
 
+TEST_CASE("promotion goes ahead once the newest rows are deleted") {
+  const Sessions sessions{{kFresh, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  sessions.Write("DELETE FROM {0} WHERE grp = 'b'");
+  sessions.Service();
+  CHECK(sessions.Tiers() == "'a:0,0 b:0,0'");
+
+  sessions.Pass(kWeek.IdleTime);
+  sessions.Service();
+  CHECK(sessions.Tiers() == "'a:1'");
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
 TEST_CASE("a group idle past every tier moves straight to the last one") {
   const Sessions sessions{{kFresh, kWeek, kQuarter}};
   sessions.Write(kInsertSessionsSql);
@@ -243,7 +259,7 @@ TEST_CASE("promotion refuses a group whose chunks overlap") {
   sessions.Service();
   sessions.Exec(
       "INSERT INTO _smolqlite_1_chunks "
-      "(grp, first_ord, last_ord, tier, idle_counter, data) "
+      "(grp, first_ord, last_ord, tier, idle_since_ms, data) "
       "VALUES ('a', 10, 12, 1, 0, x'')");
   sessions.Pass(kWeek.IdleTime);
   CHECK_THROWS_WITH(

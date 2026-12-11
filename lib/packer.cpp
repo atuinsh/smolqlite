@@ -163,17 +163,17 @@ Packer::Packer(tables::Merged merged, tables::Chunks chunks, tables::Dead dead,
       encoding_(options.Encoding),
       zstd_(options.Level) {}
 
-auto Packer::PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass {
-  return std::ranges::all_of(merged_.IdleGroups(counter),
+auto Packer::PackIdleGroups(const Idle& idle) -> Pass {
+  return std::ranges::all_of(merged_.IdleGroups(idle.Counter),
                              [&](const sqlextpp::AnyValue& group) -> bool {
-                               return PackGroup(group, counter);
+                               return PackGroup(group, idle.Since);
                              })
              ? Pass::kFinished
              : Pass::kOutOfTime;
 }
 
-auto Packer::PackGroup(const sqlextpp::AnyValue& group,
-                       const sqlextpp::AnyValue& counter) -> bool {
+auto Packer::PackGroup(const sqlextpp::AnyValue& group, Time idleSince)
+    -> bool {
   const auto packed = chunks_.Ranges(group);
   auto rows = merged_.InlineRows(group);
   auto candidates = rows | std::views::transform(std::bind_front(
@@ -184,17 +184,17 @@ auto Packer::PackGroup(const sqlextpp::AnyValue& group,
       [&](const PendingChunk& chunk) -> bool {
         const auto rows = chunk.Rows();
         const auto orders = OrdersOf(rows);
-        Write(group, counter, rows);
+        Write(group, idleSince, rows);
         merged_.MarkPacked(group, orders);
         dead_.Forget(group, orders);
         return std::chrono::steady_clock::now() < deadline_;
       });
 }
 
-auto Packer::PromoteIdleGroups(const sqlextpp::AnyValue& counter) -> Pass {
+auto Packer::PromoteIdleGroups(const Idle& idle) -> Pass {
   for (const auto source : std::views::iota(std::int64_t{0}, tier_)) {
-    for (const auto& group : merged_.IdleGroupsInTier(counter, source)) {
-      if (!PromoteGroup(group.View(), counter)) {
+    for (const auto& group : merged_.IdleGroupsInTier(source, idle)) {
+      if (!PromoteGroup(group.View(), idle.Since)) {
         return Pass::kOutOfTime;
       }
     }
@@ -203,8 +203,8 @@ auto Packer::PromoteIdleGroups(const sqlextpp::AnyValue& counter) -> Pass {
   return Pass::kFinished;
 }
 
-auto Packer::PromoteGroup(const sqlextpp::AnyValue& group,
-                          const sqlextpp::AnyValue& counter) -> bool {
+auto Packer::PromoteGroup(const sqlextpp::AnyValue& group, Time idleSince)
+    -> bool {
   const auto extents = chunks_.Extents(group);
   const auto below = [this](const tables::Chunks::Extent& extent) -> bool {
     return extent.Tier < tier_;
@@ -223,7 +223,7 @@ auto Packer::PromoteGroup(const sqlextpp::AnyValue& group,
     for (const auto& row : chunk.Rows() | std::views::filter(live)) {
       const auto candidate = Candidate::Promoted(kept, row);
       if (!pending.Accepts(candidate)) {
-        Write(group, counter, pending.Rows());
+        Write(group, idleSince, pending.Rows());
         pending = PendingChunk{chunk_size_bytes_, encoding_};
       }
 
@@ -238,21 +238,20 @@ auto Packer::PromoteGroup(const sqlextpp::AnyValue& group,
   }
 
   if (!pending.Empty()) {
-    Write(group, counter, pending.Rows());
+    Write(group, idleSince, pending.Rows());
   }
 
   return std::chrono::steady_clock::now() < deadline_;
 }
 
-void Packer::Write(const sqlextpp::AnyValue& group,
-                   const sqlextpp::AnyValue& counter,
+void Packer::Write(const sqlextpp::AnyValue& group, Time idleSince,
                    std::span<const Chunk::OrderedRow> rows) {
   auto chunk = Chunk::Of(rows);
   const auto chunk_id = chunks_.Insert({
       .Group = group,
       .Orders = OrdersOf(rows),
       .Tier = tier_,
-      .IdleCounter = counter,
+      .IdleSince = idleSince,
       .Data = chunk.Encode(zstd_),
   });
   cache_.Remember(chunk_id, std::move(chunk));

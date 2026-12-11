@@ -36,19 +36,21 @@ class Packer {
   Packer(tables::Merged merged, tables::Chunks chunks, tables::Dead dead,
          ChunkCache& cache, const Options& options);
 
-  [[nodiscard]] auto PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass;
+  using Idle = tables::Merged::Idle;
+  using Time = std::chrono::sys_time<std::chrono::milliseconds>;
 
-  [[nodiscard]] auto PromoteIdleGroups(const sqlextpp::AnyValue& counter)
-      -> Pass;
+  [[nodiscard]] auto PackIdleGroups(const Idle& idle) -> Pass;
+
+  [[nodiscard]] auto PromoteIdleGroups(const Idle& idle) -> Pass;
 
  private:
-  [[nodiscard]] auto PackGroup(const sqlextpp::AnyValue& group,
-                               const sqlextpp::AnyValue& counter) -> bool;
+  [[nodiscard]] auto PackGroup(const sqlextpp::AnyValue& group, Time idleSince)
+      -> bool;
 
   [[nodiscard]] auto PromoteGroup(const sqlextpp::AnyValue& group,
-                                  const sqlextpp::AnyValue& counter) -> bool;
+                                  Time idleSince) -> bool;
 
-  void Write(const sqlextpp::AnyValue& group, const sqlextpp::AnyValue& counter,
+  void Write(const sqlextpp::AnyValue& group, Time idleSince,
              std::span<const Chunk::OrderedRow> rows);
 
   tables::Merged merged_;

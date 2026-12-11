@@ -29,12 +29,12 @@ CREATE TABLE main.{0}(
   first_ord INTEGER NOT NULL,
   last_ord INTEGER NOT NULL,
   tier INTEGER NOT NULL,
-  idle_counter NOT NULL,
+  idle_since_ms INTEGER NOT NULL,
   data BLOB NOT NULL);
 CREATE INDEX main.{0}_grp
   ON {0}(grp, first_ord);
 CREATE INDEX main.{0}_tier
-  ON {0}(tier, idle_counter);)";
+  ON {0}(tier, idle_since_ms);)";
 
 constexpr std::string_view kExistsSql =
     "SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = ?1";
@@ -46,7 +46,7 @@ SELECT id, first_ord, last_ord, tier FROM main.{0}
  WHERE grp = ?1 ORDER BY first_ord, id)";
 
 constexpr std::string_view kInsertSql = R"(
-INSERT INTO main.{0}(grp, first_ord, last_ord, tier, idle_counter, data)
+INSERT INTO main.{0}(grp, first_ord, last_ord, tier, idle_since_ms, data)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
 RETURNING id)";
 
@@ -128,9 +128,9 @@ auto Chunks::Ranges(const sqlextpp::AnyValue& group) const
 
 auto Chunks::Insert(const Entry& entry) -> std::int64_t {
   auto insert = db_.Prepare(std::format(kInsertSql, Name()));
-  auto inserted =
-      insert.Open(entry.Group, entry.Orders.First, entry.Orders.Last,
-                  entry.Tier, entry.IdleCounter, entry.Data);
+  auto inserted = insert.Open(
+      entry.Group, entry.Orders.First, entry.Orders.Last, entry.Tier,
+      entry.IdleSince.time_since_epoch().count(), entry.Data);
   if (!inserted.Step()) {
     throw sqlextpp::exception::Internal{};
   }

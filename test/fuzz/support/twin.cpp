@@ -991,7 +991,7 @@ auto Twin::DecoyStatements() const -> std::vector<std::string> {
         SqlString(schema_.Bodies.front().Name)));
     statements.push_back(std::format(
         "CREATE TABLE {}_chunks(id INTEGER PRIMARY KEY, grp, first_ord, "
-        "last_ord, tier, idle_counter, data)",
+        "last_ord, tier, idle_since_ms, data)",
         prefix));
     statements.push_back(
         std::format("INSERT INTO {}_chunks SELECT NULL, value, {}, {}, 0, 0, "
