@@ -2,37 +2,42 @@
 
 #include <cstdint>
 #include <format>
-#include <stdexcept>
+#include <variant>
 
-#include "transcripts.hpp"
+#include "dataset.hpp"
+#include "tiers/tiers.hpp"
 
 namespace {
 
+using smolqlite::bench::Dataset;
+using smolqlite::bench::kBlobs;
+using smolqlite::bench::kChat;
+using smolqlite::bench::kDefaultTier;
 using smolqlite::bench::kPlain;
 using smolqlite::bench::kSmolqlite;
-using smolqlite::bench::Message;
+using smolqlite::bench::kTranscripts;
+using smolqlite::bench::Row;
+using smolqlite::bench::Source;
 using smolqlite::bench::Table;
-using smolqlite::bench::Transcripts;
 
-constexpr std::int64_t kTranscript = 25;
-constexpr std::int64_t kNewGroup = 1'000'000;
+constexpr std::int64_t kNewGroup = 1'000'000'000;
 
-void WriteTranscript(benchmark::State& state, const Table& table) {
-  const Transcripts& transcripts = Transcripts::Packed();
-  const auto messages = transcripts.Messages(kTranscript);
-  if (messages.empty()) {
-    throw std::logic_error{"the dataset has no transcript to write"};
-  }
-
-  auto insert = transcripts.Prepare(
+void WriteGroup(benchmark::State& state, const Source& source,
+                const Table& table) {
+  const Dataset& dataset = Dataset::Packed(source, kDefaultTier);
+  const auto rows = dataset.Rows(dataset.MiddleGroup());
+  auto insert = dataset.Prepare(
       std::format("INSERT INTO {} (grp, ord, {}) VALUES (?1, ?2, ?3)",
                   table.Name, table.Writable));
-  auto remove = transcripts.Prepare(
-      std::format("DELETE FROM {} WHERE grp = ?1", table.Name));
+  auto remove =
+      dataset.Prepare(std::format("DELETE FROM {} WHERE grp = ?1", table.Name));
   for ([[maybe_unused]] const auto iteration : state) {
-    for (const Message& message : messages) {
-      static_cast<void>(
-          insert.Bind(kNewGroup, message.Ord, message.Body).Step());
+    for (const Row& row : rows) {
+      std::visit(
+          [&](const auto& body) -> void {
+            static_cast<void>(insert.Bind(kNewGroup, row.Ord, body).Step());
+          },
+          row.Body);
     }
 
     state.PauseTiming();
@@ -43,7 +48,15 @@ void WriteTranscript(benchmark::State& state, const Table& table) {
 
 }  // namespace
 
-BENCHMARK_CAPTURE(WriteTranscript, plain, kPlain)
+BENCHMARK_CAPTURE(WriteGroup, transcripts_plain, kTranscripts, kPlain)
     ->Unit(benchmark::kMicrosecond);
-BENCHMARK_CAPTURE(WriteTranscript, smolqlite, kSmolqlite)
+BENCHMARK_CAPTURE(WriteGroup, transcripts_smolqlite, kTranscripts, kSmolqlite)
+    ->Unit(benchmark::kMicrosecond);
+BENCHMARK_CAPTURE(WriteGroup, chat_plain, kChat, kPlain)
+    ->Unit(benchmark::kMicrosecond);
+BENCHMARK_CAPTURE(WriteGroup, chat_smolqlite, kChat, kSmolqlite)
+    ->Unit(benchmark::kMicrosecond);
+BENCHMARK_CAPTURE(WriteGroup, blobs_plain, kBlobs, kPlain)
+    ->Unit(benchmark::kMicrosecond);
+BENCHMARK_CAPTURE(WriteGroup, blobs_smolqlite, kBlobs, kSmolqlite)
     ->Unit(benchmark::kMicrosecond);

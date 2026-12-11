@@ -1,5 +1,6 @@
 _VARIANTS = {
-  "codspeed": "third_party//codspeed:benchmark_simulation",
+  "memory": "third_party//codspeed:benchmark_memory",
+  "simulation": "third_party//codspeed:benchmark_simulation",
   "speed": "third_party//codspeed:benchmark",
 }
 
@@ -10,6 +11,7 @@ _VARIANTS = {
     headers = glob(["*.hpp"]),
     deps = [
       benchmark,
+      "//test/bench/tiers:tiers",
       "//test/support/sqlutils:sqlutils",
     ],
   )
@@ -20,6 +22,8 @@ _VARIANTS = {
   command_alias(
     name = name,
     env = {
+      "SMOLQLITE_BLOBS": "$(location //test/bench/datasets:random_blobs_sample)",
+      "SMOLQLITE_CHAT": "$(location //test/bench/datasets:chat_sample)",
       "SMOLQLITE_EXTENSION": "$(location //:smolqlite[shared])",
       "SMOLQLITE_TRANSCRIPTS": "$(location //test/bench/datasets:agent_transcripts_sample)",
     },

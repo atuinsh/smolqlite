@@ -6,6 +6,8 @@ load(":llvm.bzl", "llvm")
 
 _LLVM_VERSION = read_root_config("llvm", "version")
 
+_DEBUG_INFO_ROOT = read_root_config("debug_info", "root")
+
 llvm(
   name = "llvm",
   clang_format_config = "root//:.clang-format",
@@ -38,7 +40,12 @@ _COVERAGE = select({
   "constraints//:coverage[llvm]": ["-fprofile-instr-generate"],
 })
 
-_COMPILE = ["-g"] + _WARNINGS + _SANITIZE + _COVERAGE + select({
+_DEBUG_INFO = [] if _DEBUG_INFO_ROOT == None else [
+  "-fdebug-prefix-map=.=" + _DEBUG_INFO_ROOT,
+  "-fdebug-prefix-map=buck-out/v2/art/third_party=/third_party",
+]
+
+_COMPILE = ["-g"] + _DEBUG_INFO + _WARNINGS + _SANITIZE + _COVERAGE + select({
   "constraints//:build_mode[debug]": ["-O0"],
   "constraints//:build_mode[release]": ["-O2", "-DNDEBUG"],
 }) + select({

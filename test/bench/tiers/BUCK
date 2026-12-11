@@ -1,0 +1,7 @@
+cxx_library(
+  name = "tiers",
+  exported_deps = ["//test/support/sqlutils:sqlutils"],
+  exported_headers = ["tiers.hpp"],
+  header_namespace = "tiers",
+  visibility = ["//test/bench/..."],
+)
