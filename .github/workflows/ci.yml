@@ -99,6 +99,25 @@ jobs:
           key: test-${{ matrix.sanitizer }}
       - run: buck2 test -m 'constraints//:sanitizer[${{ matrix.sanitizer }}]' //...
 
+  cargo:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: ./.github/actions/toolchain
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+        env:
+          # The test binary links LLVM's libc++, which Linux keeps off the loader's path.
+          LD_LIBRARY_PATH: /usr/lib/llvm-${{ env.LLVM_VERSION }}/lib
+
   lint:
     needs: changes
     if: needs.changes.outputs.build == 'true'

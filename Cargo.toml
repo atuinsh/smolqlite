@@ -1,0 +1,42 @@
+[package]
+name = "smolqlite"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "smolqlite, statically linked into Rust programs that get SQLite from libsqlite3-sys"
+license = "MIT"
+repository = "https://github.com/atuinsh/smolqlite"
+links = "smolqlite"
+build = "rust/build.rs"
+include = [
+  "/Cargo.toml",
+  "/LICENSE",
+  "/lib/**/*.cpp",
+  "/lib/**/*.hpp",
+  "/rust/build.rs",
+  "/rust/src/**",
+  "/rust/yyjson/LICENSE",
+  "/rust/yyjson/src/yyjson.c",
+  "/rust/yyjson/src/yyjson.h",
+  "/sqlextpp/include/**",
+  "/sqlextpp/src/**",
+  "/tpac/include/**",
+]
+
+[lib]
+path = "rust/src/lib.rs"
+
+[dependencies]
+# The range sqlx-sqlite and rusqlite accept, so cargo unifies a dependent's
+# libsqlite3-sys with ours: smolqlite must register on the SQLite they link.
+libsqlite3-sys = ">=0.30.1, <0.38.0"
+thiserror = "2"
+# Links the zstd the rest of a Rust program already uses rather than a second
+# copy, whose symbols would clash with it.
+zstd-sys = { version = "2", default-features = false }
+
+[dev-dependencies]
+rusqlite = { version = "0.39", features = ["bundled"] }
+
+[build-dependencies]
+cc = "1.2"
