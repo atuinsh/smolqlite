@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "../../algos.hpp"
+#include "../../buffer.hpp"
 #include "../../chunk.hpp"
 #include "../../compressors/zstd.hpp"
 #include "../../lru_cache.hpp"
@@ -151,7 +152,14 @@ class ChunkCache {
         config_id_(configId),
         revision_(Revision::Of(db)),
         extents_(budgetBytes),
-        decoded_(budgetBytes) {}
+        decoded_(budgetBytes),
+        zstd_([dictionaries = tables::Dictionaries{db, configId}](
+                  std::uint32_t dictionaryId) -> std::optional<ZstdDictionary> {
+          return dictionaries.Find(dictionaryId)
+              .transform([](ByteBuffer bytes) -> ZstdDictionary {
+                return ZstdDictionary{std::move(bytes)};
+              });
+        }) {}
 
   [[nodiscard]] auto Decoded(std::int64_t chunkId) -> const Chunk& {
     return decoded_.GetOrInsert(

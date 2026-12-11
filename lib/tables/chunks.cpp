@@ -31,6 +31,12 @@ CREATE INDEX main.{0}_grp
 
 constexpr std::string_view kDataSql = "SELECT data FROM main.{0} WHERE id = ?1";
 
+constexpr std::string_view kNewestSql =
+    "SELECT data FROM main.{0} ORDER BY id DESC";
+
+constexpr std::string_view kStoredBytesSql =
+    "SELECT total(length(data)) FROM main.{0}";
+
 constexpr std::string_view kExtentsSql = R"(
 SELECT id, first_ord, last_ord FROM main.{0}
  WHERE grp = ?1 ORDER BY first_ord, id)";
@@ -64,6 +70,22 @@ auto Chunks::Data(std::int64_t chunkId) const
       },
       chunkId,
   };
+}
+
+auto Chunks::Newest() const -> sqlextpp::Select<std::span<const std::byte>> {
+  return {
+      db_,
+      std::format(kNewestSql, Name()),
+      [](const sqlextpp::Cursor& row) -> std::span<const std::byte> {
+        return row.Blob(0).value_or(std::span<const std::byte>{});
+      },
+  };
+}
+
+auto Chunks::StoredBytes() const -> std::int64_t {
+  auto stored = db_.Prepare(std::format(kStoredBytesSql, Name()));
+  auto total = stored.Open();
+  return total.Step() ? total.Int(0) : 0;
 }
 
 auto Chunks::Extents(const sqlextpp::AnyValue& group) const

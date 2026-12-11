@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <format>
 #include <map>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -20,6 +21,7 @@ namespace {
 constexpr int kMaxRows = 64;
 constexpr std::size_t kMaxRowBytes = 512;
 constexpr int kMaxLevel = 22;
+constexpr std::size_t kDictionaryBytes = 4096;
 
 struct Stored {
   bool IsText;
@@ -65,6 +67,19 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
   }
 
   smolqlite::ZstdCompressor zstd{fdp.ConsumeIntegralInRange(1, kMaxLevel)};
+  if (fdp.ConsumeBool()) {
+    const auto samples =
+        model | std::views::values |
+        std::views::transform(
+            [](const Stored& stored) -> std::span<const std::byte> {
+              return stored.Bytes;
+            }) |
+        std::ranges::to<std::vector>();
+    if (const auto dictionary =
+            smolqlite::ZstdDictionary::Train(samples, kDictionaryBytes)) {
+      zstd.LoadDictionary(*dictionary);
+    }
+  }
   smolqlite::ByteBuffer encoded;
   try {
     encoded = smolqlite::Chunk::Encode(rows, zstd);

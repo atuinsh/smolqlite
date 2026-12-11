@@ -67,6 +67,7 @@ void Service::operator()(sqlextpp::Context& ctx,
             },
         },
         tables::Chunks{db, entry.Id},
+        tables::Dictionaries{db, entry.Id},
         {
             .ChunkSizeBytes = tier.ChunkSizeBytes,
             .Level = tier.Level,
