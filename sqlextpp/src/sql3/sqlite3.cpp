@@ -29,6 +29,14 @@ auto Sqlite3::TotalChanges() const noexcept -> std::int64_t {
   return sqlite3_total_changes64(inner_);
 }
 
+auto Sqlite3::DataVersion() const -> unsigned int {
+  unsigned int version = 0;
+  ConsumeSqliteError(
+      inner_, sqlite3_file_control(inner_, "main", SQLITE_FCNTL_DATA_VERSION,
+                                   &version));
+  return version;
+}
+
 void Sqlite3::Exec(const char* sql) {
   ConsumeSqliteError(inner_,
                      sqlite3_exec(inner_, sql, nullptr, nullptr, nullptr));
