@@ -58,9 +58,10 @@ struct Chunk {
   [[nodiscard]] static auto Decode(std::span<const std::byte> stored,
                                    C& compressor) -> Chunk;
 
+  [[nodiscard]] static auto Of(std::span<const OrderedRow> rows) -> Chunk;
+
   template <Compressor C>
-  [[nodiscard]] static auto Encode(std::span<const OrderedRow> rows,
-                                   C& compressor) -> ByteBuffer;
+  [[nodiscard]] auto Encode(C& compressor) const -> ByteBuffer;
 
   [[nodiscard]] static constexpr auto DecodedBytes(
       std::size_t rowCount, std::size_t valueBytes) noexcept -> std::size_t {
@@ -158,7 +159,7 @@ struct Chunk {
   //                      which we'll end up compressing one more time into yet
   //                      another vector, but, for now, this is good enough.
   [[nodiscard]] static auto Decoded(std::span<const OrderedRow> rows)
-      -> std::vector<std::byte>;
+      -> ByteBuffer;
 
   ByteBuffer decoded_;
   std::vector<Entry> entries_;
@@ -208,12 +209,11 @@ auto Chunk::Decode(std::span<const std::byte> stored, C& compressor) -> Chunk {
 }
 
 template <Compressor C>
-auto Chunk::Encode(std::span<const OrderedRow> rows, C& compressor)
-    -> ByteBuffer {
-  const std::vector<std::byte> decoded = Decoded(rows);
-  ByteBuffer stored(1 + compressor.CompressBound(decoded.size()));
+auto Chunk::Encode(C& compressor) const -> ByteBuffer {
+  ByteBuffer stored(1 + compressor.CompressBound(decoded_.size()));
   stored.front() = std::byte{kFormat};
-  const auto frame = compressor.Compress(decoded, std::span{stored}.subspan(1));
+  const auto frame =
+      compressor.Compress(decoded_, std::span{stored}.subspan(1));
   stored.resize(1 + frame.size());
   return stored;
 }

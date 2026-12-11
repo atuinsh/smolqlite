@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/select.hpp"
@@ -38,7 +39,8 @@ SELECT id, first_ord, last_ord FROM main.{0}
 
 constexpr std::string_view kInsertSql = R"(
 INSERT INTO main.{0}(grp, first_ord, last_ord, tier, data)
-VALUES (?1, ?2, ?3, ?4, ?5))";
+VALUES (?1, ?2, ?3, ?4, ?5)
+RETURNING id)";
 
 }  // namespace
 
@@ -86,12 +88,15 @@ auto Chunks::Ranges(const sqlextpp::AnyValue& group) const
          std::ranges::to<std::vector>();
 }
 
-void Chunks::Insert(const Entry& entry) {
+auto Chunks::Insert(const Entry& entry) -> std::int64_t {
   auto insert = db_.Prepare(std::format(kInsertSql, Name()));
-  insert
-      .Open(entry.Group, entry.Orders.First, entry.Orders.Last, entry.Tier,
-            entry.Data)
-      .Exec();
+  auto inserted = insert.Open(entry.Group, entry.Orders.First,
+                              entry.Orders.Last, entry.Tier, entry.Data);
+  if (!inserted.Step()) {
+    throw sqlextpp::exception::Internal{};
+  }
+
+  return inserted.Int(0);
 }
 
 }  // namespace smolqlite::tables

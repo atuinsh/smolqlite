@@ -224,8 +224,13 @@ auto Chunk::Frame(std::span<const std::byte> stored)
   return stored.subspan(1);
 }
 
-auto Chunk::Decoded(std::span<const OrderedRow> rows)
-    -> std::vector<std::byte> {
+auto Chunk::Of(std::span<const OrderedRow> rows) -> Chunk {
+  auto decoded = Decoded(rows);
+  const Header header{decoded};
+  return Chunk{std::move(decoded), header};
+}
+
+auto Chunk::Decoded(std::span<const OrderedRow> rows) -> ByteBuffer {
   if (rows.empty()) {
     throw UnencodableChunk{"it holds no rows"};
   }
@@ -253,7 +258,7 @@ auto Chunk::Decoded(std::span<const OrderedRow> rows)
                     kMaxDecodedBytes)};
   }
 
-  std::vector<std::byte> decoded;
+  ByteBuffer decoded;
   decoded.reserve(size);
   decoded.append_range(
       Header::Encode(static_cast<std::uint32_t>(rows.size()), encoding));

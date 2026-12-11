@@ -18,6 +18,8 @@ enum class TextEncoding : std::uint8_t;
 
 namespace smolqlite {
 
+class ChunkCache;
+
 class Packer {
  public:
   enum class Pass : std::uint8_t { kFinished, kOutOfTime };
@@ -29,7 +31,8 @@ class Packer {
     sqlextpp::TextEncoding Encoding;
   };
 
-  Packer(tables::Merged merged, tables::Chunks chunks, const Options& options);
+  Packer(tables::Merged merged, tables::Chunks chunks, ChunkCache& cache,
+         const Options& options);
 
   [[nodiscard]] auto PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass;
 
@@ -41,6 +44,7 @@ class Packer {
 
   tables::Merged merged_;
   tables::Chunks chunks_;
+  ChunkCache& cache_;
   std::size_t chunk_size_bytes_;
   std::chrono::steady_clock::time_point deadline_;
   sqlextpp::TextEncoding encoding_;
