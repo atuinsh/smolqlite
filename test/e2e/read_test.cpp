@@ -27,17 +27,22 @@ TEST_CASE("_smolqlite_read returns the inline value when there is one") {
 TEST_CASE("a statement alternating between groups reads each row's own chunk") {
   const std::size_t cache_size_bytes =
       GENERATE(0UZ, Options::kDefaultCacheSizeBytes);
-  CAPTURE(cache_size_bytes);
+  const auto [first, second] =
+      GENERATE(table<std::string_view, std::string_view>({
+          {"'a'", "'b'"},
+          {"4607182418800017408", "1.0"},
+      }));
+  CAPTURE(cache_size_bytes, first, second);
   const smolqlite::sqlutils::Db db;
   for (const std::string_view table : {"merged", "plain"}) {
     db.CreateTable(table);
     db.Exec(std::format(R"(
       WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100)
-      INSERT INTO {} (grp, ord, body)
+      INSERT INTO {0} (grp, ord, body)
       SELECT grp, i, format('message %d of group %s', i, grp)
-        FROM n, (SELECT 'a' AS grp UNION ALL SELECT 'b')
+        FROM n, (SELECT {1} AS grp UNION ALL SELECT {2})
        ORDER BY i, grp)",
-                        table)
+                        table, first, second)
                 .c_str());
   }
 
@@ -94,4 +99,33 @@ TEST_CASE("a statement paused across a rollback reads a reused chunk id anew") {
 
   REQUIRE(read.Step());
   CHECK(read.Text(0) == "b1");
+}
+
+TEST_CASE("a statement paused across a pack pass reads the rows it packed") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("merged");
+  db.Exec("INSERT INTO merged (grp, ord, body) VALUES ('a', 1, 'a1')");
+  db.Merge("merged", {
+                         {
+                             .IdleTime = std::chrono::milliseconds{0},
+                             .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                             .Level = 1,
+                         },
+                     });
+  db.Service();
+  db.Exec("INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 2, 'a2')");
+  db.Exec("CREATE TABLE keys (ord); INSERT INTO keys VALUES (1), (2)");
+
+  auto query = sqlextpp::Sqlite3{db.Get()}.Prepare(
+      "SELECT m.body FROM keys CROSS JOIN merged AS m "
+      "ON m.grp = 'a' AND m.ord = keys.ord");
+  auto read = query.Open();
+  REQUIRE(read.Step());
+  REQUIRE(read.Text(0) == "a1");
+
+  db.Service();
+  REQUIRE(db.Int("SELECT count(*) FROM merged WHERE body_inline IS x''") == 2);
+
+  REQUIRE(read.Step());
+  CHECK(read.Text(0) == "a2");
 }

@@ -20,6 +20,11 @@ class Chunks {
     std::int64_t Last;
   };
 
+  struct Extent {
+    std::int64_t Id;
+    Range Orders;
+  };
+
   struct Entry {
     sqlextpp::AnyValue Group;
     Range Orders;
@@ -34,12 +39,11 @@ class Chunks {
 
   [[nodiscard]] auto Name() const -> std::string;
 
-  [[nodiscard]] auto Covering(const sqlextpp::AnyValue& group,
-                              std::int64_t ord) const
-      -> sqlextpp::Select<std::int64_t>;
-
   [[nodiscard]] auto Data(std::int64_t chunkId) const
       -> sqlextpp::Select<std::span<const std::byte>>;
+
+  [[nodiscard]] auto Extents(const sqlextpp::AnyValue& group) const
+      -> std::vector<Extent>;
 
   [[nodiscard]] auto Ranges(const sqlextpp::AnyValue& group) const
       -> std::vector<Range>;

@@ -1,11 +1,17 @@
 #include "read.hpp"
 
+#include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -31,26 +37,115 @@ namespace {
       .value_or(MergeColumn::Options::kDefaultCacheSizeBytes);
 }
 
+class GroupKey {
+ public:
+  struct Hash {
+    [[nodiscard]] auto operator()(const GroupKey& key) const noexcept
+        -> std::size_t {
+      return std::hash<std::string>{}(key.bytes_);
+    }
+  };
+
+  [[nodiscard]] static auto Of(const sqlextpp::AnyValue& group) -> GroupKey {
+    auto bytes = std::string(1, static_cast<char>(group.index()));
+    std::visit(
+        Overloaded{
+            [&bytes](std::int64_t integer) -> void {
+              bytes.append_range(
+                  std::bit_cast<std::array<char, sizeof integer>>(integer));
+            },
+            [&bytes](double real) -> void {
+              bytes.append_range(
+                  std::bit_cast<std::array<char, sizeof real>>(real));
+            },
+            [&bytes](std::string_view text) -> void { bytes.append(text); },
+            [&bytes](std::span<const std::byte> blob) -> void {
+              bytes.append_range(
+                  blob | std::views::transform([](std::byte byte) -> char {
+                    return static_cast<char>(byte);
+                  }));
+            },
+        },
+        group);
+    return GroupKey{std::move(bytes)};
+  }
+
+  [[nodiscard]] auto operator==(const GroupKey& other) const -> bool = default;
+
+  [[nodiscard]] auto SizeBytes() const noexcept -> std::size_t {
+    return bytes_.size();
+  }
+
+ private:
+  [[nodiscard]] explicit GroupKey(std::string bytes)
+      : bytes_(std::move(bytes)) {}
+
+  std::string bytes_;
+};
+
+struct GroupExtents {
+  std::vector<tables::Chunks::Extent> Chunks;
+
+  [[nodiscard]] auto SizeBytes() const noexcept -> std::size_t {
+    return sizeof(GroupExtents) +
+           (Chunks.size() * sizeof(tables::Chunks::Extent));
+  }
+};
+
 class ChunkCache {
  public:
   [[nodiscard]] ChunkCache(sqlextpp::Sqlite3 db, std::int64_t configId)
-      : db_(db),
-        chunks_(db, configId),
-        config_id_(configId),
-        changes_(db.TotalChanges()),
-        decoded_(CacheSizeBytes(db, configId)) {}
+      : ChunkCache(CacheSizeBytes(db, configId), db, configId) {}
 
-  [[nodiscard]] auto Get(std::int64_t chunkId) -> const Chunk& {
+  [[nodiscard]] auto Find(const sqlextpp::AnyValue& group, std::int64_t ord)
+      -> std::optional<Chunk::Row> {
     if (const auto changes = db_.TotalChanges(); changes != changes_) {
+      extents_.Clear();
       decoded_.Clear();
       changes_ = changes;
     }
 
+    const auto& extents =
+        extents_
+            .GetOrInsert(GroupKey::Of(group),
+                         [this, &group] -> GroupExtents {
+                           return {.Chunks = chunks_.Extents(group)};
+                         })
+            .Chunks;
+    const auto later = std::ranges::upper_bound(
+        extents, ord, {},
+        [](const tables::Chunks::Extent& extent) -> std::int64_t {
+          return extent.Orders.First;
+        });
+    const auto covers = [ord](const tables::Chunks::Extent& extent) -> bool {
+      return extent.Orders.Last >= ord;
+    };
+    for (const auto& extent : std::ranges::subrange{extents.begin(), later} |
+                                  std::views::reverse |
+                                  std::views::filter(covers)) {
+      if (const auto row = Decoded(extent.Id).Find(ord)) {
+        return row;
+      }
+    }
+
+    return std::nullopt;
+  }
+
+ private:
+  [[nodiscard]] ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
+                           std::int64_t configId)
+      : db_(db),
+        chunks_(db, configId),
+        config_id_(configId),
+        changes_(db.TotalChanges()),
+        extents_(budgetBytes),
+        decoded_(budgetBytes) {}
+
+  [[nodiscard]] auto Decoded(std::int64_t chunkId) -> const Chunk& {
     return decoded_.GetOrInsert(
         chunkId, [this, chunkId] -> Chunk { return Load(chunkId); });
   }
 
- private:
   [[nodiscard]] auto Load(std::int64_t chunkId) -> Chunk {
     auto stored = chunks_.Data(chunkId);
     const auto data = stored.begin();
@@ -71,6 +166,7 @@ class ChunkCache {
   tables::Chunks chunks_;
   std::int64_t config_id_;
   std::int64_t changes_;
+  LruCache<GroupKey, GroupExtents, GroupKey::Hash> extents_;
   LruCache<std::int64_t, Chunk> decoded_;
   ZstdCompressor zstd_;
 };
@@ -91,27 +187,21 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
     return inlineColumn;
   }
 
-  const auto db = ctx.Db();
-  auto& cache = ctx.AuxData().TryEmplace<ChunkCache, 0>(db, configId).first;
-
-  for (const std::int64_t chunk_id :
-       tables::Chunks{db, configId}.Covering(group, ord)) {
-    const auto row = cache.Get(chunk_id).Find(ord);
-    if (!row) {
-      continue;
-    }
-
-    return std::visit(
-        Overloaded{
-            [](std::string_view text) -> Result { return std::string{text}; },
-            [](std::span<const std::byte> blob) -> Result {
-              return std::vector<std::byte>{blob.begin(), blob.end()};
-            },
-        },
-        *row);
+  const auto row = ctx.AuxData()
+                       .TryEmplace<ChunkCache, 0>(ctx.Db(), configId)
+                       .first.Find(group, ord);
+  if (!row) {
+    return inlineColumn;
   }
 
-  return inlineColumn;
+  return std::visit(
+      Overloaded{
+          [](std::string_view text) -> Result { return std::string{text}; },
+          [](std::span<const std::byte> blob) -> Result {
+            return std::vector<std::byte>{blob.begin(), blob.end()};
+          },
+      },
+      *row);
 }
 
 }  // namespace smolqlite::fxns::priv

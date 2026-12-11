@@ -29,15 +29,11 @@ CREATE TABLE main.{0}(
 CREATE INDEX main.{0}_grp
   ON {0}(grp, first_ord);)";
 
-constexpr std::string_view kCoveringSql = R"(
-SELECT id FROM main.{0}
- WHERE grp = ?1 AND first_ord <= ?2 AND last_ord >= ?2
- ORDER BY first_ord DESC)";
-
 constexpr std::string_view kDataSql = "SELECT data FROM main.{0} WHERE id = ?1";
 
-constexpr std::string_view kRangesSql = R"(
-SELECT first_ord, last_ord FROM main.{0} WHERE grp = ?1 ORDER BY first_ord)";
+constexpr std::string_view kExtentsSql = R"(
+SELECT id, first_ord, last_ord FROM main.{0}
+ WHERE grp = ?1 ORDER BY first_ord, id)";
 
 constexpr std::string_view kInsertSql = R"(
 INSERT INTO main.{0}(grp, first_ord, last_ord, tier, data)
@@ -58,17 +54,6 @@ auto Chunks::Create(sqlextpp::Sqlite3 db, std::int64_t configId) -> Chunks {
   return table;
 }
 
-auto Chunks::Covering(const sqlextpp::AnyValue& group, std::int64_t ord) const
-    -> sqlextpp::Select<std::int64_t> {
-  return {
-      db_,
-      std::format(kCoveringSql, Name()),
-      [](const sqlextpp::Cursor& row) -> std::int64_t { return row.Int(0); },
-      group,
-      ord,
-  };
-}
-
 auto Chunks::Data(std::int64_t chunkId) const
     -> sqlextpp::Select<std::span<const std::byte>> {
   return {
@@ -81,13 +66,22 @@ auto Chunks::Data(std::int64_t chunkId) const
   };
 }
 
+auto Chunks::Extents(const sqlextpp::AnyValue& group) const
+    -> std::vector<Extent> {
+  auto extents = db_.Prepare(std::format(kExtentsSql, Name()));
+  return extents.Open(group) |
+         std::views::transform([](const sqlextpp::Cursor& row) -> Extent {
+           return {
+               .Id = row.Int(0),
+               .Orders = {.First = row.Int(1), .Last = row.Int(2)},
+           };
+         }) |
+         std::ranges::to<std::vector>();
+}
+
 auto Chunks::Ranges(const sqlextpp::AnyValue& group) const
     -> std::vector<Range> {
-  auto ranges = db_.Prepare(std::format(kRangesSql, Name()));
-  return ranges.Open(group) |
-         std::views::transform([](const sqlextpp::Cursor& row) -> Range {
-           return {.First = row.Int(0), .Last = row.Int(1)};
-         }) |
+  return Extents(group) | std::views::transform(&Extent::Orders) |
          std::ranges::to<std::vector>();
 }
 
