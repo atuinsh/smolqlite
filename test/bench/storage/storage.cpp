@@ -6,6 +6,7 @@
 #include <exception>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <optional>
 #include <print>
 #include <ranges>
@@ -14,12 +15,14 @@
 #include <string_view>
 #include <vector>
 
+#include "smolqlite/json.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlutils/db.hpp"
 #include "tiers/tiers.hpp"
 
 namespace {
 
+using smolqlite::json::Writer;
 using smolqlite::sqlutils::Db;
 
 using smolqlite::bench::kBytesPerKib;
@@ -27,6 +30,7 @@ using smolqlite::bench::kTiers;
 
 struct Layout {
   std::string Name;
+  std::string_view Kind = "plain";
   std::string_view Stored = "body";
   std::string_view Same = Db::kSameBody;
   std::optional<Db::Tier> Merged = std::nullopt;
@@ -35,6 +39,7 @@ struct Layout {
     return {
         .Name = std::format("smolqlite, {} KiB, level {}",
                             tier.ChunkSizeBytes / kBytesPerKib, tier.Level),
+        .Kind = "smolqlite",
         .Merged = tier,
     };
   }
@@ -45,6 +50,7 @@ auto Layouts() -> std::vector<Layout> {
       {.Name = "plain"},
       {
           .Name = "zstd per row, level 3",
+          .Kind = "zstd_per_row",
           .Stored = "zstd(CAST(body AS BLOB), 3)",
           .Same = "unzstd(actual.body) IS CAST(expected.body AS BLOB)",
       },
@@ -110,7 +116,32 @@ auto Mib(std::int64_t bytes) -> double {
   return static_cast<double>(bytes) / kBytesPerMib;
 }
 
-void Report(const std::filesystem::path& dataset) {
+auto Bytes(Writer& writer, std::int64_t bytes) -> Writer::Value {
+  return writer.Number(static_cast<std::uint64_t>(bytes));
+}
+
+auto LayoutJson(Writer& writer, const Layout& layout, const Size& size)
+    -> Writer::Value {
+  if (!layout.Merged) {
+    return writer.Object({
+        {"kind", writer.String(layout.Kind)},
+        {"packed_bytes", Bytes(writer, size.Packed)},
+        {"vacuumed_bytes", Bytes(writer, size.Vacuumed)},
+    });
+  }
+
+  const Db::Tier& tier = *layout.Merged;
+  return writer.Object({
+      {"kind", writer.String(layout.Kind)},
+      {"chunk_size_bytes", writer.Number(tier.ChunkSizeBytes)},
+      {"level", writer.Number(static_cast<std::uint64_t>(tier.Level))},
+      {"packed_bytes", Bytes(writer, size.Packed)},
+      {"vacuumed_bytes", Bytes(writer, size.Vacuumed)},
+  });
+}
+
+auto Report(const std::filesystem::path& dataset, Writer& writer)
+    -> Writer::Value {
   const Db db;
   Attach(db, dataset);
   std::println("{}: {} rows in {} groups, {:.1f} MiB of bodies",
@@ -121,8 +152,10 @@ void Report(const std::filesystem::path& dataset) {
                "vacuumed", "smaller");
 
   std::optional<std::int64_t> plain;
+  std::vector<Writer::Value> layouts;
   for (const Layout& layout : Layouts()) {
     const Size size = Measure(dataset, layout);
+    layouts.push_back(LayoutJson(writer, layout, size));
     plain = plain.value_or(size.Vacuumed);
     std::println(
         "  {:<30}{:>12.2f}{:>12.2f}{:>9.2f}x", layout.Name, Mib(size.Packed),
@@ -131,6 +164,20 @@ void Report(const std::filesystem::path& dataset) {
     std::fflush(stdout);
   }
   std::println();
+
+  return writer.Object({
+      {"name", writer.String(dataset.stem().native())},
+      {"layouts", writer.Array(layouts)},
+  });
+}
+
+void WriteJson(const std::filesystem::path& path, std::string_view json) {
+  std::ofstream out{path};
+  out << json;
+  out.close();
+  if (!out) {
+    throw std::runtime_error{std::format("cannot write {}", path.native())};
+  }
 }
 
 }  // namespace
@@ -143,10 +190,20 @@ auto main(int argc, const char* const* argv) -> int {
                    "SQLite files with a table `entries (grp, ord, body)`")
         ->required()
         ->check(CLI::ExistingFile);
+    std::optional<std::filesystem::path> json;
+    app.add_option("--json", json, "Also write the sizes to this file as JSON");
     CLI11_PARSE(app, argc, argv);
 
+    Writer writer;
+    std::vector<Writer::Value> reports;
+    reports.reserve(datasets.size());
     for (const auto& dataset : datasets) {
-      Report(dataset);
+      reports.push_back(Report(dataset, writer));
+    }
+    if (json) {
+      WriteJson(*json, writer.Write(writer.Object({
+                           {"datasets", writer.Array(reports)},
+                       })));
     }
   } catch (const std::exception& err) {
     std::fputs(err.what(), stderr);

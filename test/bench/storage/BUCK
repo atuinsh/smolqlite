@@ -2,6 +2,7 @@ cxx_binary(
   name = "bin",
   srcs = ["storage.cpp"],
   deps = [
+    "//:lib",
     "//test/bench/tiers:tiers",
     "//test/support/sqlutils:sqlutils",
     "third_party//cli11:cli11",
