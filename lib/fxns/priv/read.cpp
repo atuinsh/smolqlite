@@ -63,10 +63,8 @@ class GroupKey {
             },
             [&bytes](std::string_view text) -> void { bytes.append(text); },
             [&bytes](std::span<const std::byte> blob) -> void {
-              bytes.append_range(
-                  blob | std::views::transform([](std::byte byte) -> char {
-                    return static_cast<char>(byte);
-                  }));
+              bytes.append(reinterpret_cast<const char*>(blob.data()),
+                           blob.size());
             },
         },
         group);
