@@ -237,7 +237,7 @@ enum class Orders : std::uint8_t {
 /// Whether a statement may concatenate onto a body in a database storing text
 /// as `encoding`.
 ///
-/// TODO(markovejnovic): `||` makes text of a blob's raw bytes, which in a
+/// TODO(#36): `||` makes text of a blob's raw bytes, which in a
 /// UTF-16 database can be ill-formed, and packing rewrites ill-formed UTF-16
 /// text; drop this along with the gate in `BodyValue`.
 [[nodiscard]] auto MayConcatenate(TextEncoding encoding) -> bool {
@@ -274,7 +274,7 @@ enum class Orders : std::uint8_t {
       std::numeric_limits<double>::denorm_min(),
   };
 
-  // TODO(markovejnovic): smolqlite packs text as UTF-8, so in a UTF-16
+  // TODO(#36): smolqlite packs text as UTF-8, so in a UTF-16
   // database an unpaired surrogate comes back rewritten where a plain table
   // returns it as stored; keep that text out of UTF-16 databases until
   // packing keeps the database's own encoding.
@@ -297,7 +297,7 @@ enum class Orders : std::uint8_t {
       return Text16{utf16 ? WellFormed16(std::move(bytes)) : std::move(bytes)};
     }
     case Kind::kBlob:
-      // TODO(markovejnovic): a merged row whose inline column a user sets to
+      // TODO(#35): a merged row whose inline column a user sets to
       // x'' reads back the packed value at that key, even after a delete, so
       // blobs here are never empty; drop the minimum once smolqlite rejects
       // or escapes a written x''.
@@ -347,7 +347,7 @@ enum class Orders : std::uint8_t {
 /// Whether a write failed only because `_smolqlite_read` saw a key it cannot
 /// look up.
 ///
-/// TODO(markovejnovic): `_smolqlite_read` rejects a NULL group or order and a
+/// TODO(#37): `_smolqlite_read` rejects a NULL group or order and a
 /// non-integer order, so whenever sqlite computes the merged column first, for
 /// an index on it or a trigger reading it, a write that NOT NULL would refuse,
 /// OR IGNORE would skip, or the order trigger would refuse fails with
@@ -368,7 +368,7 @@ enum class Orders : std::uint8_t {
 
 /// Whether smolqlite refused a mistyped row that the plain table skipped.
 ///
-/// TODO(markovejnovic): a BEFORE INSERT or UPDATE trigger makes sqlite
+/// TODO(#39): a BEFORE INSERT or UPDATE trigger makes sqlite
 /// type-check a STRICT row before conflict resolution, so with smolqlite's
 /// order triggers an OR IGNORE or DO NOTHING write of a mistyped value at a
 /// taken key fails where a plain table skips it; AFTER triggers would keep
@@ -505,7 +505,7 @@ void ChooseKey(FuzzedDataProvider& fdp, Schema& schema) {
     const std::string name{
         kNames.at((first + static_cast<std::size_t>(index)) % kNames.size())};
     if (RollHazard(fdp, schema.Risk)) {
-      // TODO(markovejnovic): smolqlite_column merges a body under a UNIQUE or
+      // TODO(#40): smolqlite_column merges a body under a UNIQUE or
       // REFERENCES column constraint, since neither adds a mention of the
       // body for the rename to find, and packing then breaks the constraint
       // and fails smolqlite_service for every table; add " UNIQUE" and

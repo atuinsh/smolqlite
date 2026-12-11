@@ -16,7 +16,7 @@ constexpr smolqlite::sqlutils::Db::Tier kPackAll = {
 
 }  // namespace
 
-// TODO(markovejnovic): the read path takes an inline x'' as the packed
+// TODO(#35): the read path takes an inline x'' as the packed
 // marker; reject or escape a user-written x'' and drop [!shouldfail].
 TEST_CASE("a packed body a user overwrites with x'' reads back as x''",
           "[!shouldfail]") {
@@ -37,7 +37,7 @@ TEST_CASE("a packed body a user overwrites with x'' reads back as x''",
   CHECK(db.Eval("(SELECT body FROM t WHERE ord = 1)") == "X''");
 }
 
-// TODO(markovejnovic): packing reads text as UTF-8, which pairs an unpaired
+// TODO(#36): packing reads text as UTF-8, which pairs an unpaired
 // surrogate with the unit after it; pack UTF-16 text in the database's own
 // encoding and drop [!shouldfail].
 TEST_CASE("packing keeps the bytes of ill-formed UTF-16 text",
@@ -55,7 +55,7 @@ TEST_CASE("packing keeps the bytes of ill-formed UTF-16 text",
   CHECK(db.Eval("(SELECT hex(CAST(body AS BLOB)) FROM t)") == "'00D84100'");
 }
 
-// TODO(markovejnovic): `_smolqlite_read` rejects a NULL group or order before
+// TODO(#37): `_smolqlite_read` rejects a NULL group or order before
 // sqlite checks NOT NULL; return the inline value for a NULL key and drop
 // [!shouldfail].
 TEST_CASE("a NULL group fails NOT NULL when an index reads the merged body",
@@ -70,7 +70,7 @@ TEST_CASE("a NULL group fails NOT NULL when an index reads the merged body",
       "NOT NULL constraint failed: t.grp");
 }
 
-// TODO(markovejnovic): the BEFORE INSERT order trigger makes sqlite
+// TODO(#39): the BEFORE INSERT order trigger makes sqlite
 // type-check a STRICT row before it resolves a rowid conflict; enforce
 // integer orders from an AFTER trigger and drop [!shouldfail].
 TEST_CASE("INSERT OR IGNORE skips a mistyped row at a taken key",
@@ -87,7 +87,7 @@ TEST_CASE("INSERT OR IGNORE skips a mistyped row at a taken key",
   CHECK(db.Eval("(SELECT body FROM t)") == "X'01'");
 }
 
-// TODO(markovejnovic): smolqlite_column finds a constraint on the body by the
+// TODO(#40): smolqlite_column finds a constraint on the body by the
 // mentions of it the rename adds, and a UNIQUE or REFERENCES column constraint
 // adds none, so packing breaks the constraint and every smolqlite_service
 // fails; refuse such a body and drop [!shouldfail].

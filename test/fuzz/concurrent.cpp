@@ -119,7 +119,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
                 .AtomicPairs = true,
                 .TrackCommits = false,
                 .Tolerated = [](const Outcome& outcome) -> bool {
-                  // TODO(markovejnovic): smolqlite's functions report every
+                  // TODO(#38): smolqlite's functions report every
                   // failure as SQLITE_ERROR, so a busy database reaches callers
                   // without SQLITE_BUSY to retry on; drop the message match
                   // once sqlextpp passes the code through.
