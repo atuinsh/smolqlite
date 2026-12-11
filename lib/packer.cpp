@@ -40,10 +40,11 @@ constexpr std::size_t kSampleBytes = 4UZ * 1024 * 1024;
       break;
     }
 
-    auto chunk = Chunk::Decompress(stored, zstd);
-    chunk.resize(std::min(chunk.size(), budgetBytes - bytes));
-    bytes += chunk.size();
-    decoded.push_back(std::move(chunk));
+    const auto chunk = Chunk::Decompress(stored, zstd);
+    const auto kept =
+        std::span{chunk}.first(std::min(chunk.size(), budgetBytes - bytes));
+    bytes += kept.size();
+    decoded.emplace_back(kept.begin(), kept.end());
   }
 
   return decoded;
