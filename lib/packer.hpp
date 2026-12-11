@@ -37,10 +37,11 @@ class Packer {
   [[nodiscard]] auto PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass;
 
  private:
-  [[nodiscard]] auto PackGroup(const sqlextpp::AnyValue& group) -> bool;
+  [[nodiscard]] auto PackGroup(const tables::Merged::IdleGroup& idle) -> bool;
 
   void Write(const sqlextpp::AnyValue& group,
-             std::span<const Chunk::OrderedRow> rows);
+             std::span<const Chunk::OrderedRow> rows, Chunk chunk,
+             std::span<const std::byte> data);
 
   tables::Merged merged_;
   tables::Chunks chunks_;

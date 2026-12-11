@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -29,6 +30,8 @@ namespace smolqlite {
 namespace {
 
 constexpr std::int64_t kFirstTier = 0;
+
+constexpr std::int64_t kEveryOrder = std::numeric_limits<std::int64_t>::max();
 
 [[nodiscard]] auto GapAt(std::span<const tables::Chunks::Range> packed,
                          std::int64_t order) -> std::optional<std::ptrdiff_t> {
@@ -90,6 +93,10 @@ class PendingChunk {
     bytes_.append_range(row.Bytes);
   }
 
+  [[nodiscard]] auto ValueBytes() const noexcept -> std::size_t {
+    return bytes_.size();
+  }
+
   [[nodiscard]] auto Rows() const -> std::vector<Chunk::OrderedRow> {
     return rows_ |
            std::views::transform([this](const Slot& row) -> Chunk::OrderedRow {
@@ -138,32 +145,49 @@ auto Packer::PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass {
              : Pass::kOutOfTime;
 }
 
-auto Packer::PackGroup(const sqlextpp::AnyValue& group) -> bool {
+auto Packer::PackGroup(const tables::Merged::IdleGroup& idle) -> bool {
+  const auto& group = idle.Group;
   const auto packed = chunks_.Ranges(group);
-  auto rows = merged_.InlineRows(group);
+  auto rows = merged_.InlineRows(idle);
   auto candidates = rows | std::views::transform(std::bind_front(
                                Candidate::From, std::span{packed}));
 
-  return std::ranges::all_of(
+  bool rejected = false;
+  std::int64_t reached = kEveryOrder;
+  const bool finished = std::ranges::all_of(
       Batched(candidates, PendingChunk{chunk_size_bytes_, encoding_}),
-      [&](const PendingChunk& chunk) -> bool {
-        Write(group, chunk.Rows());
+      [&](const PendingChunk& pending) -> bool {
+        const auto rows = pending.Rows();
+        auto chunk = Chunk::Of(rows);
+        const auto data = chunk.Encode(zstd_);
+        if (data.size() < pending.ValueBytes()) {
+          Write(group, rows, std::move(chunk), data);
+        } else {
+          rejected = true;
+        }
+
+        reached = rows.back().Order;
         return std::chrono::steady_clock::now() < deadline_;
       });
+  if (rejected) {
+    merged_.MarkTried(group, finished ? kEveryOrder : reached);
+  }
+
+  return finished;
 }
 
 void Packer::Write(const sqlextpp::AnyValue& group,
-                   std::span<const Chunk::OrderedRow> rows) {
+                   std::span<const Chunk::OrderedRow> rows, Chunk chunk,
+                   std::span<const std::byte> data) {
   const tables::Chunks::Range orders = {
       .First = rows.front().Order,
       .Last = rows.back().Order,
   };
-  auto chunk = Chunk::Of(rows);
   const auto chunk_id = chunks_.Insert({
       .Group = group,
       .Orders = orders,
       .Tier = kFirstTier,
-      .Data = chunk.Encode(zstd_),
+      .Data = data,
   });
   cache_.Remember(chunk_id, std::move(chunk));
   merged_.MarkPacked(group, orders);
