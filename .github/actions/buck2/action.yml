@@ -1,0 +1,30 @@
+name: buck2
+description: Install buck2 at the version the workflow's env names.
+
+runs:
+  using: composite
+  steps:
+    - name: Install buck2
+      shell: bash
+      run: |
+        case "$RUNNER_OS/$RUNNER_ARCH" in
+          Linux/X64)
+            target=x86_64-unknown-linux-gnu
+            sha256=bee8117b790b6bf39f6c94ae2c4e3a1105db940c2fd4ede2e8624b34acb0d8e8
+            ;;
+          macOS/ARM64)
+            target=aarch64-apple-darwin
+            sha256=4bc5ccbb9bb5362391b5009735e6afb30f59b3b22407ddaf5819b566d678f937
+            ;;
+          *)
+            echo "no pinned buck2 for $RUNNER_OS/$RUNNER_ARCH" >&2
+            exit 1
+            ;;
+        esac
+        mkdir "$RUNNER_TEMP/bin"
+        cd "$RUNNER_TEMP/bin"
+        curl -fsSL -o buck2.zst "https://github.com/facebook/buck2/releases/download/$BUCK2_VERSION/buck2-$target.zst"
+        echo "$sha256  buck2.zst" | shasum -a 256 --check --strict
+        zstd -d --rm buck2.zst
+        chmod +x buck2
+        echo "$PWD" >> "$GITHUB_PATH"
