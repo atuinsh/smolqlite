@@ -169,7 +169,7 @@ auto Packer::PackGroup(const sqlextpp::AnyValue& group, Time idleSince)
 void Packer::PromoteIdleGroups(const Idle& idle) {
   for (const auto source : std::views::iota(std::int64_t{0}, tier_)) {
     for (const auto& group : merged_.IdleGroupsInTier(source, idle)) {
-      if (!PromoteGroup(group.View(), idle.Since)) {
+      if (!PromoteGroup(group, idle.Since)) {
         return;
       }
     }
