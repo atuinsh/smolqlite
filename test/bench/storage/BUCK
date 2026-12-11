@@ -17,4 +17,5 @@ command_alias(
   ],
   env = {"SMOLQLITE_EXTENSION": "$(location //:smolqlite[shared])"},
   exe = ":bin",
+  visibility = ["//test/bench/..."],
 )
