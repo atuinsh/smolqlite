@@ -81,28 +81,20 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - run: buck2 run //test/bench/storage:storage | tee "$RUNNER_TEMP/storage.txt"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: buck2 run //test/bench/storage:storage -- --json "$RUNNER_TEMP/storage.json" | tee "$RUNNER_TEMP/storage.txt"
       - run: |
           {
             echo '```'
             cat "$RUNNER_TEMP/storage.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-  charts:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/toolchain
       - run: |
           for theme in light dark; do
-            buck2 build "//test/bench/chart:storage_$theme" --out "test/bench/chart/storage_$theme.svg"
+            uv run --locked --project test/bench/chart test/bench/chart/chart.py --theme "$theme" "$RUNNER_TEMP/storage.json" > "test/bench/chart/storage_$theme.svg"
           done
-      - env:
+      - if: github.ref == 'refs/heads/main'
+        env:
           ATUIN_BOT_TOKEN: ${{ secrets.ATUIN_BOT_TOKEN }}
         run: |
           git add test/bench/chart/storage_light.svg test/bench/chart/storage_dark.svg

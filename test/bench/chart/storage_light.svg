@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="310" viewBox="0 0 800 310" role="img">
+<title>Database size, relative to plain SQLite</title>
+<desc>Agent transcripts: smolqlite (256 KiB chunks, level 3) 22%, zstd per row 42% of 256 MiB in plain SQLite. Chat: smolqlite (256 KiB chunks, level 3) 50%, zstd per row 55% of 104 MiB in plain SQLite. Random blobs: smolqlite (256 KiB chunks, level 3) 166%, zstd per row 111% of 8.7 MiB in plain SQLite.</desc>
+<style>
+text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;font-size:12px;fill:#1f2328}
+.title{font-size:14px;font-weight:600}
+.name{font-weight:600}
+.muted{fill:#59636e}
+.tick{font-variant-numeric:tabular-nums}
+</style>
+<text x="0" y="18" class="title">Database size, relative to plain SQLite</text>
+<text x="0" y="38" class="muted">File size after VACUUM. Lower is better.</text>
+<rect x="0" y="60.0" width="12" height="12" rx="2" fill="#006edb"/>
+<text x="18" y="70">smolqlite (256 KiB chunks, level 3)</text>
+<rect x="273" y="60.0" width="12" height="12" rx="2" fill="#eb670f"/>
+<text x="291" y="70">zstd per row</text>
+<line x1="160" y1="112" x2="160" y2="286" stroke="#d1d9e0b3" stroke-width="1"/>
+<text x="160" y="304" class="muted tick" text-anchor="middle">0%</text>
+<line x1="308" y1="112" x2="308" y2="286" stroke="#d1d9e0b3" stroke-width="1"/>
+<text x="308" y="304" class="muted tick" text-anchor="middle">50%</text>
+<line x1="456" y1="112" x2="456" y2="286" stroke="#d1d9e0b3" stroke-width="1"/>
+<text x="456" y="304" class="muted tick" text-anchor="middle">100%</text>
+<line x1="604" y1="112" x2="604" y2="286" stroke="#d1d9e0b3" stroke-width="1"/>
+<text x="604" y="304" class="muted tick" text-anchor="middle">150%</text>
+<line x1="752" y1="112" x2="752" y2="286" stroke="#d1d9e0b3" stroke-width="1"/>
+<text x="752" y="304" class="muted tick" text-anchor="middle">200%</text>
+<text x="0" y="138" class="name">Agent transcripts</text>
+<text x="0" y="154" class="muted">256 MiB uncompressed</text>
+<path d="M160,124H221.35A4,4 0 0 1 225.35,128V136A4,4 0 0 1 221.35,140H160Z" fill="#006edb"/>
+<text x="231.35" y="136">22%</text>
+<path d="M160,142H281.32A4,4 0 0 1 285.32,146V154A4,4 0 0 1 281.32,158H160Z" fill="#eb670f"/>
+<text x="291.32" y="154">42%</text>
+<text x="0" y="196" class="name">Chat</text>
+<text x="0" y="212" class="muted">104 MiB uncompressed</text>
+<path d="M160,182H305.05A4,4 0 0 1 309.05,186V194A4,4 0 0 1 305.05,198H160Z" fill="#006edb"/>
+<text x="315.05" y="194">50%</text>
+<path d="M160,200H317.82A4,4 0 0 1 321.82,204V212A4,4 0 0 1 317.82,216H160Z" fill="#eb670f"/>
+<text x="327.82" y="212">55%</text>
+<text x="0" y="254" class="name">Random blobs</text>
+<text x="0" y="270" class="muted">8.7 MiB uncompressed</text>
+<path d="M160,240H648.45A4,4 0 0 1 652.45,244V252A4,4 0 0 1 648.45,256H160Z" fill="#006edb"/>
+<text x="658.45" y="252">166%</text>
+<path d="M160,258H483.94A4,4 0 0 1 487.94,262V270A4,4 0 0 1 483.94,274H160Z" fill="#eb670f"/>
+<text x="493.94" y="270">111%</text>
+<line x1="456" y1="108" x2="456" y2="286" stroke="#59636e" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="456" y="102" class="muted" text-anchor="middle">plain SQLite, 100%</text>
+</svg>
