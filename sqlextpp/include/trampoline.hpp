@@ -57,6 +57,8 @@ void Trampoline(sqlite3_context* ctx, int /*argc*/,
     }
   } catch (const std::bad_alloc&) {
     context.SetOutOfMemory();
+  } catch (const exception::Sqlite& err) {
+    context.SetError(err.what(), err.Code());
   } catch (const std::exception& err) {
     context.SetError(err.what());
   } catch (...) {

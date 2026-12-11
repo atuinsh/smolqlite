@@ -78,6 +78,12 @@ struct InvalidFunctionArgument final : public Base {
 
 struct Sqlite final : public Base {
   [[nodiscard]] explicit Sqlite(sqlite3* db);
+
+  /// The extended result code of the failed call.
+  [[nodiscard]] auto Code() const noexcept -> int { return code_; }
+
+ private:
+  int code_;
 };
 
 struct UnsupportedDbConfig final : public Base {

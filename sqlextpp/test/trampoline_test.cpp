@@ -1,5 +1,7 @@
 #include <catch2/catch_amalgamated.hpp>
 
+#include <sqlite3ext.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <new>
@@ -12,6 +14,8 @@
 
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/context.hpp"
+#include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/testing/db.hpp"
 
@@ -125,6 +129,25 @@ struct ThrowsInt {
   auto operator()() const -> std::int64_t { throw 1; }
 };
 
+struct ExecDuplicate {
+  static constexpr sqlextpp::FunctionFlags kFunctionFlags{};
+  static constexpr auto kName = "exec_duplicate";
+
+  void operator()(sqlextpp::Context& ctx) const {
+    ctx.Db().Exec("INSERT INTO t VALUES (1)");
+  }
+};
+
+struct StepDuplicate {
+  static constexpr sqlextpp::FunctionFlags kFunctionFlags{};
+  static constexpr auto kName = "step_duplicate";
+
+  void operator()(sqlextpp::Context& ctx) const {
+    auto insert = ctx.Db().Prepare("INSERT INTO t VALUES (1)");
+    insert.Open().Exec();
+  }
+};
+
 template <sqlextpp::Function... Fs>
 void Register(const sqlextpp::testing::Db& db) {
   sqlextpp::Sqlite3 sqlite{db.Get()};
@@ -193,4 +216,16 @@ TEST_CASE("a function's exception becomes the statement's error") {
   const sqlextpp::testing::Db db;
   RegisterAll(db);
   CHECK_THROWS_WITH(db.Eval(expr), std::string{message});
+}
+
+TEST_CASE("a function's failed statement keeps sqlite's error code") {
+  const std::string_view expr =
+      GENERATE("exec_duplicate()", "step_duplicate()");
+  CAPTURE(expr);
+  const sqlextpp::testing::Db db;
+  Register<ExecDuplicate, StepDuplicate>(db);
+  db.Exec("CREATE TABLE t (x PRIMARY KEY); INSERT INTO t VALUES (1)");
+
+  CHECK_THROWS_WITH(db.Eval(expr), "UNIQUE constraint failed: t.x");
+  CHECK(sqlite3_extended_errcode(db.Get()) == SQLITE_CONSTRAINT_PRIMARYKEY);
 }

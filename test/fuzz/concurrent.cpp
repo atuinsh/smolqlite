@@ -119,14 +119,8 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
                 .AtomicPairs = true,
                 .TrackCommits = false,
                 .Tolerated = [](const Outcome& outcome) -> bool {
-                  // TODO(#38): smolqlite's functions report every
-                  // failure as SQLITE_ERROR, so a busy database reaches callers
-                  // without SQLITE_BUSY to retry on; drop the message match
-                  // once sqlextpp passes the code through.
                   return outcome.PrimaryCode() == SQLITE_BUSY ||
-                         outcome.PrimaryCode() == SQLITE_LOCKED ||
-                         (outcome.Code == SQLITE_ERROR &&
-                          outcome.Message.contains("database is locked"));
+                         outcome.PrimaryCode() == SQLITE_LOCKED;
                 },
             }};
   std::array<Session, kConnections> sessions;
