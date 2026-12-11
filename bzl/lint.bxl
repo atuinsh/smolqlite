@@ -49,6 +49,7 @@ def _tidy_impl(ctx: bxl.Context):
       ),
       category = "clang_tidy",
       identifier = path,
+      allow_cache_upload = True,
     )
     checked.append(diagnostics)
   ctx.output.ensure_multiple(checked)

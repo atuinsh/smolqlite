@@ -14,6 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  BAZEL_REMOTE_VERSION: "2.6.4"
   BUCK2_VERSION: "2026-12-01"
   # Must match [llvm] version in .buckconfig.
   LLVM_VERSION: "23"
@@ -31,6 +32,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/cache
+        with:
+          key: test
       - run: buck2 test //...
       - run: buck2 test -m asan_ubsan //...
 
@@ -42,6 +46,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/cache
+        with:
+          key: lint
       - run: buck2 bxl //bzl/lint.bxl:format
       - if: ${{ !cancelled() }}
         run: buck2 bxl //bzl/lint.bxl:tidy
@@ -57,6 +64,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/cache
+        with:
+          key: coverage
       - run: echo "COVERAGE=$(buck2 bxl //bzl/coverage.bxl:report)" >> "$GITHUB_ENV"
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
@@ -76,6 +86,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/cache
+        with:
+          key: bench
       - run: |
           for variant in simulation memory; do
             echo "${variant^^}=$(buck2 build -c debug_info.root="$GITHUB_WORKSPACE" "//test/bench/speed:$variant" --show-full-simple-output)" >> "$GITHUB_ENV"
@@ -93,6 +106,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/cache
+        with:
+          key: charts
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: sudo apt-get install -y --no-install-recommends valgrind
       - run: buck2 run //test/bench/storage:storage -- --json "$RUNNER_TEMP/storage.json" | tee "$RUNNER_TEMP/storage.txt"
