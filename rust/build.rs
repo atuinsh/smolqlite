@@ -93,6 +93,11 @@ fn main() -> io::Result<()> {
         cxx.define("NDEBUG", None);
     }
     cxx.compile("smolqlite");
+    // The exception and new/delete symbols live in libc++abi. Apple's libc++ re-exports them,
+    // but on Linux rustc's linker only finds them when libc++abi is on the link line itself.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rustc-link-lib=c++abi");
+    }
 
     Ok(())
 }
