@@ -21,6 +21,7 @@
 #include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/fxns/column.hpp"
 #include "smolqlite/lru_cache.hpp"
+#include "smolqlite/revision.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/config.hpp"
 #include "sqlextpp/sql3/client_data.hpp"
@@ -87,17 +88,6 @@ class GroupKey {
       : bytes_(std::move(bytes)) {}
 
   std::string bytes_;
-};
-
-struct Revision {
-  std::int64_t Changes;
-  unsigned int DataVersion;
-
-  [[nodiscard]] static auto Of(sqlextpp::Sqlite3 db) -> Revision {
-    return {.Changes = db.TotalChanges(), .DataVersion = db.DataVersion()};
-  }
-
-  [[nodiscard]] auto operator==(const Revision& other) const -> bool = default;
 };
 
 struct GroupExtents {

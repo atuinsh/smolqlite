@@ -29,7 +29,7 @@ class Packer {
 
   Packer(tables::Merged merged, tables::Chunks chunks, const Options& options);
 
-  void PackIdleGroups(const sqlextpp::AnyValue& counter);
+  [[nodiscard]] auto PackIdleGroups(const sqlextpp::AnyValue& counter) -> bool;
 
  private:
   [[nodiscard]] auto PackGroup(const sqlextpp::AnyValue& group) -> bool;
