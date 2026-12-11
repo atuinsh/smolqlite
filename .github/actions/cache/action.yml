@@ -32,20 +32,20 @@ runs:
           "https://github.com/buchgr/bazel-remote/releases/download/v$BAZEL_REMOTE_VERSION/bazel-remote-$BAZEL_REMOTE_VERSION-$target"
         echo "$sha256  bazel-remote" | shasum -a 256 --check --strict
         chmod +x bazel-remote
-    - id: llvm
-      name: Read the LLVM build
+    - id: host
+      name: Read the runner image and LLVM build
       shell: bash
       run: |
         case "$RUNNER_OS" in
-          Linux) build=$(dpkg-query --show --showformat='${Version}' "clang-$LLVM_VERSION") ;;
-          macOS) build=$(brew list --versions "llvm@$LLVM_VERSION" | cut -d' ' -f2) ;;
+          Linux) llvm=$(dpkg-query --show --showformat='${Version}' "clang-$LLVM_VERSION") ;;
+          macOS) llvm=$(brew list --versions "llvm@$LLVM_VERSION" | cut -d' ' -f2) ;;
         esac
-        echo "build=$build" >> "$GITHUB_OUTPUT"
+        echo "build=${ImageVersion:?}-$llvm" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/bazel-remote
-        key: buck2-${{ inputs.key }}-${{ runner.os }}-${{ steps.llvm.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: buck2-${{ inputs.key }}-${{ runner.os }}-${{ steps.llvm.outputs.build }}-
+        key: buck2-${{ inputs.key }}-${{ runner.os }}-${{ steps.host.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: buck2-${{ inputs.key }}-${{ runner.os }}-${{ steps.host.outputs.build }}-
     - name: Start bazel-remote
       shell: bash
       run: |
