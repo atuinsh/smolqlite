@@ -49,7 +49,7 @@ void Context::SetResult(std::span<const std::byte> value) noexcept {
   sqlite3_result_blob64(inner_, data, value.size(), SQLITE_TRANSIENT);
 }
 
-void Context::SetResult(const EncodedTextView& value) {
+void Context::SetResult(EncodedTextView value) {
   const auto encoding = static_cast<unsigned char>(value.Encoding);
   if (value.Encoding == TextEncoding::kUtf8 || !StartsWithBom(value.Bytes)) {
     const char* const data =
@@ -67,7 +67,7 @@ void Context::SetResult(const EncodedTextView& value) {
   sqlite3_result_text64(inner_, text.release(), size, sqlite3_free, encoding);
 }
 
-void Context::SetResult(const Value& value) noexcept {
+void Context::SetResult(Value value) noexcept {
   sqlite3_result_value(inner_, value.inner_);
 }
 

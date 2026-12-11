@@ -46,8 +46,8 @@ struct Context {
   void SetResult(double value) noexcept;
   void SetResult(std::string_view value) noexcept;
   void SetResult(std::span<const std::byte> value) noexcept;
-  void SetResult(const EncodedTextView& value);
-  void SetResult(const Value& value) noexcept;
+  void SetResult(EncodedTextView value);
+  void SetResult(Value value) noexcept;
 
   template <typename... Ts>
   void SetResult(const std::variant<Ts...>& value) {
