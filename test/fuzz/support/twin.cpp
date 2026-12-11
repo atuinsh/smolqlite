@@ -34,6 +34,8 @@ constexpr std::string_view kRefusedRekey =
     "smolqlite: cannot change the group or order of a merged row";
 constexpr std::string_view kRefusedOrder =
     "smolqlite: order values must be integers";
+constexpr std::string_view kRefusedMarker =
+    "smolqlite: cannot write x'' over a packed value";
 constexpr std::int64_t kOrders = 24;
 constexpr std::int64_t kUniques = 5;
 constexpr std::int64_t kMaxTimeoutMs =
@@ -79,14 +81,12 @@ template <typename T, std::size_t N>
 }
 
 /// Text or blob bytes, compressible or not, sometimes past a chunk's size.
-[[nodiscard]] auto Bytes(FuzzedDataProvider& fdp, std::size_t min)
-    -> std::string {
+[[nodiscard]] auto Bytes(FuzzedDataProvider& fdp) -> std::string {
   constexpr std::array<std::size_t, 8> kLimits = {
       16, 16, 16, 600, 600, 9000, 9000, 70'000,
   };
   constexpr std::string_view kWords = "lorem ipsum dolor sit amet ";
-  const std::size_t size =
-      fdp.ConsumeIntegralInRange(min, std::max(min, Pick(fdp, kLimits)));
+  const std::size_t size = fdp.ConsumeIntegralInRange(0UZ, Pick(fdp, kLimits));
   std::mt19937_64 rng{fdp.ConsumeIntegral<std::uint64_t>()};
   std::string bytes(size, '\0');
   switch (fdp.ConsumeIntegralInRange(0, 3)) {
@@ -288,27 +288,17 @@ enum class Orders : std::uint8_t {
     case Kind::kReal:
       return Real{Pick(fdp, kReals)};
     case Kind::kText: {
-      std::string bytes = Bytes(fdp, 0);
+      std::string bytes = Bytes(fdp);
       return Text{utf16 ? Ascii(std::move(bytes)) : std::move(bytes)};
     }
     case Kind::kText16: {
-      std::string bytes = Bytes(fdp, 0);
+      std::string bytes = Bytes(fdp);
       bytes.resize(bytes.size() & ~std::size_t{1});
       return Text16{utf16 ? WellFormed16(std::move(bytes)) : std::move(bytes)};
     }
     case Kind::kBlob:
-      // TODO(#35): a merged row whose inline column a user sets to
-      // x'' reads back the packed value at that key, even after a delete, so
-      // blobs here are never empty; drop the minimum once smolqlite rejects
-      // or escapes a written x''.
-      return Blob{Bytes(fdp, 1)};
+      return Blob{Bytes(fdp)};
   }
-}
-
-/// `expression`, except NULL where it would be the x'' that `BodyValue`
-/// avoids.
-[[nodiscard]] auto NoEmptyBlob(std::string_view expression) -> std::string {
-  return std::format("nullif({}, x'')", expression);
 }
 
 [[nodiscard]] auto Conflict(FuzzedDataProvider& fdp) -> std::string_view {
@@ -382,7 +372,8 @@ enum class Orders : std::uint8_t {
 [[nodiscard]] auto IsRefusal(const Outcome& outcome) -> bool {
   return outcome.Code == SQLITE_CONSTRAINT_TRIGGER &&
          (outcome.Message.contains(kRefusedRekey) ||
-          outcome.Message.contains(kRefusedOrder));
+          outcome.Message.contains(kRefusedOrder) ||
+          outcome.Message.contains(kRefusedMarker));
 }
 
 [[nodiscard]] auto Mismatch(std::span<const Row> smol,
@@ -1437,8 +1428,8 @@ auto Twin::NextWrite() -> Statement {
           "?1",
           "{r}",
           MayConcatenate(encoding_) ? "{r} || ?1" : "?1",
-          NoEmptyBlob("substr({r}, 2)"),
-          NoEmptyBlob("CAST({r} AS BLOB)"),
+          "substr({r}, 2)",
+          "CAST({r} AS BLOB)",
           "upper({r})",
           "NULL",
       });

@@ -85,6 +85,23 @@ CREATE TRIGGER main._smolqlite_{0}_order_update BEFORE UPDATE OF {3} ON {1}
 WHEN typeof(NEW.{3}) IS NOT 'integer'
 BEGIN
   SELECT RAISE(ABORT, 'smolqlite: order values must be integers');
+END;
+CREATE TRIGGER main._smolqlite_{0}_marker_insert AFTER INSERT ON {1}
+WHEN NEW.{4} IS {5} AND NEW.{9} IS NOT {5}
+BEGIN
+  SELECT RAISE(ABORT, 'smolqlite: cannot write x'''' over a packed value');
+END;
+CREATE TRIGGER main._smolqlite_{0}_marker_update AFTER UPDATE OF {4} ON {1}
+WHEN NEW.{4} IS {5} AND NEW.{9} IS NOT {5}
+BEGIN
+  SELECT RAISE(ABORT, 'smolqlite: cannot write x'''' over a packed value');
+END;
+CREATE TRIGGER main._smolqlite_{0}_marker_rekey AFTER UPDATE ON {1}
+WHEN NEW.{4} IS {5} AND NEW.{9} IS NOT {5}
+ AND (NEW.{2} IS NOT OLD.{2} COLLATE BINARY
+      OR NEW.{3} IS NOT OLD.{3} COLLATE BINARY)
+BEGIN
+  SELECT RAISE(ABORT, 'smolqlite: cannot write x'''' over a packed value');
 END;)";
 
 using ColumnRef = std::reference_wrapper<const sqlextpp::ColumnSchema>;
@@ -458,20 +475,21 @@ void MergeColumn::operator()(
           })
           .value_or("");
 
+  const auto chunks = tables::Chunks::Create(db, config_id);
+  const auto dead = tables::Dead::Create(db, config_id);
+  static_cast<void>(tables::Checkpoints::Create(db, config_id));
+
   db.Exec(std::format("ALTER TABLE main.{} ADD COLUMN {}{}{} GENERATED ALWAYS "
                       "AS (_smolqlite_read({}, {}, {}, {})) VIRTUAL",
                       table_name, merged_column, type, collation, config_id,
                       inline_column, group_column, order_column)
               .c_str());
 
-  const auto chunks = tables::Chunks::Create(db, config_id);
-  const auto dead = tables::Dead::Create(db, config_id);
-  static_cast<void>(tables::Checkpoints::Create(db, config_id));
-
   db.Exec(std::format(kCreateMergeObjectsSql, config_id, table_name,
                       group_column, order_column, inline_column,
                       tables::Merged::kPackedMarker, dead.Name(), chunks.Name(),
-                      tables::Merged::PackablePredicate(inline_name))
+                      tables::Merged::PackablePredicate(inline_name),
+                      merged_column)
               .c_str());
 
   std::move(transaction).Commit();
