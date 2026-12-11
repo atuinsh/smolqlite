@@ -19,6 +19,8 @@ SQLITE_EXTENSION_INIT3
 
 namespace sqlextpp {
 
+struct Identifier;
+
 namespace detail {
 
 constexpr auto TextRepresentation(FunctionFlags flags) noexcept -> int {
@@ -60,6 +62,9 @@ struct Sqlite3 {
   [[nodiscard]] auto TryExec(const char* sql) noexcept -> bool;
 
   [[nodiscard]] auto Prepare(std::string_view sql) const -> Query;
+
+  [[nodiscard]] auto HasColumn(std::string_view table,
+                               const Identifier& column) const -> bool;
 
   template <typename T>
   [[nodiscard]] constexpr auto DbConfig(DbConfigKey<T> key) const -> T {
