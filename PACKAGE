@@ -11,8 +11,11 @@ native.set_cfg_constructor(
   stage1 = cfg_constructor_post_constraint_analysis,
   key = MODIFIER_METADATA_KEY,
   aliases = struct(
+    afl = "constraints//:fuzzer[afl]",
+    afl_cmplog = "constraints//:fuzzer[afl_cmplog]",
     asan_ubsan = "constraints//:sanitizer[asan_ubsan]",
     debug = "constraints//:build_mode[debug]",
+    libfuzzer = "constraints//:fuzzer[libfuzzer]",
     release = "constraints//:build_mode[release]",
   ),
   extra_data = struct(),

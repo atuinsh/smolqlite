@@ -18,3 +18,10 @@ constraint(
   values = ["none", "llvm"],
   visibility = ["PUBLIC"],
 )
+
+constraint(
+  name = "fuzzer",
+  default = "none",
+  values = ["none", "libfuzzer", "afl", "afl_cmplog"],
+  visibility = ["PUBLIC"],
+)

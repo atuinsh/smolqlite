@@ -2,7 +2,7 @@ load("@prelude//tests:test_toolchain.bzl", "noop_test_toolchain")
 load("@prelude//toolchains:genrule.bzl", "system_genrule_toolchain")
 load("@prelude//toolchains:python.bzl", "system_python_bootstrap_toolchain")
 load("@prelude//toolchains:remote_test_execution.bzl", "remote_test_execution_toolchain")
-load(":llvm.bzl", "llvm")
+load(":llvm.bzl", "afl", "llvm")
 
 _LLVM_VERSION = read_root_config("llvm", "version")
 
@@ -19,6 +19,16 @@ llvm(
   version = _LLVM_VERSION,
   visibility = ["third_party//codspeed:toolchain_info"],
 )
+
+[
+  afl(
+    name = name,
+    cmplog = cmplog,
+    llvm = ":llvm",
+    root = read_root_config("afl", "root"),
+  )
+  for name, cmplog in [("afl", False), ("afl_cmplog", True)]
+]
 
 export_file(name = "check_llvm_version.sh")
 
@@ -45,7 +55,26 @@ _DEBUG_INFO = [] if _DEBUG_INFO_ROOT == None else [
   for source in ["lib", "sqlextpp", "test", "tpac"]
 ] + ["-fdebug-prefix-map=buck-out/v2/art/third_party=/third_party"]
 
-_COMPILE = ["-g"] + _DEBUG_INFO + _WARNINGS + _SANITIZE + _COVERAGE + select({
+_FUZZER = select({
+  "constraints//:fuzzer[none]": [],
+  "constraints//:fuzzer[libfuzzer]": ["-fsanitize=fuzzer-no-link"],
+  "constraints//:fuzzer[afl]": [],
+  "constraints//:fuzzer[afl_cmplog]": [],
+})
+
+_CC = select({
+  "constraints//:fuzzer[afl]": ":afl[afl-clang-fast]",
+  "constraints//:fuzzer[afl_cmplog]": ":afl_cmplog[afl-clang-fast]",
+  "DEFAULT": ":llvm[clang]",
+})
+
+_CXX = select({
+  "constraints//:fuzzer[afl]": ":afl[afl-clang-fast++]",
+  "constraints//:fuzzer[afl_cmplog]": ":afl_cmplog[afl-clang-fast++]",
+  "DEFAULT": ":llvm[clang++]",
+})
+
+_COMPILE = ["-g"] + _DEBUG_INFO + _WARNINGS + _SANITIZE + _COVERAGE + _FUZZER + select({
   "constraints//:build_mode[debug]": ["-O0"],
   "constraints//:build_mode[release]": ["-O2", "-DNDEBUG"],
 }) + select({
@@ -62,14 +91,14 @@ cxx_toolchain(
   archiver_supports_argfiles = True,
   archiver_type = "llvm",
   assembler = ":llvm[clang]",
-  c_compiler = ":llvm[clang]",
+  c_compiler = _CC,
   c_compiler_flags = _COMPILE,
   compiler_type = "clang",
   custom_tools = {"clang-tidy": ":llvm[clang-tidy]"},
-  cxx_compiler = ":llvm[clang++]",
+  cxx_compiler = _CXX,
   cxx_compiler_flags = ["-std=c++26", "-stdlib=libc++"] + _COMPILE,
   generate_linker_maps = False,
-  linker = ":llvm[clang++]",
+  linker = _CXX,
   linker_flags = ["-stdlib=libc++"] + _SANITIZE + _COVERAGE + select({
     "config//os:linux": ["-fuse-ld=lld"],
     "config//os:macos": [],
