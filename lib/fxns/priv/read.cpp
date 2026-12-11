@@ -192,7 +192,7 @@ using ChunkCaches = std::unordered_map<std::int64_t, ChunkCache>;
 auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
                       std::optional<sqlextpp::AnyValue> inlineColumn,
                       sqlextpp::AnyValue group, std::int64_t ord) const
-    -> std::optional<Result> {
+    -> std::optional<sqlextpp::AnyValue> {
   if (!inlineColumn) {
     return std::nullopt;
   }
@@ -212,14 +212,8 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
     return inlineColumn;
   }
 
-  return std::visit(
-      Overloaded{
-          [](std::string_view text) -> Result { return std::string{text}; },
-          [](std::span<const std::byte> blob) -> Result {
-            return std::vector<std::byte>{blob.begin(), blob.end()};
-          },
-      },
-      *row);
+  return std::visit([](auto value) -> sqlextpp::AnyValue { return value; },
+                    *row);
 }
 
 }  // namespace smolqlite::fxns::priv
