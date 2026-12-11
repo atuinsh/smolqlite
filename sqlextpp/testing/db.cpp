@@ -34,9 +34,13 @@ void RegisterApi() {
 
 }  // namespace
 
-Db::Db() {
+Db::Db() : Db(":memory:") {}
+
+Db::Db(const char* filename) {
   RegisterApi();
-  const int err = sqlite3_open(":memory:", &db_);
+  const int err = sqlite3_open_v2(
+      filename, &db_,
+      SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI, nullptr);
   if (err != SQLITE_OK) {
     const std::string message = sqlite3_errmsg(db_);
     sqlite3_close(db_);
