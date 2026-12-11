@@ -77,6 +77,9 @@ fn main() -> io::Result<()> {
         cxx.define("NDEBUG", None);
     }
     cxx.compile("smolqlite");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rustc-link-lib=c++abi");
+    }
 
     Ok(())
 }
