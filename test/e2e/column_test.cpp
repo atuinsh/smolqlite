@@ -14,8 +14,7 @@ constexpr std::string_view kColumn =
     R"(smolqlite_column('t', 'x', '{"group":"g","order":"o"}'))";
 
 constexpr std::string_view kUniqueBody =
-    "body is under a UNIQUE constraint, which packing breaks, since every "
-    "packed row holds x''";
+    "body is UNIQUE which is not supported";
 
 constexpr std::string_view kReferencingBody =
     "body references parent, which packing breaks, since every packed row "

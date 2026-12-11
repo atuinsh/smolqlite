@@ -189,9 +189,7 @@ struct Target {
     };
 
     if (std::ranges::any_of(Table.Indexes, is_unique_on_merged)) {
-      throw UnsupportedTable{Table,
-                             "{} is under a UNIQUE constraint, which packing "
-                             "breaks, since every packed row holds x''",
+      throw UnsupportedTable{Table, "{} is UNIQUE which is not supported",
                              Merged.Name};
     }
 
