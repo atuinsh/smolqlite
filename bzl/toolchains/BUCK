@@ -1,8 +1,10 @@
+load("@prelude//platforms:defs.bzl", "host_configuration")
 load("@prelude//tests:test_toolchain.bzl", "noop_test_toolchain")
 load("@prelude//toolchains:genrule.bzl", "system_genrule_toolchain")
 load("@prelude//toolchains:python.bzl", "system_python_bootstrap_toolchain")
 load("@prelude//toolchains:remote_test_execution.bzl", "remote_test_execution_toolchain")
 load(":llvm.bzl", "afl", "llvm")
+load(":remote_cache.bzl", "remote_cache_platform")
 
 _LLVM_VERSION = read_root_config("llvm", "version")
 
@@ -92,10 +94,12 @@ cxx_toolchain(
   archiver_type = "llvm",
   assembler = ":llvm[clang]",
   c_compiler = _CC,
+  c_compiler_allow_cache_upload = True,
   c_compiler_flags = _COMPILE,
   compiler_type = "clang",
   custom_tools = {"clang-tidy": ":llvm[clang-tidy]"},
   cxx_compiler = _CXX,
+  cxx_compiler_allow_cache_upload = True,
   cxx_compiler_flags = ["-std=c++26", "-stdlib=libc++"] + _COMPILE,
   generate_linker_maps = False,
   linker = _CXX,
@@ -139,4 +143,10 @@ noop_test_toolchain(
 remote_test_execution_toolchain(
   name = "remote_test_execution",
   visibility = ["PUBLIC"],
+)
+
+remote_cache_platform(
+  name = "remote_cache",
+  cpu = host_configuration.cpu,
+  os = host_configuration.os,
 )

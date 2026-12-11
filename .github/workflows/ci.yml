@@ -14,16 +14,79 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  BAZEL_REMOTE_VERSION: "2.6.4"
   BUCK2_VERSION: "2026-12-01"
   # Must match [llvm] version in .buckconfig.
   LLVM_VERSION: "23"
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.changes.outputs.build }}
+      bench: ${{ steps.changes.outputs.bench }}
+      charts: ${{ steps.changes.outputs.charts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/buck2
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          everything() {
+            printf '%s=true\n' build bench charts >>"$GITHUB_OUTPUT"
+            exit 0
+          }
+          if [ -z "$BASE" ] || ! git fetch --no-tags --depth=1 origin "$BASE"; then
+            everything
+          fi
+          changed=$(git diff --name-only --no-renames FETCH_HEAD HEAD)
+          echo "$changed"
+          if grep -qE '^\.github/(workflows|actions)/|^\.buckconfig$|\.bzl$|\.bxl$' <<<"$changed"; then
+            everything
+          fi
+          git worktree add --detach "$RUNNER_TEMP/base" FETCH_HEAD
+          hashes() {
+            buck2 targets "$@" --show-target-hash --target-hash-recursive=true
+          }
+          affected() {
+            local head base
+            head=$(hashes "$@") || return 0
+            base=$(cd "$RUNNER_TEMP/base" && hashes "$@") || return 0
+            [ "$head" != "$base" ]
+          }
+          build() {
+            affected //... ||
+              affected -m asan_ubsan //... ||
+              affected -m 'constraints//:coverage[llvm]' //...
+          }
+          bench() {
+            affected -c debug_info.root="$GITHUB_WORKSPACE" \
+              //test/bench/speed:simulation //test/bench/speed:memory
+          }
+          charts() {
+            awk '/^test\/bench\/chart\// && !/\.svg$/ { found = 1 } END { exit !found }' <<<"$changed" ||
+              affected //test/bench/storage:storage //test/bench/speed:simulation
+          }
+          for scope in build bench charts; do
+            if "$scope"; then
+              echo "$scope=true"
+            else
+              echo "$scope=false"
+            fi
+          done >>"$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-26]
+        sanitizer: [none, asan_ubsan]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -31,10 +94,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - run: buck2 test //...
-      - run: buck2 test -m asan_ubsan //...
+      - uses: ./.github/actions/cache
+        with:
+          key: test-${{ matrix.sanitizer }}
+      - run: buck2 test -m 'constraints//:sanitizer[${{ matrix.sanitizer }}]' //...
 
   lint:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -42,11 +109,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/cache
+        with:
+          key: lint
       - run: buck2 bxl //bzl/lint.bxl:format
       - if: ${{ !cancelled() }}
         run: buck2 bxl //bzl/lint.bxl:tidy
 
   coverage:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -57,6 +129,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/cache
+        with:
+          key: coverage
       - run: echo "COVERAGE=$(buck2 bxl //bzl/coverage.bxl:report)" >> "$GITHUB_ENV"
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
@@ -66,6 +141,8 @@ jobs:
           fail_ci_if_error: true
 
   bench:
+    needs: changes
+    if: needs.changes.outputs.bench == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -76,6 +153,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/cache
+        with:
+          key: bench
       - run: |
           for variant in simulation memory; do
             echo "${variant^^}=$(buck2 build -c debug_info.root="$GITHUB_WORKSPACE" "//test/bench/speed:$variant" --show-full-simple-output)" >> "$GITHUB_ENV"
@@ -86,6 +166,8 @@ jobs:
           run: 'if [ "$CODSPEED_RUNNER_MODE" = memory ]; then "$MEMORY"; else "$SIMULATION"; fi'
 
   charts:
+    needs: changes
+    if: needs.changes.outputs.charts == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -93,6 +175,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/cache
+        with:
+          key: charts
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: sudo apt-get install -y --no-install-recommends valgrind
       - run: buck2 run //test/bench/storage:storage -- --json "$RUNNER_TEMP/storage.json" | tee "$RUNNER_TEMP/storage.txt"
