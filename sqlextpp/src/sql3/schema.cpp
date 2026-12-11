@@ -39,6 +39,15 @@ SELECT name, origin, "unique", partial FROM pragma_index_list(?2, ?1)
 constexpr std::string_view kIndexKeysSql = R"(
 SELECT cid, coll FROM pragma_index_xinfo(?2, ?1) WHERE key ORDER BY seqno)";
 
+constexpr std::string_view kForeignKeysSql = R"(
+SELECT id, "table" FROM pragma_foreign_key_list(?2, ?1) WHERE seq = 0
+ ORDER BY id)";
+
+constexpr std::string_view kForeignKeyColumnsSql = R"(
+SELECT xinfo.cid FROM pragma_foreign_key_list(?2, ?1) AS fk
+  JOIN pragma_table_xinfo(?2, ?1) AS xinfo ON xinfo.name = fk."from" COLLATE NOCASE
+ WHERE fk.id = ?3 ORDER BY fk.seq)";
+
 constexpr std::string_view kDatabasesSql =
     "SELECT name FROM pragma_database_list ORDER BY seq";
 
@@ -190,8 +199,30 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
            std::ranges::to<std::vector>();
   };
 
+  const auto read_foreign_keys = [&] -> std::vector<ForeignKeySchema> {
+    auto columns = db.Prepare(kForeignKeyColumnsSql);
+
+    const auto read_foreign_key = [&](const Cursor& row) -> ForeignKeySchema {
+      return {
+          .Parent = std::string{row.Text(1).value_or("")},
+          .Columns =
+              columns.Open(schema_name, name, row.Int(0)) |
+              std::views::transform([](const Cursor& column) -> ColumnIdx {
+                return ParseColumnIdx(column.Int(0));
+              }) |
+              std::ranges::to<std::vector>(),
+      };
+    };
+
+    auto query = db.Prepare(kForeignKeysSql);
+    return query.Open(schema_name, name) |
+           std::views::transform(read_foreign_key) |
+           std::ranges::to<std::vector>();
+  };
+
   auto columns = read_columns();
   auto indexes = read_indexes();
+  auto foreign_keys = read_foreign_keys();
   return TableSchema{
       .Schema = std::move(schema_name),
       .Name = Identifier{std::move(name)},
@@ -200,6 +231,7 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
       .Strict = list.Int(4) != 0,
       .Columns = std::move(columns),
       .Indexes = std::move(indexes),
+      .ForeignKeys = std::move(foreign_keys),
   };
 }
 
