@@ -65,7 +65,7 @@ struct Context {
     SetResult(*value);
   }
 
-  void SetError(const char* message) noexcept;
+  void SetError(const char* message, int code = SQLITE_ERROR) noexcept;
   void SetOutOfMemory() noexcept;
 
   sqlite3_context* inner_;

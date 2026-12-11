@@ -58,7 +58,8 @@ OutOfRange::OutOfRange(std::size_t argument, const OutOfRange& cause)
 FunctionRegistration::FunctionRegistration(const char* name, const char* reason)
     : Base(std::format("failed to register {}: {}", name, reason)) {}
 
-Sqlite::Sqlite(sqlite3* db) : Base(sqlite3_errmsg(db)) {}
+Sqlite::Sqlite(sqlite3* db)
+    : Base(sqlite3_errmsg(db)), code_(sqlite3_extended_errcode(db)) {}
 
 ParameterCount::ParameterCount(int parameters, std::size_t values)
     : Base(std::format("query takes {} parameters, opened with {} values",

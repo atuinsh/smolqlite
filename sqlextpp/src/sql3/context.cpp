@@ -34,8 +34,9 @@ void Context::SetResult(std::span<const std::byte> value) noexcept {
   sqlite3_result_blob64(inner_, data, value.size(), SQLITE_TRANSIENT);
 }
 
-void Context::SetError(const char* message) noexcept {
+void Context::SetError(const char* message, int code) noexcept {
   sqlite3_result_error(inner_, message, -1);
+  sqlite3_result_error_code(inner_, code);
 }
 
 void Context::SetOutOfMemory() noexcept {
