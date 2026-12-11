@@ -155,6 +155,21 @@ buck2 test //...
 
 `buck2 run //:sqlite` opens a `sqlite3` shell with smolqlite already loaded.
 
+### From Rust
+
+The `smolqlite` crate compiles smolqlite into a Rust program and links it with the SQLite from
+`libsqlite3-sys`, which rusqlite and sqlx also use. `register_auto_extension()` loads smolqlite
+into every connection that the program opens afterwards:
+
+```toml
+[dependencies]
+smolqlite = { git = "https://github.com/atuinsh/smolqlite" }
+```
+
+The build needs LLVM 23 as well. It looks for LLVM in the same places as buck2, and
+`SMOLQLITE_LLVM_ROOT` or `CXX` overrides the location. On Linux, the program links LLVM's
+`libc++` dynamically.
+
 ## Validation
 
 `buck2 test //...` and `buck2 test -m asan_ubsan //...` run unit and E2E tests
