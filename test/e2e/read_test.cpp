@@ -95,3 +95,32 @@ TEST_CASE("a statement paused across a rollback reads a reused chunk id anew") {
   REQUIRE(read.Step());
   CHECK(read.Text(0) == "b1");
 }
+
+TEST_CASE("a statement paused across a pack pass reads the rows it packed") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("merged");
+  db.Exec("INSERT INTO merged (grp, ord, body) VALUES ('a', 1, 'a1')");
+  db.Merge("merged", {
+                         {
+                             .IdleTime = std::chrono::milliseconds{0},
+                             .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                             .Level = 1,
+                         },
+                     });
+  db.Service();
+  db.Exec("INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 2, 'a2')");
+  db.Exec("CREATE TABLE keys (ord); INSERT INTO keys VALUES (1), (2)");
+
+  auto query = sqlextpp::Sqlite3{db.Get()}.Prepare(
+      "SELECT m.body FROM keys CROSS JOIN merged AS m "
+      "ON m.grp = 'a' AND m.ord = keys.ord");
+  auto read = query.Open();
+  REQUIRE(read.Step());
+  REQUIRE(read.Text(0) == "a1");
+
+  db.Service();
+  REQUIRE(db.Int("SELECT count(*) FROM merged WHERE body_inline IS x''") == 2);
+
+  REQUIRE(read.Step());
+  CHECK(read.Text(0) == "a2");
+}
