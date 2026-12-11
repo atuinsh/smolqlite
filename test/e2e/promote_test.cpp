@@ -33,6 +33,12 @@ constexpr Tier kWeek = {
     .Level = 9,
 };
 
+constexpr Tier kSmallWeek = {
+    .IdleTime = std::chrono::days{7},
+    .ChunkSizeBytes = 8192,
+    .Level = 9,
+};
+
 constexpr Tier kQuarter = {
     .IdleTime = std::chrono::days{90},
     .ChunkSizeBytes = 256UZ * 1024,
@@ -41,6 +47,13 @@ constexpr Tier kQuarter = {
 
 constexpr std::string_view kInsertSessionsSql = R"(
 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 40)
+INSERT INTO {0} (grp, ord, {1})
+SELECT grp, i, format('message %d of session %s: %s', i, grp,
+                      hex(zeroblob(40 + i % 7)))
+  FROM n, (SELECT 'a' AS grp UNION ALL SELECT 'b'))";
+
+constexpr std::string_view kInsertLongSessionsSql = R"(
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
 INSERT INTO {0} (grp, ord, {1})
 SELECT grp, i, format('message %d of session %s: %s', i, grp,
                       hex(zeroblob(40 + i % 7)))
@@ -82,6 +95,12 @@ class Sessions final {
         std::format("SELECT count(*) FROM _smolqlite_1_chunks "
                     "WHERE instr(unzstd(substr(data, 2)), CAST('{}' AS BLOB))",
                     text));
+  }
+
+  void Exec(const char* sql) const { db_.Exec(sql); }
+
+  [[nodiscard]] auto Int(std::string_view sql) const -> std::int64_t {
+    return db_.Int(sql);
   }
 
   [[nodiscard]] auto Mismatches() const -> std::optional<std::string> {
@@ -190,14 +209,48 @@ TEST_CASE("promotion leaves chunks already in its tier alone") {
       sessions.Eval("(SELECT id FROM _smolqlite_1_chunks WHERE grp = 'a')");
 
   sessions.Write(
-      "INSERT INTO {0} (grp, ord, {1}) VALUES ('a', 41, 'one more message')");
+      "INSERT INTO {0} (grp, ord, {1}) "
+      "VALUES ('a', 0, 'one message before'), ('a', 41, 'one message after')");
   sessions.Service();
   sessions.Pass(kWeek.IdleTime);
   sessions.Service();
-  CHECK(sessions.Tiers() == "'a:1,1 b:1'");
-  CHECK(sessions.Eval("(SELECT min(id) FROM _smolqlite_1_chunks "
-                      "WHERE grp = 'a')") == promoted);
+  CHECK(sessions.Tiers() == "'a:1,1,1 b:1'");
+  CHECK(sessions.Eval("(SELECT id FROM _smolqlite_1_chunks "
+                      "WHERE grp = 'a' AND first_ord = 1)") == promoted);
   CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE("promotion splits a group into chunks of the tier's size") {
+  const Sessions sessions{{kFresh, kSmallWeek}};
+  sessions.Write(kInsertLongSessionsSql);
+  sessions.Service();
+  const auto fresh =
+      sessions.Int("SELECT count(*) FROM _smolqlite_1_chunks WHERE grp = 'a'");
+  sessions.Pass(kSmallWeek.IdleTime);
+  sessions.Service();
+  const auto promoted = sessions.Int(
+      "SELECT count(*) FROM _smolqlite_1_chunks WHERE grp = 'a' AND tier = 1");
+  CHECK(sessions.Int("SELECT count(*) FROM _smolqlite_1_chunks "
+                     "WHERE tier = 0") == 0);
+  CHECK(promoted > 1);
+  CHECK(promoted < fresh);
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE("promotion refuses a group whose chunks overlap") {
+  const Sessions sessions{{kFresh, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  sessions.Exec(
+      "INSERT INTO _smolqlite_1_chunks "
+      "(grp, first_ord, last_ord, tier, idle_counter, data) "
+      "VALUES ('a', 10, 12, 1, 0, x'')");
+  sessions.Pass(kWeek.IdleTime);
+  CHECK_THROWS_WITH(
+      sessions.Service(),
+      "a group's chunks overlap: order 10 is in a chunk being promoted and "
+      "inside the range of a chunk already in a higher tier");
+  CHECK(sessions.Tiers() == "'a:0,1,0 b:0,0'");
 }
 
 TEST_CASE("promotion drops the bytes of deleted and overwritten rows") {
