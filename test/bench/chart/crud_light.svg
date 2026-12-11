@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="348" viewBox="0 0 800 348" role="img">
 <title>Instructions per operation, relative to plain SQLite</title>
-<desc>Insert a group: smolqlite runs 1.6× the instructions of plain SQLite. Read a row: smolqlite runs 146× the instructions of plain SQLite. Read a group: smolqlite runs 41× the instructions of plain SQLite. Update a row: smolqlite runs 3.7× the instructions of plain SQLite. Delete a row: smolqlite runs 3.6× the instructions of plain SQLite. Delete a group: smolqlite runs 3.2× the instructions of plain SQLite.</desc>
+<desc>Insert a group: smolqlite runs 1.7× the instructions of plain SQLite. Read a row: smolqlite runs 150× the instructions of plain SQLite. Read a group: smolqlite runs 30× the instructions of plain SQLite. Update a row: smolqlite runs 3.7× the instructions of plain SQLite. Delete a row: smolqlite runs 3.6× the instructions of plain SQLite. Delete a group: smolqlite runs 3.2× the instructions of plain SQLite.</desc>
 <style>
 text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;font-size:12px;fill:#1f2328}
 .title{font-size:14px;font-weight:600}
@@ -27,14 +27,14 @@ text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Hel
 <line x1="752" y1="84" x2="752" y2="324" stroke="#d1d9e0b3" stroke-width="1"/>
 <text x="752" y="342" class="muted tick" text-anchor="middle">200×</text>
 <text x="0" y="108" class="name">Insert a group</text>
-<path d="M116.8,96H169.15A4,4 0 0 1 173.15,100V108A4,4 0 0 1 169.15,112H116.8Z" fill="#006edb"/>
-<text x="179.15" y="108">1.6×</text>
+<path d="M116.8,96H176.42A4,4 0 0 1 180.42,100V108A4,4 0 0 1 176.42,112H116.8Z" fill="#006edb"/>
+<text x="186.42" y="108">1.7×</text>
 <text x="0" y="148" class="name">Read a row</text>
-<path d="M116.8,136H710.27A4,4 0 0 1 714.27,140V148A4,4 0 0 1 710.27,152H116.8Z" fill="#006edb"/>
-<text x="720.27" y="148">146×</text>
+<path d="M116.8,136H713.51A4,4 0 0 1 717.51,140V148A4,4 0 0 1 713.51,152H116.8Z" fill="#006edb"/>
+<text x="723.51" y="148">150×</text>
 <text x="0" y="188" class="name">Read a group</text>
-<path d="M116.8,176H558.01A4,4 0 0 1 562.01,180V188A4,4 0 0 1 558.01,192H116.8Z" fill="#006edb"/>
-<text x="568.01" y="188">41×</text>
+<path d="M116.8,176H520.56A4,4 0 0 1 524.56,180V188A4,4 0 0 1 520.56,192H116.8Z" fill="#006edb"/>
+<text x="530.56" y="188">30×</text>
 <text x="0" y="228" class="name">Update a row</text>
 <path d="M116.8,216H269.65A4,4 0 0 1 273.65,220V228A4,4 0 0 1 269.65,232H116.8Z" fill="#006edb"/>
 <text x="279.65" y="228">3.7×</text>
