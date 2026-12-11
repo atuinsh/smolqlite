@@ -54,3 +54,28 @@ llvm = rule(
     "_check_version": attrs.source(default = "toolchains//:check_llvm_version.sh"),
   },
 )
+
+def _afl_impl(ctx: AnalysisContext) -> list[Provider]:
+  if not ctx.attrs.root:
+    fail("set [afl] root in .buckconfig.local to an AFL++ install built against this LLVM")
+
+  env = ["env", "AFL_QUIET=1"] + (["AFL_LLVM_CMPLOG=1"] if ctx.attrs.cmplog else [])
+  hidden = ctx.attrs.llvm[DefaultInfo].default_outputs
+
+  def tool(name: str) -> list[Provider]:
+    exe = "{}/bin/{}".format(ctx.attrs.root, name)
+    return [DefaultInfo(), RunInfo(cmd_args(env, exe, hidden = hidden))]
+
+  return [DefaultInfo(sub_targets = {
+    name: tool(name)
+    for name in ["afl-clang-fast", "afl-clang-fast++"]
+  })]
+
+afl = rule(
+  impl = _afl_impl,
+  attrs = {
+    "cmplog": attrs.bool(default = False),
+    "llvm": attrs.dep(),
+    "root": attrs.option(attrs.string(), default = None),
+  },
+)

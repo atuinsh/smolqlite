@@ -38,6 +38,14 @@ cxx_library(
   visibility = ["//test/..."],
 )
 
+cxx_library(
+  name = "extension",
+  srcs = ["lib/smolqlite.cpp"],
+  preferred_linkage = "static",
+  deps = [":lib"],
+  visibility = ["//test/..."],
+)
+
 command_alias(
   name = "sqlite",
   args = ["-cmd", ".load $(location :smolqlite[shared]) sqlite3_smolqlite_init"],

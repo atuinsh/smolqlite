@@ -151,6 +151,17 @@ buck2 test //...
 
 `buck2 run //:sqlite` opens a `sqlite3` shell with smolqlite already loaded.
 
+## Validation
+
+`buck2 test //...` and `buck2 test -m asan_ubsan //...` run unit and E2E tests
+in CI, linting and formatting.
+
+Fuzzing is done manually:
+
+```sh
+buck2 build -m release -m libfuzzer //test/fuzz/...  # -m afl or -m afl_cmplog for AFL++
+```
+
 ## License
 
 smolqlite is released under [MIT](LICENSE).
