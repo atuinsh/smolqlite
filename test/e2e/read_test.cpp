@@ -129,3 +129,51 @@ TEST_CASE("a statement paused across a pack pass reads the rows it packed") {
   REQUIRE(read.Step());
   CHECK(read.Text(0) == "a2");
 }
+
+TEST_CASE("a read sees chunks another connection packed since its last read") {
+  const smolqlite::sqlutils::Db reader{"file:/read_test?vfs=memdb"};
+  const smolqlite::sqlutils::Db writer{"file:/read_test?vfs=memdb"};
+  reader.CreateTable("merged");
+  reader.Merge("merged", {
+                             {
+                                 .IdleTime = std::chrono::milliseconds{0},
+                                 .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                                 .Level = 1,
+                             },
+                         });
+  reader.Exec(
+      "INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 1, 'a1')");
+  reader.Service();
+  REQUIRE(reader.Eval("(SELECT body FROM merged WHERE ord = 1)") == "'a1'");
+
+  writer.Exec(
+      "INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 2, 'a2')");
+  writer.Service();
+  REQUIRE(reader.Int("SELECT count(*) FROM merged WHERE body_inline IS x''") ==
+          2);
+
+  CHECK(reader.Eval("(SELECT body FROM merged WHERE ord = 2)") == "'a2'");
+}
+
+TEST_CASE("a read sees chunks its own transaction packed since its last read") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("merged");
+  db.Merge("merged", {
+                         {
+                             .IdleTime = std::chrono::milliseconds{0},
+                             .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                             .Level = 1,
+                         },
+                     });
+  db.Exec("INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 1, 'a1')");
+  db.Service();
+
+  db.Exec("BEGIN");
+  REQUIRE(db.Eval("(SELECT body FROM merged WHERE ord = 1)") == "'a1'");
+  db.Exec("INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 2, 'a2')");
+  db.Service();
+  REQUIRE(db.Int("SELECT count(*) FROM merged WHERE body_inline IS x''") == 2);
+
+  CHECK(db.Eval("(SELECT body FROM merged WHERE ord = 2)") == "'a2'");
+  db.Exec("COMMIT");
+}

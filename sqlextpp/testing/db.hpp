@@ -8,13 +8,19 @@ struct sqlite3;
 
 namespace sqlextpp::testing {
 
-/// An in-memory database on the sqlite linked into the test binary.
+/// A database on the sqlite linked into the test binary, in memory unless
+/// opened by name.
 ///
 /// Opening one points `sqlite3_api` at that sqlite, so sqlextpp works in the
 /// test process as it would in a loaded extension.
 class Db {
  public:
   Db();
+
+  /// Open `filename`, which may be a `file:` URI.
+  ///
+  /// @throws std::runtime_error with sqlite's message if opening fails.
+  explicit Db(const char* filename);
 
   Db(const Db&) = delete;
   Db(Db&&) = delete;

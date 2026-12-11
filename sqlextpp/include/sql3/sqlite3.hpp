@@ -53,6 +53,8 @@ struct Sqlite3 {
 
   [[nodiscard]] auto TotalChanges() const noexcept -> std::int64_t;
 
+  [[nodiscard]] auto DataVersion() const -> unsigned int;
+
   void Exec(const char* sql);
 
   [[nodiscard]] auto TryExec(const char* sql) noexcept -> bool;
