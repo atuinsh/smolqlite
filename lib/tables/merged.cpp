@@ -1,9 +1,7 @@
 #include "merged.hpp"
 
-#include <cstddef>
 #include <cstdint>
 #include <format>
-#include <span>
 #include <string>
 #include <string_view>
 
@@ -100,14 +98,11 @@ auto Merged::InlineRows(const sqlextpp::AnyValue& group) const
       db_,
       inline_rows_sql_,
       [](const sqlextpp::Cursor& row) -> InlineRow {
-        const auto type = row.Int(2) != 0 ? sqlextpp::StorageClass::kText
-                                          : sqlextpp::StorageClass::kBlob;
         return {
             .Order = row.Int(0),
-            .Value = row.Blob(1).transform(
-                [type](std::span<const std::byte> bytes) -> Chunk::Row {
-                  return {type, bytes};
-                }),
+            .Type = row.Int(2) != 0 ? sqlextpp::StorageClass::kText
+                                    : sqlextpp::StorageClass::kBlob,
+            .Bytes = row.Blob(1),
         };
       },
       group,

@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "fuzz/connection.hpp"
@@ -53,28 +54,27 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
         });
   }
 
-  std::vector<smolqlite::Chunk::OrderedRow> rows;
-  rows.reserve(model.size());
-  for (const auto& [order, stored] : model) {
-    rows.push_back({
-        .Order = order,
-        .Value = stored.IsText
-                     ? smolqlite::Chunk::Row{std::string_view{
-                           reinterpret_cast<const char*>(stored.Bytes.data()),
-                           stored.Bytes.size()}}
-                     : smolqlite::Chunk::Row{std::span{stored.Bytes}},
-    });
-  }
-
   const auto encoding = fdp.PickValueInArray(std::array{
       sqlextpp::TextEncoding::kUtf8,
       sqlextpp::TextEncoding::kUtf16le,
       sqlextpp::TextEncoding::kUtf16be,
   });
+  std::vector<smolqlite::Chunk::OrderedRow> rows;
+  rows.reserve(model.size());
+  for (const auto& [order, stored] : model) {
+    rows.push_back({
+        .Order = order,
+        .Value =
+            smolqlite::Chunk::Row{stored.IsText ? sqlextpp::StorageClass::kText
+                                                : sqlextpp::StorageClass::kBlob,
+                                  std::span{stored.Bytes}, encoding},
+    });
+  }
+
   smolqlite::ZstdCompressor zstd{fdp.ConsumeIntegralInRange(1, kMaxLevel)};
   smolqlite::ByteBuffer encoded;
   try {
-    encoded = smolqlite::Chunk::Encode(rows, encoding, zstd);
+    encoded = smolqlite::Chunk::Encode(rows, zstd);
   } catch (const smolqlite::UnencodableChunk&) {
     if (!rows.empty()) {
       Violation("every non-empty chunk encodes",
@@ -85,17 +85,18 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
   }
 
   const auto chunk = smolqlite::Chunk::Decode(encoded, zstd);
-  if (chunk.Encoding() != encoding) {
-    Violation("a chunk keeps the text encoding it was encoded with",
-              std::format("{} rows", rows.size()));
-  }
-
   for (const auto& [order, stored] : model) {
     const auto row = chunk.Find(order);
     if (!row ||
         (row->Class() == sqlextpp::StorageClass::kText) != stored.IsText ||
         !std::ranges::equal(row->Bytes(), stored.Bytes)) {
       Violation("a chunk returns every row it encoded",
+                std::format("order {}", order));
+    }
+
+    if (const auto* const text = std::get_if<sqlextpp::EncodedTextView>(&*row);
+        text != nullptr && text->Encoding != encoding) {
+      Violation("a chunk keeps the text encoding it was encoded with",
                 std::format("order {}", order));
     }
   }

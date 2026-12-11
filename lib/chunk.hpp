@@ -29,12 +29,14 @@ struct Chunk {
   static constexpr std::uint8_t kFormat = 1;
   static constexpr std::size_t kMaxDecodedBytes = 64UZ * 1024 * 1024;
 
-  struct Row : std::variant<std::string_view, std::span<const std::byte>> {
+  struct Row
+      : std::variant<sqlextpp::EncodedTextView, std::span<const std::byte>> {
     using variant::variant;
 
     Row() = default;
 
-    Row(sqlextpp::StorageClass type, std::span<const std::byte> bytes);
+    Row(sqlextpp::StorageClass type, std::span<const std::byte> bytes,
+        sqlextpp::TextEncoding encoding);
 
     [[nodiscard]] auto Class() const -> sqlextpp::StorageClass;
 
@@ -58,7 +60,6 @@ struct Chunk {
 
   template <Compressor C>
   [[nodiscard]] static auto Encode(std::span<const OrderedRow> rows,
-                                   sqlextpp::TextEncoding encoding,
                                    C& compressor) -> ByteBuffer;
 
   [[nodiscard]] static constexpr auto DecodedBytes(
@@ -67,10 +68,6 @@ struct Chunk {
   }
 
   [[nodiscard]] auto Find(std::int64_t ord) const -> std::optional<Row>;
-
-  [[nodiscard]] auto Encoding() const noexcept -> sqlextpp::TextEncoding {
-    return encoding_;
-  }
 
   [[nodiscard]] auto SizeBytes() const noexcept -> std::size_t {
     return decoded_.capacity() + (entries_.capacity() * sizeof(Entry));
@@ -130,7 +127,8 @@ struct Chunk {
     static constexpr std::size_t kBytes = sizeof(Layout);
 
     Entry(std::span<const std::byte, kBytes> record,
-          std::span<const std::byte> rows, std::size_t index);
+          std::span<const std::byte> rows, std::size_t index,
+          sqlextpp::TextEncoding encoding);
 
     [[nodiscard]] static auto Encode(std::int64_t order, std::uint32_t offset,
                                      const Row& value)
@@ -158,12 +156,10 @@ struct Chunk {
   //                      be decoding from a span of rows into a new vector,
   //                      which we'll end up compressing one more time into yet
   //                      another vector, but, for now, this is good enough.
-  [[nodiscard]] static auto Decoded(std::span<const OrderedRow> rows,
-                                    sqlextpp::TextEncoding encoding)
+  [[nodiscard]] static auto Decoded(std::span<const OrderedRow> rows)
       -> std::vector<std::byte>;
 
   ByteBuffer decoded_;
-  sqlextpp::TextEncoding encoding_;
   std::vector<Entry> entries_;
 };
 
@@ -211,10 +207,9 @@ auto Chunk::Decode(std::span<const std::byte> stored, C& compressor) -> Chunk {
 }
 
 template <Compressor C>
-auto Chunk::Encode(std::span<const OrderedRow> rows,
-                   sqlextpp::TextEncoding encoding, C& compressor)
+auto Chunk::Encode(std::span<const OrderedRow> rows, C& compressor)
     -> ByteBuffer {
-  const std::vector<std::byte> decoded = Decoded(rows, encoding);
+  const std::vector<std::byte> decoded = Decoded(rows);
   ByteBuffer stored(1 + compressor.CompressBound(decoded.size()));
   stored.front() = std::byte{kFormat};
   const auto frame = compressor.Compress(decoded, std::span{stored}.subspan(1));

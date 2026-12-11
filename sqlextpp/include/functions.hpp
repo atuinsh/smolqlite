@@ -49,8 +49,16 @@ template <typename... Ts>
 inline constexpr bool kIsResultVariant<std::variant<Ts...>> =
     (SingleResult<Ts> && ...);
 
+template <typename... Ts>
+auto AsVariant(const std::variant<Ts...>& value) -> const std::variant<Ts...>&;
+
 template <typename T>
-concept ResultValue = SingleResult<T> || kIsResultVariant<T>;
+concept ResultVariant = requires(const T& value) {
+  requires kIsResultVariant<std::remove_cvref_t<decltype(AsVariant(value))>>;
+};
+
+template <typename T>
+concept ResultValue = SingleResult<T> || ResultVariant<T>;
 
 template <typename T>
 concept ScalarResult = std::is_void_v<T> || ResultValue<T> ||

@@ -41,22 +41,6 @@ constexpr auto kChunkCaches = "smolqlite_chunk_caches";
       .value_or(MergeColumn::Options::kDefaultCacheSizeBytes);
 }
 
-[[nodiscard]] auto ResultOf(const Chunk::Row& row,
-                            sqlextpp::TextEncoding encoding) -> Read::Result {
-  return std::visit(Overloaded{
-                        [encoding](std::string_view text) -> Read::Result {
-                          return sqlextpp::EncodedTextView{
-                              .Bytes = std::as_bytes(std::span{text}),
-                              .Encoding = encoding,
-                          };
-                        },
-                        [](std::span<const std::byte> blob) -> Read::Result {
-                          return sqlextpp::AnyValue{blob};
-                        },
-                    },
-                    row);
-}
-
 class GroupKey {
  public:
   struct Hash {
@@ -152,9 +136,8 @@ class ChunkCache {
     for (const auto& extent : std::ranges::subrange{extents.begin(), later} |
                                   std::views::reverse |
                                   std::views::filter(covers)) {
-      const Chunk& chunk = Decoded(extent.Id);
-      if (const auto row = chunk.Find(ord)) {
-        return ResultOf(*row, chunk.Encoding());
+      if (const auto row = Decoded(extent.Id).Find(ord)) {
+        return Read::Result{*row};
       }
     }
 
@@ -204,6 +187,16 @@ class ChunkCache {
 using ChunkCaches = std::unordered_map<std::int64_t, ChunkCache>;
 
 }  // namespace
+
+Read::Result::Result(const Chunk::Row& row)
+    : Result(std::visit(
+          Overloaded{
+              [](sqlextpp::EncodedTextView text) -> Result { return text; },
+              [](std::span<const std::byte> blob) -> Result {
+                return sqlextpp::AnyValue{blob};
+              },
+          },
+          row)) {}
 
 auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
                       sqlextpp::Value inlineColumn,

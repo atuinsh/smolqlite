@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
@@ -85,6 +86,14 @@ struct Overloaded {
   auto operator()(std::int64_t value) const -> std::int64_t { return value; }
 };
 
+struct DerivedVariant : std::variant<std::int64_t, std::string_view> {
+  using variant::variant;
+};
+
+struct DerivedUnsupportedVariant : std::variant<std::int64_t, float> {
+  using variant::variant;
+};
+
 }  // namespace
 
 TEMPLATE_TEST_CASE(
@@ -96,8 +105,9 @@ TEMPLATE_TEST_CASE(
     Fn<std::optional<std::string_view>(std::optional<std::int64_t>)>,
     Fn<std::span<const std::byte>(sqlextpp::AnyValue)>,
     Fn<sqlextpp::AnyValue(std::optional<sqlextpp::AnyValue>)>,
-    Fn<sqlextpp::EncodedTextView(sqlextpp::Value)>, NamedWithLength<255>,
-    WithArity<127>) {
+    Fn<sqlextpp::EncodedTextView(sqlextpp::Value)>,
+    (Fn<std::variant<std::int64_t, std::string_view>()>), Fn<DerivedVariant()>,
+    NamedWithLength<255>, WithArity<127>) {
   STATIC_REQUIRE(sqlextpp::Function<TestType>);
 }
 
@@ -108,6 +118,7 @@ TEMPLATE_TEST_CASE("Function rejects a type sqlite cannot call", "", Stateful,
                    Fn<std::int64_t(float)>, Fn<std::int64_t(std::string)>,
                    Fn<std::int64_t(std::optional<sqlextpp::Value>)>,
                    (Fn<std::int64_t(std::int64_t, sqlextpp::Context&)>),
-                   Fn<int()>, WithArity<128>) {
+                   Fn<int()>, (Fn<std::variant<std::int64_t, float>()>),
+                   Fn<DerivedUnsupportedVariant()>, WithArity<128>) {
   STATIC_REQUIRE_FALSE(sqlextpp::Function<TestType>);
 }

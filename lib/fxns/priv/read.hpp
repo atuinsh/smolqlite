@@ -5,6 +5,7 @@
 #include <optional>
 #include <variant>
 
+#include "../../chunk.hpp"
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/string.hpp"
@@ -20,8 +21,12 @@ struct Read {
 
   constexpr static auto kName = "_smolqlite_read";
 
-  using Result = std::variant<sqlextpp::Value, sqlextpp::AnyValue,
-                              sqlextpp::EncodedTextView>;
+  struct Result : std::variant<sqlextpp::Value, sqlextpp::AnyValue,
+                               sqlextpp::EncodedTextView> {
+    using variant::variant;
+
+    explicit Result(const Chunk::Row& row);
+  };
 
   auto operator()(sqlextpp::Context& ctx, std::int64_t configId,
                   sqlextpp::Value inlineColumn,
