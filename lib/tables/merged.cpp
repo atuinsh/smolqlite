@@ -90,7 +90,8 @@ WHEN OLD.{4} IS {5}
        WHERE grp = OLD.{2} AND first_ord <= OLD.{3}
        ORDER BY first_ord DESC LIMIT 1) IS TRUE
 BEGIN
-  INSERT OR IGNORE INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
+  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3})
+  ON CONFLICT DO NOTHING;
 END;
 CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_update AFTER UPDATE OF {4} ON {1}
 WHEN OLD.{4} IS {5} AND NEW.{4} IS NOT {5}
@@ -98,7 +99,8 @@ WHEN OLD.{4} IS {5} AND NEW.{4} IS NOT {5}
        WHERE grp = OLD.{2} AND first_ord <= OLD.{3}
        ORDER BY first_ord DESC LIMIT 1) IS TRUE
 BEGIN
-  INSERT OR IGNORE INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
+  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3})
+  ON CONFLICT DO NOTHING;
 END;
 CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_rekey BEFORE UPDATE OF {2}, {3} ON {1}
 WHEN OLD.{4} IS {5}

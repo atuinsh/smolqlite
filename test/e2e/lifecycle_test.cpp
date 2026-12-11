@@ -183,6 +183,26 @@ TEST_CASE("a merged table packs idle groups and reads like a plain table") {
   CHECK(messages.Mismatches() == std::nullopt);
 }
 
+TEST_CASE("a merged table takes a conflict clause at a key already dead") {
+  const std::string mode = GENERATE("ABORT", "FAIL", "ROLLBACK");
+  CAPTURE(mode);
+  Messages messages;
+  messages.Merge();
+  messages.Write(
+      "INSERT INTO {0} (grp, ord, {1}) VALUES ('g', 1, 'a'), ('g', 3, 'c')");
+  messages.Service();
+  messages.PassOneDay();
+  messages.Service();
+  messages.Write("INSERT INTO {0} (grp, ord, {1}) VALUES ('g', 2, x'')");
+  messages.Write("UPDATE {0} SET {1} = 'first' WHERE ord = 2");
+  messages.Write("UPDATE {0} SET {1} = x'' WHERE ord = 2");
+  REQUIRE(messages.Eval("(SELECT group_concat(ord) FROM _smolqlite_1_dead)") ==
+          "'2'");
+  messages.Write(std::format(
+      "UPDATE OR {} {{0}} SET {{1}} = 'second' WHERE ord = 2", mode));
+  CHECK(messages.Mismatches() == std::nullopt);
+}
+
 TEST_CASE("smolqlite_service packs past a merged table that was dropped") {
   const bool recreated = GENERATE(false, true);
   CAPTURE(recreated);
