@@ -31,6 +31,8 @@ TEST_CASE("a statement alternating between groups reads each row's own chunk") {
       GENERATE(table<std::string_view, std::string_view>({
           {"'a'", "'b'"},
           {"4607182418800017408", "1.0"},
+          {"x'6101'", "x'6102'"},
+          {"'a'", "x'61'"},
       }));
   CAPTURE(cache_size_bytes, first, second);
   const smolqlite::sqlutils::Db db;
