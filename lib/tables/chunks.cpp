@@ -112,8 +112,10 @@ auto Chunks::Ranges(const sqlextpp::AnyValue& group) const
 void Chunks::Insert(const Entry& entry) {
   auto insert = db_.Prepare(std::format(kInsertSql, Name()));
   insert
-      .Open(entry.Group, entry.Orders.First, entry.Orders.Last, entry.Tier,
-            entry.IdleSince.time_since_epoch().count(), entry.Data)
+      .Open(
+          entry.Group, entry.Orders.First, entry.Orders.Last, entry.Tier,
+          static_cast<std::int64_t>(entry.IdleSince.time_since_epoch().count()),
+          entry.Data)
       .Exec();
 }
 

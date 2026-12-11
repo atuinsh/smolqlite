@@ -126,7 +126,7 @@ auto Merged::IdleGroupsInTier(std::int64_t tier, const Idle& idle) const
         return row.Any(0).value();
       },
       tier,
-      idle.Since.time_since_epoch().count(),
+      static_cast<std::int64_t>(idle.Since.time_since_epoch().count()),
       idle.Counter,
   };
 }
