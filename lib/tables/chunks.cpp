@@ -130,7 +130,8 @@ auto Chunks::Insert(const Entry& entry) -> std::int64_t {
   auto insert = db_.Prepare(std::format(kInsertSql, Name()));
   auto inserted = insert.Open(
       entry.Group, entry.Orders.First, entry.Orders.Last, entry.Tier,
-      entry.IdleSince.time_since_epoch().count(), entry.Data);
+      static_cast<std::int64_t>(entry.IdleSince.time_since_epoch().count()),
+      entry.Data);
   if (!inserted.Step()) {
     throw sqlextpp::exception::Internal{};
   }
