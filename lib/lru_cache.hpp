@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <functional>
 #include <list>
+#include <ranges>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -40,7 +41,7 @@ class LruCache {
     made.push_back({.Key = key, .Value = std::invoke(std::forward<F>(make))});
     index_.emplace(key, made.begin());
     entries_.splice(entries_.begin(), made);
-    bytes_ += entries_.front().Value.SizeBytes();
+    bytes_ += Bytes(entries_.front());
     Evict();
     return entries_.front().Value;
   }
@@ -57,10 +58,22 @@ class LruCache {
     V Value;
   };
 
+  static constexpr std::size_t kKeyCopies = 2;
+
+  [[nodiscard]] static auto Bytes(const Entry& entry) noexcept -> std::size_t {
+    if constexpr (std::ranges::sized_range<const K>) {
+      return (kKeyCopies * std::ranges::size(entry.Key) *
+              sizeof(std::ranges::range_value_t<const K>)) +
+             entry.Value.SizeBytes();
+    } else {
+      return entry.Value.SizeBytes();
+    }
+  }
+
   void Evict() {
     while (bytes_ > budget_bytes_ && entries_.size() > 1) {
       index_.erase(entries_.back().Key);
-      bytes_ -= entries_.back().Value.SizeBytes();
+      bytes_ -= Bytes(entries_.back());
       entries_.pop_back();
     }
   }

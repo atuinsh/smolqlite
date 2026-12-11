@@ -81,3 +81,19 @@ TEST_CASE("LruCache forgets every entry and its bytes on Clear") {
   cache.Clear();
   CHECK(Outcomes(cache, {{1, 4}, {3, 4}, {1, 4}}) == "MMH");
 }
+
+TEST_CASE("LruCache counts the keys it holds toward its budget") {
+  smolqlite::LruCache<std::string, Item> cache{kBudgetBytes};
+  const auto outcome = [&cache](const std::string& key) -> char {
+    bool made = false;
+    static_cast<void>(cache.GetOrInsert(key, [&made] -> Item {
+      made = true;
+      return {.Key = 0, .Bytes = 0};
+    }));
+    return made ? 'M' : 'H';
+  };
+
+  const std::string first(kBudgetBytes, 'a');
+  const std::string second(kBudgetBytes, 'b');
+  CHECK(std::string{outcome(first), outcome(second), outcome(first)} == "MMM");
+}
