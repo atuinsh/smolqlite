@@ -14,6 +14,7 @@
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/trampoline.hpp"
 #include "statement.hpp"
+#include "string.hpp"
 
 SQLITE_EXTENSION_INIT3
 
@@ -56,6 +57,8 @@ struct Sqlite3 {
   [[nodiscard]] auto TotalChanges() const noexcept -> std::int64_t;
 
   [[nodiscard]] auto DataVersion() const -> unsigned int;
+
+  [[nodiscard]] auto Encoding() const -> TextEncoding;
 
   void Exec(const char* sql);
 

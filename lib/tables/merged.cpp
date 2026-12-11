@@ -11,6 +11,7 @@
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
+#include "sqlextpp/sql3/storage_class.hpp"
 
 namespace smolqlite::tables {
 
@@ -40,7 +41,8 @@ HAVING max({4} > ?1) = 0
             AND newer.{4} > ?1))";
 
 constexpr std::string_view kInlineRowsSql = R"(
-SELECT {3}, iif(octet_length({4}) <= {6}, {4}, NULL)
+SELECT {3}, iif(octet_length({4}) <= {6}, CAST({4} AS BLOB), NULL),
+       typeof({4}) = 'text'
   FROM main.{1} INDEXED BY _smolqlite_{0}_inline
  WHERE {2} = ?1 AND {2} = ?1 COLLATE BINARY AND {5}
  ORDER BY {3})";
@@ -96,7 +98,12 @@ auto Merged::InlineRows(const sqlextpp::AnyValue& group) const
       db_,
       inline_rows_sql_,
       [](const sqlextpp::Cursor& row) -> InlineRow {
-        return {.Order = row.Int(0), .Value = row.Any(1)};
+        return {
+            .Order = row.Int(0),
+            .Type = row.Int(2) != 0 ? sqlextpp::StorageClass::kText
+                                    : sqlextpp::StorageClass::kBlob,
+            .Bytes = row.Blob(1),
+        };
       },
       group,
   };

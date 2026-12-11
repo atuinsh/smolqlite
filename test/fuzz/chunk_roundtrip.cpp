@@ -1,6 +1,7 @@
 #include <fuzzer/FuzzedDataProvider.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -9,11 +10,13 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "fuzz/connection.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/compressors/zstd.hpp"
+#include "sqlextpp/sql3/string.hpp"
 
 namespace {
 
@@ -51,16 +54,20 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
         });
   }
 
+  const auto encoding = fdp.PickValueInArray(std::array{
+      sqlextpp::TextEncoding::kUtf8,
+      sqlextpp::TextEncoding::kUtf16le,
+      sqlextpp::TextEncoding::kUtf16be,
+  });
   std::vector<smolqlite::Chunk::OrderedRow> rows;
   rows.reserve(model.size());
   for (const auto& [order, stored] : model) {
     rows.push_back({
         .Order = order,
-        .Value = stored.IsText
-                     ? smolqlite::Chunk::Row{std::string_view{
-                           reinterpret_cast<const char*>(stored.Bytes.data()),
-                           stored.Bytes.size()}}
-                     : smolqlite::Chunk::Row{std::span{stored.Bytes}},
+        .Value =
+            smolqlite::Chunk::Row{stored.IsText ? sqlextpp::StorageClass::kText
+                                                : sqlextpp::StorageClass::kBlob,
+                                  std::span{stored.Bytes}, encoding},
     });
   }
 
@@ -84,6 +91,12 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
         (row->Class() == sqlextpp::StorageClass::kText) != stored.IsText ||
         !std::ranges::equal(row->Bytes(), stored.Bytes)) {
       Violation("a chunk returns every row it encoded",
+                std::format("order {}", order));
+    }
+
+    if (const auto* const text = std::get_if<sqlextpp::EncodedTextView>(&*row);
+        text != nullptr && text->Encoding != encoding) {
+      Violation("a chunk keeps the text encoding it was encoded with",
                 std::format("order {}", order));
     }
   }

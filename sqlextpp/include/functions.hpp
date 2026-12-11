@@ -11,7 +11,9 @@
 
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/context.hpp"
+#include "sqlextpp/sql3/string.hpp"
 #include "sqlextpp/sql3/types.hpp"
+#include "sqlextpp/sql3/value.hpp"
 
 namespace sqlextpp {
 
@@ -31,13 +33,14 @@ concept ArgumentValue = SqlValue<T> || Integer<T> || std::same_as<T, AnyValue>;
 
 template <typename T>
 concept ScalarArgument =
-    ArgumentValue<T> ||
+    ArgumentValue<T> || std::same_as<T, Value> ||
     (kIsOptional<T> && ArgumentValue<typename T::value_type>);
 
 template <typename T>
 concept SingleResult =
     SqlValue<T> || std::same_as<T, std::string> ||
-    std::same_as<T, std::vector<std::byte>> || std::same_as<T, AnyValue>;
+    std::same_as<T, std::vector<std::byte>> || std::same_as<T, AnyValue> ||
+    std::same_as<T, EncodedTextView> || std::same_as<T, Value>;
 
 template <typename T>
 inline constexpr bool kIsResultVariant = false;
@@ -46,8 +49,16 @@ template <typename... Ts>
 inline constexpr bool kIsResultVariant<std::variant<Ts...>> =
     (SingleResult<Ts> && ...);
 
+template <typename... Ts>
+auto AsVariant(const std::variant<Ts...>& value) -> const std::variant<Ts...>&;
+
 template <typename T>
-concept ResultValue = SingleResult<T> || kIsResultVariant<T>;
+concept ResultVariant = requires(const T& value) {
+  requires kIsResultVariant<std::remove_cvref_t<decltype(AsVariant(value))>>;
+};
+
+template <typename T>
+concept ResultValue = SingleResult<T> || ResultVariant<T>;
 
 template <typename T>
 concept ScalarResult = std::is_void_v<T> || ResultValue<T> ||

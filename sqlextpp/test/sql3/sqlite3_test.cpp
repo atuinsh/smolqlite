@@ -1,6 +1,7 @@
 #include <catch2/catch_amalgamated.hpp>
 
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -12,6 +13,7 @@
 #include "sqlextpp/sql3/db_config_override_scope.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/sql3/statement.hpp"
+#include "sqlextpp/sql3/string.hpp"
 #include "sqlextpp/testing/db.hpp"
 
 namespace {
@@ -143,4 +145,17 @@ TEST_CASE(
   db.Exec("UPDATE t SET x = active_writer_sql()");
   CHECK(db.Eval("(SELECT x FROM t)") ==
         "'UPDATE t SET x = active_writer_sql()'");
+}
+
+TEST_CASE("Sqlite3::Encoding reads the database's text encoding") {
+  const auto [name, encoding] =
+      GENERATE(table<std::string_view, sqlextpp::TextEncoding>({
+          {"UTF-8", sqlextpp::TextEncoding::kUtf8},
+          {"UTF-16le", sqlextpp::TextEncoding::kUtf16le},
+          {"UTF-16be", sqlextpp::TextEncoding::kUtf16be},
+      }));
+  CAPTURE(name);
+  const sqlextpp::testing::Db db;
+  db.Exec(std::format("PRAGMA encoding = '{}'", name).c_str());
+  CHECK(sqlextpp::Sqlite3{db.Get()}.Encoding() == encoding);
 }

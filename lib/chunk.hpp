@@ -16,8 +16,8 @@
 #include "buffer.hpp"
 #include "compressors/compressors.hpp"
 #include "sqlextpp/exception.hpp"
-#include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
+#include "sqlextpp/sql3/string.hpp"
 #include "tpac/bits.hpp"
 #include "tpac/endian.hpp"
 #include "tpac/opaque.hpp"
@@ -29,15 +29,14 @@ struct Chunk {
   static constexpr std::uint8_t kFormat = 1;
   static constexpr std::size_t kMaxDecodedBytes = 64UZ * 1024 * 1024;
 
-  struct Row : std::variant<std::string_view, std::span<const std::byte>> {
+  struct Row
+      : std::variant<sqlextpp::EncodedTextView, std::span<const std::byte>> {
     using variant::variant;
 
     Row() = default;
 
-    Row(sqlextpp::StorageClass type, std::span<const std::byte> bytes);
-
-    [[nodiscard]] static auto FromValue(const sqlextpp::AnyValue& value)
-        -> std::optional<Row>;
+    Row(sqlextpp::StorageClass type, std::span<const std::byte> bytes,
+        sqlextpp::TextEncoding encoding);
 
     [[nodiscard]] auto Class() const -> sqlextpp::StorageClass;
 
@@ -76,27 +75,34 @@ struct Chunk {
 
  private:
   class Header {
-    static constexpr std::size_t kReservedBytes = 12;
+    static constexpr std::size_t kReservedBytes = 11;
 
     struct Count : tpac::Member<tpac::LE<std::uint32_t>> {};
+    struct Encoding : tpac::Member<tpac::LE<std::uint8_t>> {};
     struct Reserved : tpac::Member<tpac::Opaque<kReservedBytes>> {};
 
-    using Layout = tpac::Record<Count, Reserved>;
+    using Layout = tpac::Record<Count, Encoding, Reserved>;
 
    public:
     static constexpr std::size_t kBytes = sizeof(Layout);
 
     explicit Header(std::span<const std::byte> decoded);
 
-    [[nodiscard]] static auto Encode(std::uint32_t count)
+    [[nodiscard]] static auto Encode(std::uint32_t count,
+                                     sqlextpp::TextEncoding encoding)
         -> std::array<std::byte, kBytes>;
 
     [[nodiscard]] auto EntryCount() const noexcept -> std::size_t {
       return entry_count_;
     }
 
+    [[nodiscard]] auto TextEncoding() const noexcept -> sqlextpp::TextEncoding {
+      return text_encoding_;
+    }
+
    private:
     std::size_t entry_count_;
+    sqlextpp::TextEncoding text_encoding_;
   };
 
   class Entry {
@@ -121,7 +127,8 @@ struct Chunk {
     static constexpr std::size_t kBytes = sizeof(Layout);
 
     Entry(std::span<const std::byte, kBytes> record,
-          std::span<const std::byte> rows, std::size_t index);
+          std::span<const std::byte> rows, std::size_t index,
+          sqlextpp::TextEncoding encoding);
 
     [[nodiscard]] static auto Encode(std::int64_t order, std::uint32_t offset,
                                      const Row& value)

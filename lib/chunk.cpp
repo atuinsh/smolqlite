@@ -19,12 +19,55 @@
 
 namespace smolqlite {
 
-Chunk::Row::Row(sqlextpp::StorageClass type, std::span<const std::byte> bytes)
+namespace {
+
+constexpr std::array kTextEncodings = {
+    sqlextpp::TextEncoding::kUtf8,
+    sqlextpp::TextEncoding::kUtf16le,
+    sqlextpp::TextEncoding::kUtf16be,
+};
+
+[[nodiscard]] auto TextEncodingOf(std::span<const Chunk::OrderedRow> rows)
+    -> sqlextpp::TextEncoding {
+  auto encodings =
+      rows | std::views::transform(&Chunk::OrderedRow::Value) |
+      std::views::filter([](const Chunk::Row& row) -> bool {
+        return std::holds_alternative<sqlextpp::EncodedTextView>(row);
+      }) |
+      std::views::transform(
+          [](const Chunk::Row& row) -> sqlextpp::TextEncoding {
+            return std::get<sqlextpp::EncodedTextView>(row).Encoding;
+          });
+  if (std::ranges::empty(encodings)) {
+    return sqlextpp::TextEncoding::kUtf8;
+  }
+
+  const sqlextpp::TextEncoding encoding = *encodings.begin();
+  if (const auto other =
+          std::ranges::find_if(encodings,
+                               [encoding](sqlextpp::TextEncoding next) -> bool {
+                                 return next != encoding;
+                               });
+      other != encodings.end()) {
+    throw UnencodableChunk{std::format("it mixes text encodings {} and {}",
+                                       std::to_underlying(encoding),
+                                       std::to_underlying(*other))};
+  }
+
+  return encoding;
+}
+
+}  // namespace
+
+Chunk::Row::Row(sqlextpp::StorageClass type, std::span<const std::byte> bytes,
+                sqlextpp::TextEncoding encoding)
     : variant([&] -> variant {
         switch (type) {
           case sqlextpp::StorageClass::kText:
-            return std::string_view{reinterpret_cast<const char*>(bytes.data()),
-                                    bytes.size()};
+            return sqlextpp::EncodedTextView{
+                .Bytes = bytes,
+                .Encoding = encoding,
+            };
           case sqlextpp::StorageClass::kBlob:
             return bytes;
           case sqlextpp::StorageClass::kInteger:
@@ -36,24 +79,10 @@ Chunk::Row::Row(sqlextpp::StorageClass type, std::span<const std::byte> bytes)
         throw sqlextpp::exception::TypeMismatch{"TEXT or BLOB", type};
       }()) {}
 
-auto Chunk::Row::FromValue(const sqlextpp::AnyValue& value)
-    -> std::optional<Row> {
-  return std::visit(
-      Overloaded{
-          [](std::string_view text) -> std::optional<Row> { return text; },
-          [](std::span<const std::byte> blob) -> std::optional<Row> {
-            return blob;
-          },
-          [](std::int64_t) -> std::optional<Row> { return std::nullopt; },
-          [](double) -> std::optional<Row> { return std::nullopt; },
-      },
-      value);
-}
-
 auto Chunk::Row::Class() const -> sqlextpp::StorageClass {
   return std::visit(
       Overloaded{
-          [](std::string_view) -> sqlextpp::StorageClass {
+          [](sqlextpp::EncodedTextView) -> sqlextpp::StorageClass {
             return sqlextpp::StorageClass::kText;
           },
           [](std::span<const std::byte>) -> sqlextpp::StorageClass {
@@ -66,8 +95,8 @@ auto Chunk::Row::Class() const -> sqlextpp::StorageClass {
 auto Chunk::Row::Bytes() const -> std::span<const std::byte> {
   return std::visit(
       Overloaded{
-          [](std::string_view text) -> std::span<const std::byte> {
-            return std::as_bytes(std::span{text});
+          [](sqlextpp::EncodedTextView text) -> std::span<const std::byte> {
+            return text.Bytes;
           },
           [](std::span<const std::byte> blob) -> std::span<const std::byte> {
             return blob;
@@ -87,7 +116,8 @@ Chunk::Chunk(ByteBuffer decoded, const Header& header)
         return std::views::zip_transform(
                    [&](std::size_t index,
                        std::span<const std::byte> record) -> Entry {
-                     return Entry{record.first<Entry::kBytes>(), rows, index};
+                     return Entry{record.first<Entry::kBytes>(), rows, index,
+                                  header.TextEncoding()};
                    },
                    std::views::iota(0UZ, count), Slices(table, Entry::kBytes)) |
                std::ranges::to<std::vector>();
@@ -113,6 +143,14 @@ Chunk::Header::Header(std::span<const std::byte> decoded) {
     throw CorruptChunk{"its header sets reserved bytes"};
   }
 
+  const std::uint8_t encoding = layout.Get<Encoding>();
+  if (encoding >= kTextEncodings.size()) {
+    throw CorruptChunk{
+        std::format("its header has text encoding {}, which format {} does "
+                    "not know",
+                    encoding, kFormat)};
+  }
+
   const std::uint32_t count = layout.Get<Count>();
   if (count == 0) {
     throw CorruptChunk{"it holds no rows"};
@@ -125,15 +163,19 @@ Chunk::Header::Header(std::span<const std::byte> decoded) {
   }
 
   entry_count_ = count;
+  text_encoding_ = kTextEncodings.at(encoding);
 }
 
-auto Chunk::Header::Encode(std::uint32_t count)
+auto Chunk::Header::Encode(std::uint32_t count, sqlextpp::TextEncoding encoding)
     -> std::array<std::byte, kBytes> {
-  return Layout{count, {}}.Bytes();
+  const auto code = static_cast<std::uint8_t>(
+      std::ranges::find(kTextEncodings, encoding) - kTextEncodings.begin());
+  return Layout{count, code, {}}.Bytes();
 }
 
 Chunk::Entry::Entry(std::span<const std::byte, kBytes> record,
-                    std::span<const std::byte> rows, std::size_t index) {
+                    std::span<const std::byte> rows, std::size_t index,
+                    sqlextpp::TextEncoding encoding) {
   const Layout layout{record};
   order_ = layout.Get<Ord>();
 
@@ -157,7 +199,7 @@ Chunk::Entry::Entry(std::span<const std::byte, kBytes> record,
         "entry {} ends past the chunk's {} bytes of rows", index, rows.size())};
   }
 
-  value_ = Row{type, rows.subspan(offset, length)};
+  value_ = Row{type, rows.subspan(offset, length), encoding};
 }
 
 auto Chunk::Entry::Encode(std::int64_t order, std::uint32_t offset,
@@ -198,6 +240,7 @@ auto Chunk::Decoded(std::span<const OrderedRow> rows)
                     std::next(unordered)->Order, index, unordered->Order)};
   }
 
+  const sqlextpp::TextEncoding encoding = TextEncodingOf(rows);
   const std::size_t size = DecodedBytes(
       rows.size(), std::ranges::fold_left(
                        rows | std::views::transform(
@@ -213,7 +256,8 @@ auto Chunk::Decoded(std::span<const OrderedRow> rows)
 
   std::vector<std::byte> decoded;
   decoded.reserve(size);
-  decoded.append_range(Header::Encode(static_cast<std::uint32_t>(rows.size())));
+  decoded.append_range(
+      Header::Encode(static_cast<std::uint32_t>(rows.size()), encoding));
 
   std::size_t offset = 0;
   for (const OrderedRow& row : rows) {

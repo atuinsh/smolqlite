@@ -1,9 +1,14 @@
 #ifndef SQLEXTPP_SQL3_STRING_HPP
 #define SQLEXTPP_SQL3_STRING_HPP
 
+#include <sqlite3ext.h>
+
 #include <compare>
 #include <cstddef>
+#include <cstdint>
 #include <format>
+#include <initializer_list>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -107,6 +112,8 @@ struct String {
   }
 
  private:
+  friend struct EncodedText;
+
   constexpr String(char* ptr, std::size_t len) noexcept
       : ptr_(ptr), len_(len) {}
 
@@ -114,6 +121,36 @@ struct String {
 
   char* ptr_ = nullptr;
   std::size_t len_ = 0;
+};
+
+enum class TextEncoding : std::uint8_t {
+  kUtf8 = SQLITE_UTF8,
+  kUtf16le = SQLITE_UTF16LE,
+  kUtf16be = SQLITE_UTF16BE,
+};
+
+struct EncodedTextView {
+  std::span<const std::byte> Bytes;
+  TextEncoding Encoding;
+};
+
+struct EncodedText {
+ public:
+  EncodedText(TextEncoding encoding,
+              std::initializer_list<std::span<const std::byte>> pieces);
+
+  [[nodiscard]] auto view() const noexcept -> EncodedTextView {
+    return {
+        .Bytes = std::as_bytes(std::span{bytes_.view()}),
+        .Encoding = encoding_,
+    };
+  }
+
+  [[nodiscard]] auto release() -> char* { return bytes_.release(); }
+
+ private:
+  String bytes_;
+  TextEncoding encoding_;
 };
 
 }  // namespace sqlextpp

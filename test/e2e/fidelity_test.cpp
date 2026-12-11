@@ -1,6 +1,8 @@
 #include <catch2/catch_amalgamated.hpp>
 
 #include <chrono>
+#include <format>
+#include <ranges>
 #include <string>
 #include <string_view>
 
@@ -13,6 +15,8 @@ constexpr smolqlite::sqlutils::Db::Tier kPackAll = {
     .ChunkSizeBytes = 4096,
     .Level = 1,
 };
+
+constexpr int kRepeats = 64;
 
 }  // namespace
 
@@ -116,22 +120,38 @@ TEST_CASE("a packed row keeps its value through an update that keeps its key") {
   CHECK(db.Eval("(SELECT body FROM t)") == "'packed'");
 }
 
-// TODO(#36): packing reads text as UTF-8, which pairs an unpaired
-// surrogate with the unit after it; pack UTF-16 text in the database's own
-// encoding and drop [!shouldfail].
-TEST_CASE("packing keeps the bytes of ill-formed UTF-16 text",
-          "[!shouldfail]") {
+TEST_CASE("a merged body keeps the bytes of ill-formed UTF-16 text") {
+  const auto [encoding, unit] = GENERATE(table<std::string, std::string>({
+      {"UTF-16le", "00D84100"},
+      {"UTF-16be", "D8000041"},
+      {"UTF-16le", "00DC"},
+      {"UTF-16be", "DEE9"},
+      {"UTF-16le", "FFFE4100"},
+      {"UTF-16le", "FEFF4100"},
+      {"UTF-16be", "FEFF0041"},
+      {"UTF-16be", "FFFE0041"},
+  }));
+  CAPTURE(encoding, unit);
+  const std::string hex = std::views::repeat(unit, kRepeats) |
+                          std::views::join | std::ranges::to<std::string>();
   const smolqlite::sqlutils::Db db;
-  db.Exec("PRAGMA encoding = 'UTF-16le'");
+  db.Exec(std::format("PRAGMA encoding = '{}'", encoding).c_str());
   db.CreateTable("t");
-  db.Exec(
-      "INSERT INTO t (grp, ord, body) VALUES ('g', 1, CAST(x'00d84100' AS "
-      "TEXT))");
+  db.Exec(std::format("INSERT INTO t (grp, ord, body) VALUES ('g', 1, "
+                      "CAST(x'{}' AS TEXT))",
+                      hex)
+              .c_str());
   db.Merge("t", {kPackAll});
-  db.Service();
-  REQUIRE(db.Eval("(SELECT body_inline FROM t)") == "X''");
+  const bool packed = GENERATE(false, true);
+  CAPTURE(packed);
+  if (packed) {
+    db.Service();
+    REQUIRE(db.Eval("(SELECT body_inline FROM t)") == "X''");
+  }
 
-  CHECK(db.Eval("(SELECT hex(CAST(body AS BLOB)) FROM t)") == "'00D84100'");
+  CHECK(db.Eval("(SELECT typeof(body) FROM t)") == "'text'");
+  CHECK(db.Eval("(SELECT hex(CAST(body AS BLOB)) FROM t)") ==
+        std::format("'{}'", hex));
 }
 
 TEST_CASE("a NULL group fails NOT NULL, or is skipped by OR IGNORE") {

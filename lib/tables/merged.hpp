@@ -1,8 +1,10 @@
 #ifndef SMOLQLITE_TABLES_MERGED_HPP
 #define SMOLQLITE_TABLES_MERGED_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -11,6 +13,7 @@
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
+#include "sqlextpp/sql3/storage_class.hpp"
 
 namespace smolqlite::tables {
 
@@ -27,7 +30,8 @@ class Merged {
 
   struct InlineRow {
     std::int64_t Order;
-    std::optional<sqlextpp::AnyValue> Value;
+    sqlextpp::StorageClass Type;
+    std::optional<std::span<const std::byte>> Bytes;
   };
 
   Merged(sqlextpp::Sqlite3 db, std::int64_t configId,
