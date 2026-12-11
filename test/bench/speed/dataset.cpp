@@ -96,8 +96,12 @@ void Dataset::Pack() const {
   db_.Service();
 }
 
+auto Dataset::Connection() const -> sqlextpp::Sqlite3 {
+  return sqlextpp::Sqlite3{db_.Get()};
+}
+
 auto Dataset::Prepare(std::string_view sql) const -> sqlextpp::Query {
-  return sqlextpp::Sqlite3{db_.Get()}.Prepare(sql);
+  return Connection().Prepare(sql);
 }
 
 auto Dataset::Rows(std::int64_t grp) const -> std::vector<Row> {

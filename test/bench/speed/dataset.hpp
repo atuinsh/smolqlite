@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "sqlextpp/sql3/query.hpp"
+#include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlutils/db.hpp"
 
 namespace smolqlite::bench {
@@ -57,6 +58,8 @@ class Dataset final {
       -> const Dataset&;
 
   void Pack() const;
+
+  [[nodiscard]] auto Connection() const -> sqlextpp::Sqlite3;
 
   [[nodiscard]] auto Prepare(std::string_view sql) const -> sqlextpp::Query;
 
