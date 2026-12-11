@@ -1,0 +1,111 @@
+#ifndef SMOLQLITE_FUZZ_CONNECTION_HPP
+#define SMOLQLITE_FUZZ_CONNECTION_HPP
+
+#include <sqlite3.h>
+
+#include <bit>
+#include <compare>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace smolqlite::fuzz {
+
+/// Report a broken invariant on stderr and abort, so the fuzzer keeps the
+/// input.
+[[noreturn]] void Violation(std::string_view invariant,
+                            std::string_view detail);
+
+struct Real {
+  double Value;
+
+  /// Orders bit patterns, so `-0.0` and `0.0` differ.
+  [[nodiscard]] friend auto operator<=>(Real lhs, Real rhs) noexcept
+      -> std::strong_ordering {
+    return std::bit_cast<std::uint64_t>(lhs.Value) <=>
+           std::bit_cast<std::uint64_t>(rhs.Value);
+  }
+
+  [[nodiscard]] friend auto operator==(Real lhs, Real rhs) noexcept -> bool {
+    return std::is_eq(lhs <=> rhs);
+  }
+};
+
+struct Text {
+  std::string Bytes;
+
+  [[nodiscard]] friend auto operator<=>(const Text&, const Text&) = default;
+};
+
+struct Blob {
+  std::string Bytes;
+
+  [[nodiscard]] friend auto operator<=>(const Blob&, const Blob&) = default;
+};
+
+/// Text to bind as native-endian UTF-16, which may hold lone surrogates.
+struct Text16 {
+  std::string Bytes;
+
+  [[nodiscard]] friend auto operator<=>(const Text16&, const Text16&) = default;
+};
+
+using Value =
+    std::variant<std::monostate, std::int64_t, Real, Text, Blob, Text16>;
+using Row = std::vector<Value>;
+
+[[nodiscard]] auto Literal(const Value& value) -> std::string;
+[[nodiscard]] auto Literal(std::span<const Row> rows) -> std::string;
+
+/// How `Connection::Run` reads `TEXT` results: `kUtf16` keeps the UTF-16 bytes
+/// of a UTF-16 database, so a lossy round trip through UTF-8 shows.
+enum class TextEncoding : std::uint8_t { kUtf8, kUtf16 };
+
+struct Outcome {
+  int Code;
+  std::string Message;
+  std::int64_t Changes;
+  std::vector<Row> Rows;
+
+  [[nodiscard]] auto Ok() const noexcept -> bool { return Code == SQLITE_OK; }
+  [[nodiscard]] auto PrimaryCode() const noexcept -> int;
+};
+
+class Connection final {
+ public:
+  explicit Connection(const char* path, const char* vfs = nullptr);
+
+  Connection(const Connection&) = delete;
+  Connection(Connection&&) = delete;
+  auto operator=(const Connection&) -> Connection& = delete;
+  auto operator=(Connection&&) -> Connection& = delete;
+
+  ~Connection();
+
+  /// Run one statement to completion; failures come back in the `Outcome`.
+  [[nodiscard]] auto Run(std::string_view sql,
+                         std::span<const Value> params = {},
+                         TextEncoding encoding = TextEncoding::kUtf8) const
+      -> Outcome;
+
+  /// Run statements that must succeed, calling `Violation` if they do not.
+  void Exec(std::string_view sql) const;
+
+  [[nodiscard]] auto IsAutocommit() const noexcept -> bool;
+  [[nodiscard]] auto TriggersEnabled() const noexcept -> bool;
+
+ private:
+  sqlite3* db_ = nullptr;
+};
+
+/// Register smolqlite with every connection opened afterwards.
+///
+/// Initializes sqlite, so allocator hooks must be installed first.
+void RegisterExtension();
+
+}  // namespace smolqlite::fuzz
+
+#endif  // SMOLQLITE_FUZZ_CONNECTION_HPP

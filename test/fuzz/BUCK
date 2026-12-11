@@ -1,0 +1,51 @@
+cxx_library(
+  name = "support",
+  srcs = glob(["support/*.cpp"], exclude = ["support/replay.cpp"]),
+  exported_deps = [
+    "//:extension",
+    "//:lib",
+    "third_party//sqlite:sqlite3",
+  ],
+  exported_headers = {
+    path.removeprefix("support/"): path
+    for path in glob(["support/*.hpp"])
+  },
+  header_namespace = "fuzz",
+  preferred_linkage = "static",
+)
+
+_HARNESSES = {
+  "chunk_decode": ["third_party//zstd:zstd"],
+  "chunk_roundtrip": ["third_party//zstd:zstd"],
+  "column": [],
+  "concurrent": [],
+  "crash": [],
+  "differential": [],
+  "faults": [],
+  "options_json": [],
+}
+
+[
+  cxx_binary(
+    name = name,
+    srcs = [name + ".cpp"],
+    compatible_with = [
+      "constraints//:fuzzer[afl]",
+      "constraints//:fuzzer[afl_cmplog]",
+      "constraints//:fuzzer[libfuzzer]",
+    ],
+    linker_flags = ["-fsanitize=fuzzer"],
+    deps = [":support"] + deps,
+  )
+  for name, deps in _HARNESSES.items()
+]
+
+[
+  cxx_test(
+    name = name + "_test",
+    srcs = [name + ".cpp", "support/replay.cpp"],
+    target_compatible_with = ["constraints//:fuzzer[none]"],
+    deps = [":support"] + deps,
+  )
+  for name, deps in _HARNESSES.items()
+]
