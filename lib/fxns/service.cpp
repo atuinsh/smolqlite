@@ -38,6 +38,11 @@ void Service::operator()(sqlextpp::Context& ctx,
   sqlextpp::Transaction transaction{db};
 
   for (const auto& entry : config.All()) {
+    auto inline_column = tables::Merged::InlineColumn(entry.Column);
+    if (!db.HasColumn(entry.Table, inline_column)) {
+      continue;
+    }
+
     const auto options = MergeColumn::Options::FromJson(entry.Options);
     tables::Checkpoints checkpoints{db, entry.Id};
     checkpoints.Record(now, entry.Table, options.Counter);
@@ -55,7 +60,7 @@ void Service::operator()(sqlextpp::Context& ctx,
             entry.Id,
             entry.Table,
             {
-                .Inline = tables::Merged::InlineColumn(entry.Column),
+                .Inline = std::move(inline_column),
                 .Group = options.Group,
                 .Order = options.Order,
                 .Counter = options.Counter,

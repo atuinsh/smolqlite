@@ -4,9 +4,11 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/statement.hpp"
 
@@ -48,6 +50,21 @@ auto Sqlite3::TryExec(const char* sql) noexcept -> bool {
 
 auto Sqlite3::Prepare(std::string_view sql) const -> Query {
   return Query{inner_, sql};
+}
+
+auto Sqlite3::HasColumn(std::string_view table, const Identifier& column) const
+    -> bool {
+  const std::string table_name{table};
+  const std::string column_name{std::string_view{column}};
+  const int err = sqlite3_table_column_metadata(
+      inner_, "main", table_name.c_str(), column_name.c_str(), nullptr, nullptr,
+      nullptr, nullptr, nullptr);
+  if (err == SQLITE_ERROR) {
+    return false;
+  }
+
+  ConsumeSqliteError(inner_, err);
+  return true;
 }
 
 }  // namespace sqlextpp

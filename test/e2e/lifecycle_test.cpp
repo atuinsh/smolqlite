@@ -17,6 +17,12 @@ constexpr smolqlite::sqlutils::Db::Tier kTier = {
     .Level = 3,
 };
 
+constexpr smolqlite::sqlutils::Db::Tier kPackAll = {
+    .IdleTime = std::chrono::milliseconds{0},
+    .ChunkSizeBytes = 4096,
+    .Level = 1,
+};
+
 class Messages final {
  public:
   Messages() {
@@ -106,4 +112,27 @@ TEST_CASE("a merged table packs idle groups and reads like a plain table") {
   messages.Service();
   CHECK(messages.Packed() == "'busy:201 idle:201'");
   CHECK(messages.Mismatches() == std::nullopt);
+}
+
+TEST_CASE("smolqlite_service packs past a merged table that was dropped") {
+  const bool recreated = GENERATE(false, true);
+  CAPTURE(recreated);
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("dropped");
+  db.CreateTable("kept");
+  db.Exec("INSERT INTO kept (grp, ord, body) VALUES ('g', 1, 'packed')");
+  db.Merge("dropped", {kPackAll});
+  db.Merge("kept", {kPackAll});
+  db.Exec("DROP TABLE dropped");
+  if (recreated) {
+    db.CreateTable("dropped");
+    db.Exec("INSERT INTO dropped (grp, ord, body) VALUES ('g', 1, 'plain')");
+  }
+
+  db.Service();
+  CHECK(db.Eval("(SELECT body_inline FROM kept)") == "X''");
+  CHECK(db.Eval("(SELECT body FROM kept)") == "'packed'");
+  if (recreated) {
+    CHECK(db.Eval("(SELECT body FROM dropped)") == "'plain'");
+  }
 }
