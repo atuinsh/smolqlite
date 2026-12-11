@@ -1,7 +1,6 @@
 #include <catch2/catch_amalgamated.hpp>
 
 #include <chrono>
-#include <format>
 #include <string>
 #include <string_view>
 
@@ -188,26 +187,4 @@ TEST_CASE("INSERT OR IGNORE skips a mistyped row at a taken key",
   CHECK_NOTHROW(db.Exec(
       "INSERT OR IGNORE INTO t (grp, ord, body_inline) VALUES ('g', 1, 'x')"));
   CHECK(db.Eval("(SELECT body FROM t)") == "X'01'");
-}
-
-// TODO(#40): smolqlite_column finds a constraint on the body by the
-// mentions of it the rename adds, and a UNIQUE or REFERENCES column constraint
-// adds none, so packing breaks the constraint and every smolqlite_service
-// fails; refuse such a body and drop [!shouldfail].
-TEST_CASE("smolqlite_column refuses a body under a column constraint",
-          "[!shouldfail]") {
-  const std::string constraint = GENERATE("UNIQUE", "REFERENCES parent (x)");
-  CAPTURE(constraint);
-  const smolqlite::sqlutils::Db db;
-  db.Exec("PRAGMA foreign_keys = ON");
-  db.Exec("CREATE TABLE parent (x PRIMARY KEY); INSERT INTO parent VALUES (1)");
-  db.Exec(std::format("CREATE TABLE t (grp NOT NULL, ord INTEGER NOT NULL, "
-                      "body {}, UNIQUE (grp, ord))",
-                      constraint)
-              .c_str());
-  db.Exec("INSERT INTO t (grp, ord, body) VALUES ('g', 1, 1), ('g', 2, NULL)");
-
-  CHECK_THROWS_WITH(
-      db.Merge("t", {kPackAll}),
-      Catch::Matchers::ContainsSubstring("cannot merge a column of t: body"));
 }

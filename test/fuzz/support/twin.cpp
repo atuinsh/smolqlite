@@ -482,15 +482,12 @@ void ChooseKey(FuzzedDataProvider& fdp, Schema& schema) {
     const std::string name{
         kNames.at((first + static_cast<std::size_t>(index)) % kNames.size())};
     if (RollHazard(fdp, schema.Risk)) {
-      // TODO(#40): smolqlite_column merges a body under a UNIQUE or
-      // REFERENCES column constraint, since neither adds a mention of the
-      // body for the rename to find, and packing then breaks the constraint
-      // and fails smolqlite_service for every table; add " UNIQUE" and
-      // " REFERENCES parent(x)" back once the conversion refuses them.
       const auto hazards = std::to_array<std::string>({
           std::format(" CHECK({} IS NOT 7)", Quote(name)),
           " GENERATED ALWAYS AS ('g')",
           " PRIMARY KEY",
+          " UNIQUE",
+          " REFERENCES parent(x)",
       });
       declaration += Pick(fdp, hazards);
     }

@@ -13,6 +13,13 @@ namespace {
 constexpr std::string_view kColumn =
     R"(smolqlite_column('t', 'x', '{"group":"g","order":"o"}'))";
 
+constexpr std::string_view kUniqueBody =
+    "body is UNIQUE which is not supported";
+
+constexpr std::string_view kReferencingBody =
+    "body references parent, which packing breaks, since every packed row "
+    "holds x''";
+
 }  // namespace
 
 TEST_CASE(
@@ -70,4 +77,30 @@ TEST_CASE("smolqlite_column reports invalid options to SQL") {
   CHECK_THROWS_WITH(db.Eval("smolqlite_column('t', 'x', '{}')"),
                     R"(invalid value for smolqlite_column(options_json): )"
                     R"(missing key "group")");
+}
+
+TEST_CASE(
+    "smolqlite_column refuses a body under a UNIQUE or REFERENCES "
+    "constraint") {
+  const auto [declaration, reason] =
+      GENERATE(table<std::string, std::string_view>({
+          {"body UNIQUE", kUniqueBody},
+          {"body, UNIQUE (grp, body)", kUniqueBody},
+          {"body REFERENCES parent (x)", kReferencingBody},
+          {"body, FOREIGN KEY (body) REFERENCES parent (x)", kReferencingBody},
+      }));
+  CAPTURE(declaration);
+  const smolqlite::sqlutils::Db db;
+  db.Exec("PRAGMA foreign_keys = ON");
+  db.Exec("CREATE TABLE parent (x PRIMARY KEY); INSERT INTO parent VALUES (1)");
+  db.Exec(std::format("CREATE TABLE t (grp NOT NULL, ord INTEGER NOT NULL, "
+                      "{}, UNIQUE (grp, ord))",
+                      declaration)
+              .c_str());
+  db.Exec("INSERT INTO t (grp, ord, body) VALUES ('g', 1, 1), ('g', 2, NULL)");
+
+  CHECK_THROWS_WITH(
+      db.Eval(
+          R"(smolqlite_column('t', 'body', '{"group":"grp","order":"ord"}'))"),
+      std::format("cannot merge a column of t: {}", reason));
 }

@@ -86,6 +86,11 @@ struct IndexSchema {
   std::vector<IndexKey> Keys;
 };
 
+struct ForeignKeySchema {
+  std::string Parent;
+  std::vector<ColumnIdx> Columns;
+};
+
 struct TableSchema {
   std::string Schema;
   Identifier Name;
@@ -94,6 +99,7 @@ struct TableSchema {
   bool Strict;
   std::vector<ColumnSchema> Columns;
   std::vector<IndexSchema> Indexes;
+  std::vector<ForeignKeySchema> ForeignKeys;
 
   [[nodiscard]] static auto FromDb(const Sqlite3& db, std::string_view schema,
                                    std::string_view table)

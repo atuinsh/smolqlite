@@ -198,6 +198,30 @@ struct Target {
                              Merged.Name};
     }
 
+    const auto is_unique_on_merged =
+        [this](const sqlextpp::IndexSchema& index) -> bool {
+      return index.Origin == sqlextpp::IndexOrigin::kUnique &&
+             std::ranges::contains(index.Keys, std::optional{Merged.Idx},
+                                   &sqlextpp::IndexKey::Column);
+    };
+
+    if (std::ranges::any_of(Table.Indexes, is_unique_on_merged)) {
+      throw UnsupportedTable{Table, "{} is UNIQUE which is not supported",
+                             Merged.Name};
+    }
+
+    if (const auto reference = std::ranges::find_if(
+            Table.ForeignKeys,
+            [this](const sqlextpp::ForeignKeySchema& key) -> bool {
+              return std::ranges::contains(key.Columns, Merged.Idx);
+            });
+        reference != Table.ForeignKeys.end()) {
+      throw UnsupportedTable{Table,
+                             "{} references {}, which packing breaks, since "
+                             "every packed row holds x''",
+                             Merged.Name, reference->Parent};
+    }
+
     if (const auto inline_column = tables::Merged::InlineColumn(Merged.Name);
         Table.Column(inline_column)) {
       throw UnsupportedTable{Table, "a column named {} already exists",
