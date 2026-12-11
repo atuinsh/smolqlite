@@ -26,6 +26,11 @@ of agent transcripts smaller on user machines.
   <img alt="Database size with smolqlite and with zstd per row, relative to plain SQLite" src="test/bench/chart/storage_light.svg">
 </picture>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="test/bench/chart/crud_dark.svg">
+  <img alt="Instructions per insert, read, update and delete with smolqlite, relative to plain SQLite" src="test/bench/chart/crud_light.svg">
+</picture>
+
 TODO(markovejnovic): add [sqlite-zstd](https://github.com/phiresky/sqlite-zstd)
 with a trained dictionary as a row in the benchmark. It is the first thing
 people will compare against.
