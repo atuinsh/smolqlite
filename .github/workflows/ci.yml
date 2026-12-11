@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       build: ${{ steps.changes.outputs.build }}
+      cargo: ${{ steps.changes.outputs.cargo }}
       bench: ${{ steps.changes.outputs.bench }}
       charts: ${{ steps.changes.outputs.charts }}
     steps:
@@ -66,7 +67,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           everything() {
-            printf '%s=true\n' build bench charts >>"$GITHUB_OUTPUT"
+            printf '%s=true\n' build cargo bench charts >>"$GITHUB_OUTPUT"
             exit 0
           }
           if [ -z "$BASE" ] || ! git fetch --no-tags --depth=1 origin "$BASE"; then
@@ -92,6 +93,10 @@ jobs:
               affected -m asan_ubsan //... ||
               affected -m 'constraints//:coverage[llvm]' //...
           }
+          cargo() {
+            grep -qE '^Cargo\.toml$|^\.gitmodules$|^rust/' <<<"$changed" ||
+              affected //:extension
+          }
           bench() {
             affected -c debug_info.root="$GITHUB_WORKSPACE" \
               //test/bench/speed:simulation //test/bench/speed:memory
@@ -100,7 +105,7 @@ jobs:
             awk '/^test\/bench\/chart\// && !/\.svg$/ { found = 1 } END { exit !found }' <<<"$changed" ||
               affected //test/bench/storage:storage //test/bench/speed:simulation
           }
-          for scope in build bench charts; do
+          for scope in build cargo bench charts; do
             if "$scope"; then
               echo "$scope=true"
             else
@@ -114,7 +119,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26]
+        os: &test-os [ubuntu-24.04, macos-26]
         sanitizer: [none, asan_ubsan]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -197,6 +202,23 @@ jobs:
         with:
           path: ${{ runner.temp }}/bazel-remote
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  cargo:
+    needs: changes
+    if: needs.changes.outputs.cargo == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: *test-os
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - run: git submodule update --init --depth 1 rust/yyjson
+      - *llvm
+      - run: cargo fmt --check
+      - run: cargo clippy --features libsqlite3-sys/bundled -- -D warnings
+      - run: cargo build --features libsqlite3-sys/bundled
 
   format:
     needs: changes
