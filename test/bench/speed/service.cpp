@@ -1,6 +1,7 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
 #include <variant>
 
@@ -26,29 +27,36 @@ void ServiceIdle(benchmark::State& state, const Source& source) {
   }
 }
 
-void ServiceNewGroup(benchmark::State& state, const Source& source) {
-  const Dataset dataset{source, kDefaultTier};
-  dataset.Pack();
-  const auto rows = dataset.Rows(dataset.MiddleGroup());
-  auto insert = dataset.Prepare(
+auto WithNewGroup(const Source& source) -> std::unique_ptr<const Dataset> {
+  auto dataset = std::make_unique<const Dataset>(source, kDefaultTier);
+  dataset->Pack();
+  auto insert = dataset->Prepare(
       "INSERT INTO smolqlite (grp, ord, body_inline) VALUES (?1, ?2, ?3)");
-  std::int64_t group = kNewGroup;
-  for ([[maybe_unused]] const auto iteration : state) {
-    state.PauseTiming();
-    ++group;
-    for (const Row& row : rows) {
-      std::visit(
-          [&](const auto& body) -> void {
-            static_cast<void>(insert.Bind(group, row.Ord, body).Step());
-          },
-          row.Body);
-    }
-    state.ResumeTiming();
+  for (const Row& row : dataset->Rows(dataset->MiddleGroup())) {
+    std::visit(
+        [&](const auto& body) -> void {
+          static_cast<void>(insert.Bind(kNewGroup, row.Ord, body).Step());
+        },
+        row.Body);
+  }
+  return dataset;
+}
 
-    dataset.Pack();
+void ServiceNewGroup(benchmark::State& state, const Source& source) {
+  auto dataset = WithNewGroup(source);
+  bool serviced = false;
+  for ([[maybe_unused]] const auto iteration : state) {
+    if (serviced) {
+      state.PauseTiming();
+      dataset = WithNewGroup(source);
+      state.ResumeTiming();
+    }
+
+    dataset->Pack();
+    serviced = true;
   }
 
-  if (dataset.Unpacked() != 0) {
+  if (dataset->Unpacked() != 0) {
     throw std::logic_error{"smolqlite_service left rows unpacked"};
   }
 }
