@@ -25,6 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-26]
+        sanitizer: [none, asan_ubsan]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -34,9 +35,8 @@ jobs:
       - uses: ./.github/actions/toolchain
       - uses: ./.github/actions/cache
         with:
-          key: test
-      - run: buck2 test //...
-      - run: buck2 test -m asan_ubsan //...
+          key: test-${{ matrix.sanitizer }}
+      - run: buck2 test -m 'constraints//:sanitizer[${{ matrix.sanitizer }}]' //...
 
   lint:
     runs-on: ubuntu-24.04
