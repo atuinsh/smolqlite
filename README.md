@@ -1,4 +1,8 @@
-# smolqlite
+<p align="center">
+  <img src=".github/logo.png" width="200" alt="smolqlite logo" />
+</p>
+
+<h1 align="center">smolqlite</h1>
 
 <p align="center">
   <a href="https://github.com/atuinsh/smolqlite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/atuinsh/smolqlite/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white" /></a>
