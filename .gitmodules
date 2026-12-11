@@ -1,0 +1,3 @@
+[submodule "rust/yyjson"]
+	path = rust/yyjson
+	url = https://github.com/ibireme/yyjson.git
