@@ -27,17 +27,22 @@ TEST_CASE("_smolqlite_read returns the inline value when there is one") {
 TEST_CASE("a statement alternating between groups reads each row's own chunk") {
   const std::size_t cache_size_bytes =
       GENERATE(0UZ, Options::kDefaultCacheSizeBytes);
-  CAPTURE(cache_size_bytes);
+  const auto [first, second] =
+      GENERATE(table<std::string_view, std::string_view>({
+          {"'a'", "'b'"},
+          {"4607182418800017408", "1.0"},
+      }));
+  CAPTURE(cache_size_bytes, first, second);
   const smolqlite::sqlutils::Db db;
   for (const std::string_view table : {"merged", "plain"}) {
     db.CreateTable(table);
     db.Exec(std::format(R"(
       WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100)
-      INSERT INTO {} (grp, ord, body)
+      INSERT INTO {0} (grp, ord, body)
       SELECT grp, i, format('message %d of group %s', i, grp)
-        FROM n, (SELECT 'a' AS grp UNION ALL SELECT 'b')
+        FROM n, (SELECT {1} AS grp UNION ALL SELECT {2})
        ORDER BY i, grp)",
-                        table)
+                        table, first, second)
                 .c_str());
   }
 
