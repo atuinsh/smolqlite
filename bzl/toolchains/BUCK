@@ -41,9 +41,9 @@ _COVERAGE = select({
 })
 
 _DEBUG_INFO = [] if _DEBUG_INFO_ROOT == None else [
-  "-fdebug-prefix-map=.=" + _DEBUG_INFO_ROOT,
-  "-fdebug-prefix-map=buck-out/v2/art/third_party=/third_party",
-]
+  "-fdebug-prefix-map={0}={1}/{0}".format(source, _DEBUG_INFO_ROOT)
+  for source in ["lib", "sqlextpp", "test", "tpac"]
+] + ["-fdebug-prefix-map=buck-out/v2/art/third_party=/third_party"]
 
 _COMPILE = ["-g"] + _DEBUG_INFO + _WARNINGS + _SANITIZE + _COVERAGE + select({
   "constraints//:build_mode[debug]": ["-O0"],
