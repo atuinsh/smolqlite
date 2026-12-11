@@ -151,6 +151,21 @@ buck2 test //...
 
 `buck2 run //:sqlite` opens a `sqlite3` shell with smolqlite already loaded.
 
+## Validation
+
+CI runs on every pull request and push to `main`:
+
+- `buck2 test //...` and `buck2 test -m asan_ubsan //...`, on Linux and macOS. These run the unit and e2e tests, and each fuzz harness over 200 fixed-seed inputs.
+- A coverage report for Codecov, and the speed benchmarks on CodSpeed.
+
+Lint and fuzzing need manual runs:
+
+```sh
+buck2 bxl //bzl/lint.bxl:tidy
+buck2 bxl //bzl/lint.bxl:format
+buck2 build -m release -m libfuzzer //test/fuzz/...  # -m afl or -m afl_cmplog for AFL++
+```
+
 ## License
 
 smolqlite is released under [MIT](LICENSE).
