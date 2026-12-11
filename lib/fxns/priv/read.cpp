@@ -117,12 +117,12 @@ class ChunkCache {
         [](const tables::Chunks::Extent& extent) -> std::int64_t {
           return extent.Orders.First;
         });
-    for (const auto& extent :
-         std::ranges::subrange{extents.begin(), later} | std::views::reverse) {
-      if (extent.Orders.Last < ord) {
-        continue;
-      }
-
+    const auto covers = [ord](const tables::Chunks::Extent& extent) -> bool {
+      return extent.Orders.Last >= ord;
+    };
+    for (const auto& extent : std::ranges::subrange{extents.begin(), later} |
+                                  std::views::reverse |
+                                  std::views::filter(covers)) {
       if (const auto row = Decoded(extent.Id).Find(ord)) {
         return row;
       }
