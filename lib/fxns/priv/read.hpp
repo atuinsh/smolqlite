@@ -7,7 +7,7 @@
 
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
-#include "sqlextpp/sql3/encoded_text.hpp"
+#include "sqlextpp/sql3/string.hpp"
 #include "sqlextpp/sql3/value.hpp"
 
 namespace smolqlite::fxns::priv {
@@ -20,8 +20,8 @@ struct Read {
 
   constexpr static auto kName = "_smolqlite_read";
 
-  using Result =
-      std::variant<sqlextpp::Value, sqlextpp::AnyValue, sqlextpp::EncodedText>;
+  using Result = std::variant<sqlextpp::Value, sqlextpp::AnyValue,
+                              sqlextpp::EncodedTextView>;
 
   auto operator()(sqlextpp::Context& ctx, std::int64_t configId,
                   sqlextpp::Value inlineColumn,

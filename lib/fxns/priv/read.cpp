@@ -45,7 +45,7 @@ constexpr auto kChunkCaches = "smolqlite_chunk_caches";
                             sqlextpp::TextEncoding encoding) -> Read::Result {
   return std::visit(Overloaded{
                         [encoding](std::string_view text) -> Read::Result {
-                          return sqlextpp::EncodedText{
+                          return sqlextpp::EncodedTextView{
                               .Bytes = std::as_bytes(std::span{text}),
                               .Encoding = encoding,
                           };

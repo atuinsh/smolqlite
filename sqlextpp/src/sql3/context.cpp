@@ -49,7 +49,7 @@ void Context::SetResult(std::span<const std::byte> value) noexcept {
   sqlite3_result_blob64(inner_, data, value.size(), SQLITE_TRANSIENT);
 }
 
-void Context::SetResult(const EncodedText& value) noexcept {
+void Context::SetResult(const EncodedTextView& value) {
   const auto encoding = static_cast<unsigned char>(value.Encoding);
   if (value.Encoding == TextEncoding::kUtf8 || !StartsWithBom(value.Bytes)) {
     const char* const data =
@@ -62,16 +62,9 @@ void Context::SetResult(const EncodedText& value) noexcept {
 
   const auto& bom =
       value.Encoding == TextEncoding::kUtf16le ? kUtf16leBom : kUtf16beBom;
-  const std::size_t size = bom.size() + value.Bytes.size();
-  auto* const data = static_cast<char*>(sqlite3_malloc64(size));
-  if (data == nullptr) {
-    sqlite3_result_error_nomem(inner_);
-    return;
-  }
-
-  const std::span<std::byte> text{reinterpret_cast<std::byte*>(data), size};
-  std::ranges::copy(value.Bytes, std::ranges::copy(bom, text.begin()).out);
-  sqlite3_result_text64(inner_, data, size, sqlite3_free, encoding);
+  EncodedText text{value.Encoding, {bom, value.Bytes}};
+  const std::size_t size = text.view().Bytes.size();
+  sqlite3_result_text64(inner_, text.release(), size, sqlite3_free, encoding);
 }
 
 void Context::SetResult(const Value& value) noexcept {

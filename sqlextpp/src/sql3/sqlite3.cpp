@@ -10,10 +10,10 @@
 #include <utility>
 
 #include "sqlextpp/exception.hpp"
-#include "sqlextpp/sql3/encoded_text.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/statement.hpp"
+#include "sqlextpp/sql3/string.hpp"
 
 namespace sqlextpp {
 

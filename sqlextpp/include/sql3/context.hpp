@@ -11,7 +11,7 @@
 #include <variant>
 
 #include "sqlextpp/sql3/aux_data.hpp"
-#include "sqlextpp/sql3/encoded_text.hpp"
+#include "sqlextpp/sql3/string.hpp"
 #include "sqlextpp/sql3/value.hpp"
 
 SQLITE_EXTENSION_INIT3
@@ -46,7 +46,7 @@ struct Context {
   void SetResult(double value) noexcept;
   void SetResult(std::string_view value) noexcept;
   void SetResult(std::span<const std::byte> value) noexcept;
-  void SetResult(const EncodedText& value) noexcept;
+  void SetResult(const EncodedTextView& value);
   void SetResult(const Value& value) noexcept;
 
   template <typename... Ts>

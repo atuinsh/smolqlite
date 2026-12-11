@@ -8,7 +8,7 @@
 #include "chunk.hpp"
 #include "compressors/zstd.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
-#include "sqlextpp/sql3/encoded_text.hpp"
+#include "sqlextpp/sql3/string.hpp"
 #include "tables/tables.hpp"
 
 namespace smolqlite {

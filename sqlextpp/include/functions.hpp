@@ -11,7 +11,7 @@
 
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/context.hpp"
-#include "sqlextpp/sql3/encoded_text.hpp"
+#include "sqlextpp/sql3/string.hpp"
 #include "sqlextpp/sql3/types.hpp"
 #include "sqlextpp/sql3/value.hpp"
 
@@ -40,7 +40,7 @@ template <typename T>
 concept SingleResult =
     SqlValue<T> || std::same_as<T, std::string> ||
     std::same_as<T, std::vector<std::byte>> || std::same_as<T, AnyValue> ||
-    std::same_as<T, EncodedText> || std::same_as<T, Value>;
+    std::same_as<T, EncodedTextView> || std::same_as<T, Value>;
 
 template <typename T>
 inline constexpr bool kIsResultVariant = false;

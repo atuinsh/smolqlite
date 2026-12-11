@@ -9,12 +9,12 @@
 
 #include "client_data.hpp"
 #include "db_config.hpp"
-#include "encoded_text.hpp"
 #include "query.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/trampoline.hpp"
 #include "statement.hpp"
+#include "string.hpp"
 
 SQLITE_EXTENSION_INIT3
 

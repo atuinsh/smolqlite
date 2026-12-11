@@ -11,9 +11,9 @@
 #include "sqlextpp/sql3/context.hpp"
 #include "sqlextpp/sql3/db_config.hpp"
 #include "sqlextpp/sql3/db_config_override_scope.hpp"
-#include "sqlextpp/sql3/encoded_text.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/sql3/statement.hpp"
+#include "sqlextpp/sql3/string.hpp"
 #include "sqlextpp/testing/db.hpp"
 
 namespace {

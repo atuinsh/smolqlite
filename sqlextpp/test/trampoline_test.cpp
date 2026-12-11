@@ -16,9 +16,9 @@
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/context.hpp"
-#include "sqlextpp/sql3/encoded_text.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
+#include "sqlextpp/sql3/string.hpp"
 #include "sqlextpp/sql3/value.hpp"
 #include "sqlextpp/testing/db.hpp"
 
@@ -79,7 +79,7 @@ struct AsUtf16le {
   static constexpr auto kName = "as_utf16le";
 
   auto operator()(std::span<const std::byte> bytes) const
-      -> sqlextpp::EncodedText {
+      -> sqlextpp::EncodedTextView {
     return {.Bytes = bytes, .Encoding = sqlextpp::TextEncoding::kUtf16le};
   }
 };

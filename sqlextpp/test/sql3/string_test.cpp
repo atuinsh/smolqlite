@@ -1,6 +1,9 @@
 #include <catch2/catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <compare>
+#include <cstddef>
+#include <span>
 #include <string_view>
 
 #include "sqlextpp/sql3/memory.hpp"
@@ -68,4 +71,34 @@ TEST_CASE("String compares by its bytes, NUL included") {
   CHECK((string <=> rhs) == order);
   CHECK((string == sqlextpp::String{rhs}) == std::is_eq(order));
   CHECK((string == rhs) == std::is_eq(order));
+}
+
+TEST_CASE("EncodedText holds its pieces back to back, in its encoding") {
+  const auto [head, tail, joined] =
+      GENERATE(table<std::string_view, std::string_view, std::string_view>({
+          {"", "", ""},
+          {"\xFF\xFE", "", "\xFF\xFE"},
+          {"", "A", "A"},
+          {"\xFF\xFE", std::string_view{"A\0", 2},
+           std::string_view{"\xFF\xFE"
+                            "A\0",
+                            4}},
+      }));
+  const sqlextpp::EncodedText text{
+      sqlextpp::TextEncoding::kUtf16le,
+      {std::as_bytes(std::span{head}), std::as_bytes(std::span{tail})}};
+  CHECK(
+      std::ranges::equal(text.view().Bytes, std::as_bytes(std::span{joined})));
+  CHECK(text.view().Encoding == sqlextpp::TextEncoding::kUtf16le);
+}
+
+TEST_CASE("EncodedText::release hands over a buffer sqlite can free") {
+  const auto bytes =
+      GENERATE(as<std::string_view>{}, "", std::string_view{"A\0", 2});
+  sqlextpp::EncodedText text{sqlextpp::TextEncoding::kUtf16le,
+                             {std::as_bytes(std::span{bytes})}};
+  const sqlextpp::sql3::UniquePtr<char> released{text.release()};
+  REQUIRE(released != nullptr);
+  CHECK(std::string_view{released.get(), bytes.size()} == bytes);
+  CHECK(text.view().Bytes.empty());
 }

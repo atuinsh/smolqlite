@@ -15,7 +15,7 @@
 #include "fuzz/connection.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/compressors/zstd.hpp"
-#include "sqlextpp/sql3/encoded_text.hpp"
+#include "sqlextpp/sql3/string.hpp"
 
 namespace {
 
