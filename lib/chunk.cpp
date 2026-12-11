@@ -213,19 +213,17 @@ auto Chunk::Decoded(std::span<const OrderedRow> rows)
 
   std::vector<std::byte> decoded;
   decoded.reserve(size);
-  std::ranges::copy(Header::Encode(static_cast<std::uint32_t>(rows.size())),
-                    std::back_inserter(decoded));
+  decoded.append_range(Header::Encode(static_cast<std::uint32_t>(rows.size())));
 
   std::size_t offset = 0;
   for (const OrderedRow& row : rows) {
-    std::ranges::copy(
-        Entry::Encode(row.Order, static_cast<std::uint32_t>(offset), row.Value),
-        std::back_inserter(decoded));
+    decoded.append_range(Entry::Encode(
+        row.Order, static_cast<std::uint32_t>(offset), row.Value));
     offset += row.Value.Bytes().size();
   }
 
   for (const OrderedRow& row : rows) {
-    std::ranges::copy(row.Value.Bytes(), std::back_inserter(decoded));
+    decoded.append_range(row.Value.Bytes());
   }
 
   return decoded;
