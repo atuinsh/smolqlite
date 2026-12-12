@@ -58,6 +58,8 @@ constexpr auto kMaxIdleTimeMs =
 
 constexpr std::string_view kRowid = "rowid";
 
+constexpr std::string_view kReservedPrefix = "_smolqlite_";
+
 constexpr std::string_view kNonIntegerOrderSql =
     "SELECT typeof({1}) FROM main.{0} WHERE typeof({1}) IS NOT 'integer' "
     "LIMIT 1";
@@ -127,6 +129,14 @@ struct Target {
                                     std::string_view column,
                                     const MergeColumn::Options& options)
       -> Target {
+    if (sqlextpp::EqualsNoCase(
+            std::string_view{table.Name}.substr(0, kReservedPrefix.size()),
+            kReservedPrefix)) {
+      throw UnsupportedTable{
+          table, "the {} prefix is reserved for smolqlite's own tables",
+          kReservedPrefix};
+    }
+
     if (table.Kind != sqlextpp::TableKind::kTable) {
       throw UnsupportedTable{table, "its type is '{}', not 'table'",
                              sqlextpp::PragmaName(table.Kind)};
