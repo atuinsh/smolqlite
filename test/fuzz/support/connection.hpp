@@ -93,6 +93,10 @@ class Connection final {
   /// Run statements that must succeed, calling `Violation` if they do not.
   void Exec(std::string_view sql) const;
 
+  /// Set a boolean `SQLITE_DBCONFIG_*` option, calling `Violation` if sqlite
+  /// refuses.
+  void Configure(int option, bool enabled) const;
+
   [[nodiscard]] auto IsAutocommit() const noexcept -> bool;
   [[nodiscard]] auto TriggersEnabled() const noexcept -> bool;
 

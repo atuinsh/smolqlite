@@ -131,6 +131,15 @@ template <typename T, std::size_t N>
       Blob{"\x01"},
       Text{"1"},
       std::monostate{},
+      std::numeric_limits<std::int64_t>::min(),
+      std::numeric_limits<std::int64_t>::max(),
+      Real{-0.0},
+      Real{std::numeric_limits<double>::quiet_NaN()},
+      Text{"e\xcc\x81"},
+      Text{std::string{"a\0b", 3}},
+      Text{std::string(300, 'g')},
+      Blob{"a"},
+      Blob{""},
   });
   return Pick(fdp, groups);
 }
@@ -523,6 +532,51 @@ void ChooseKey(FuzzedDataProvider& fdp, Schema& schema) {
   return std::format("[{}]", Join(tiers, ", "));
 }
 
+/// Statements that change how sqlite runs smolqlite's SQL but not what either
+/// table holds.
+[[nodiscard]] auto ChoosePragmas(FuzzedDataProvider& fdp)
+    -> std::vector<std::string> {
+  constexpr std::array<std::string_view, 8> kPragmas = {
+      "PRAGMA trusted_schema = OFF",
+      "PRAGMA case_sensitive_like = ON",
+      "PRAGMA reverse_unordered_selects = ON",
+      "PRAGMA automatic_index = OFF",
+      "PRAGMA temp_store = MEMORY",
+      "PRAGMA secure_delete = ON",
+      "PRAGMA legacy_alter_table = ON",
+      "PRAGMA cache_spill = OFF",
+  };
+  constexpr int kOdds = 4;
+  std::vector<std::string> pragmas;
+  for (const std::string_view pragma : kPragmas) {
+    if (fdp.ConsumeIntegralInRange(0, kOdds - 1) == 0) {
+      pragmas.emplace_back(pragma);
+    }
+  }
+
+  return pragmas;
+}
+
+/// `SQLITE_DBCONFIG_*` options that make sqlite stricter with smolqlite's SQL,
+/// each with the value to give it.
+[[nodiscard]] auto ChooseDbConfigs(FuzzedDataProvider& fdp)
+    -> std::vector<std::pair<int, bool>> {
+  constexpr std::array<std::pair<int, bool>, 3> kConfigs = {{
+      {SQLITE_DBCONFIG_DEFENSIVE, true},
+      {SQLITE_DBCONFIG_DQS_DDL, false},
+      {SQLITE_DBCONFIG_DQS_DML, false},
+  }};
+  constexpr int kOdds = 4;
+  std::vector<std::pair<int, bool>> configs;
+  for (const auto& config : kConfigs) {
+    if (fdp.ConsumeIntegralInRange(0, kOdds - 1) == 0) {
+      configs.push_back(config);
+    }
+  }
+
+  return configs;
+}
+
 /// A `cache_size_bytes` small enough that reads evict chunks, if any.
 [[nodiscard]] auto ChooseCacheSize(FuzzedDataProvider& fdp)
     -> std::optional<std::uint64_t> {
@@ -609,6 +663,8 @@ auto Schema::Generate(FuzzedDataProvider& fdp, Hazards risk, Journal journal)
       .RecursiveTriggers = fdp.ConsumeBool(),
       .BodyIndex = fdp.ConsumeBool(),
       .Audit = fdp.ConsumeBool(),
+      .Pragmas = {},
+      .DbConfigs = {},
   };
 
   if (journal == Journal::kDurable && schema.JournalMode == "MEMORY") {
@@ -630,6 +686,8 @@ auto Schema::Generate(FuzzedDataProvider& fdp, Hazards risk, Journal journal)
   schema.Objects = ChooseObjects(fdp, risk);
   schema.Tiers = ChooseTiers(fdp, risk);
   schema.CacheSizeBytes = ChooseCacheSize(fdp);
+  schema.Pragmas = ChoosePragmas(fdp);
+  schema.DbConfigs = ChooseDbConfigs(fdp);
   return schema;
 }
 
@@ -650,6 +708,14 @@ auto Twin::Connect() const -> std::unique_ptr<Connection> {
   db->Exec(Pragma("cache_size", std::format("{}", schema_.CacheSize)));
   db->Exec(
       Pragma("recursive_triggers", schema_.RecursiveTriggers ? "ON" : "OFF"));
+  for (const std::string& pragma : schema_.Pragmas) {
+    db->Exec(pragma);
+  }
+
+  for (const auto& [option, enabled] : schema_.DbConfigs) {
+    db->Configure(option, enabled);
+  }
+
   return db;
 }
 

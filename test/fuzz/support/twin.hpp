@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "fuzz/connection.hpp"
@@ -70,6 +71,10 @@ struct Schema {
   bool RecursiveTriggers;
   bool BodyIndex;
   bool Audit;
+  /// Statements every connection runs after opening.
+  std::vector<std::string> Pragmas;
+  /// `SQLITE_DBCONFIG_*` options every connection sets after opening.
+  std::vector<std::pair<int, bool>> DbConfigs;
 
   [[nodiscard]] static auto Generate(FuzzedDataProvider& fdp, Hazards risk,
                                      Journal journal) -> Schema;

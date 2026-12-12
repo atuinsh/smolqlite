@@ -271,6 +271,14 @@ void Connection::Exec(std::string_view sql) const {
             std::format("{}\n{}", statements, message));
 }
 
+void Connection::Configure(int option, bool enabled) const {
+  if (const int code =
+          sqlite3_db_config(db_, option, enabled ? 1 : 0, nullptr);
+      code != SQLITE_OK) {
+    Violation("sqlite takes a db config option", sqlite3_errstr(code));
+  }
+}
+
 auto Connection::IsAutocommit() const noexcept -> bool {
   return sqlite3_get_autocommit(db_) != 0;
 }
