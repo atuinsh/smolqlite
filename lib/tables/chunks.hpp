@@ -48,7 +48,7 @@ class Chunks {
   [[nodiscard]] auto Ranges(const sqlextpp::AnyValue& group) const
       -> std::vector<Range>;
 
-  void Insert(const Entry& entry);
+  [[nodiscard]] auto Insert(const Entry& entry) -> std::int64_t;
 
  private:
   sqlextpp::Sqlite3 db_;

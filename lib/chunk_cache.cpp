@@ -1,0 +1,164 @@
+#include "chunk_cache.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <variant>
+
+#include "algos.hpp"
+#include "chunk.hpp"
+#include "fxns/column.hpp"
+#include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/client_data.hpp"
+#include "sqlextpp/sql3/select.hpp"
+#include "sqlextpp/sql3/sqlite3.hpp"
+#include "tables/chunks.hpp"
+#include "tables/config.hpp"
+
+namespace smolqlite {
+
+namespace {
+
+constexpr auto kChunkCaches = "smolqlite_chunk_caches";
+
+using ChunkCaches = std::unordered_map<std::int64_t, ChunkCache>;
+
+[[nodiscard]] auto CacheSizeBytes(sqlextpp::Sqlite3 db, std::int64_t configId)
+    -> std::size_t {
+  return tables::Config{db}
+      .Options(configId)
+      .transform([](const std::string& json) -> std::size_t {
+        return fxns::MergeColumn::Options::FromJson(json).CacheSizeBytes;
+      })
+      .value_or(fxns::MergeColumn::Options::kDefaultCacheSizeBytes);
+}
+
+}  // namespace
+
+auto ChunkCache::GroupKey::Hash::operator()(const GroupKey& key) const noexcept
+    -> std::size_t {
+  return std::hash<std::string>{}(key.bytes_);
+}
+
+auto ChunkCache::GroupKey::Of(const sqlextpp::AnyValue& group) -> GroupKey {
+  auto bytes = std::string(1, static_cast<char>(group.index()));
+  std::visit(
+      Overloaded{
+          [&bytes](std::int64_t integer) -> void {
+            bytes.append_range(
+                std::bit_cast<std::array<char, sizeof integer>>(integer));
+          },
+          [&bytes](double real) -> void {
+            bytes.append_range(
+                std::bit_cast<std::array<char, sizeof real>>(real));
+          },
+          [&bytes](std::string_view text) -> void { bytes.append(text); },
+          [&bytes](std::span<const std::byte> blob) -> void {
+            bytes.append(reinterpret_cast<const char*>(blob.data()),
+                         blob.size());
+          },
+      },
+      group);
+  return GroupKey{std::move(bytes)};
+}
+
+ChunkCache::ChunkCache(sqlextpp::Sqlite3 db, std::int64_t configId)
+    : ChunkCache(CacheSizeBytes(db, configId), db, configId) {}
+
+ChunkCache::ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
+                       std::int64_t configId)
+    : db_(db),
+      chunks_(db, configId),
+      config_id_(configId),
+      seen_writes_(SeenWrites::Of(db)),
+      extents_(budgetBytes),
+      decoded_(budgetBytes) {}
+
+auto ChunkCache::Of(sqlextpp::Sqlite3 db, std::int64_t configId)
+    -> ChunkCache& {
+  return db.ClientData()
+      .TryEmplace<ChunkCaches>(kChunkCaches)
+      .first.try_emplace(configId, db, configId)
+      .first->second;
+}
+
+auto ChunkCache::Find(const sqlextpp::AnyValue& group, std::int64_t ord)
+    -> std::optional<Chunk::Row> {
+  Refresh();
+
+  const auto& extents =
+      extents_
+          .GetOrInsert(GroupKey::Of(group),
+                       [this, &group] -> GroupExtents {
+                         return {.Chunks = chunks_.Extents(group)};
+                       })
+          .Chunks;
+
+  const auto later = std::ranges::upper_bound(
+      extents, ord, {},
+      [](const tables::Chunks::Extent& extent) -> std::int64_t {
+        return extent.Orders.First;
+      });
+
+  const auto covers = [ord](const tables::Chunks::Extent& extent) -> bool {
+    return extent.Orders.Last >= ord;
+  };
+
+  for (const auto& extent : std::ranges::subrange{extents.begin(), later} |
+                                std::views::reverse |
+                                std::views::filter(covers)) {
+    if (const auto row = Decoded(extent.Id).Find(ord)) {
+      return row;
+    }
+  }
+
+  return std::nullopt;
+}
+
+void ChunkCache::Remember(std::int64_t chunkId, Chunk chunk) {
+  Refresh();
+
+  static_cast<void>(decoded_.GetOrInsert(
+      chunkId, [&chunk] -> Chunk { return std::move(chunk); }));
+}
+
+void ChunkCache::Refresh() {
+  if (const auto seen = SeenWrites::Of(db_); seen != seen_writes_) {
+    extents_.Clear();
+    decoded_.Clear();
+    seen_writes_ = seen;
+  }
+}
+
+auto ChunkCache::Decoded(std::int64_t chunkId) -> const Chunk& {
+  return decoded_.GetOrInsert(
+      chunkId, [this, chunkId] -> Chunk { return Load(chunkId); });
+}
+
+auto ChunkCache::Load(std::int64_t chunkId) -> Chunk {
+  auto stored = chunks_.Data(chunkId);
+  const auto data = stored.begin();
+  if (data == stored.end()) {
+    throw MissingChunk{config_id_, chunkId};
+  }
+
+  try {
+    return Chunk::Decode(*data, zstd_);
+  } catch (const CorruptChunk& err) {
+    throw CorruptChunk{config_id_, chunkId, err};
+  } catch (const OversizedChunk& err) {
+    throw OversizedChunk{config_id_, chunkId, err};
+  }
+}
+
+}  // namespace smolqlite

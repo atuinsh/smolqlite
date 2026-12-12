@@ -14,6 +14,7 @@
 
 #include "algos.hpp"
 #include "chunk.hpp"
+#include "chunk_cache.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "tables/chunks.hpp"
@@ -120,10 +121,11 @@ class PendingChunk {
 
 }  // namespace
 
-Packer::Packer(tables::Merged merged, tables::Chunks chunks,
+Packer::Packer(tables::Merged merged, tables::Chunks chunks, ChunkCache& cache,
                const Options& options)
     : merged_(std::move(merged)),
       chunks_(chunks),
+      cache_(cache),
       chunk_size_bytes_(options.ChunkSizeBytes),
       deadline_(options.Deadline),
       encoding_(options.Encoding),
@@ -156,12 +158,14 @@ void Packer::Write(const sqlextpp::AnyValue& group,
       .First = rows.front().Order,
       .Last = rows.back().Order,
   };
-  chunks_.Insert({
+  auto chunk = Chunk::Of(rows);
+  const auto chunk_id = chunks_.Insert({
       .Group = group,
       .Orders = orders,
       .Tier = kFirstTier,
-      .Data = Chunk::Encode(rows, zstd_),
+      .Data = chunk.Encode(zstd_),
   });
+  cache_.Remember(chunk_id, std::move(chunk));
   merged_.MarkPacked(group, orders);
 }
 

@@ -77,7 +77,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
   smolqlite::ZstdCompressor zstd{fdp.ConsumeIntegralInRange(1, kMaxLevel)};
   smolqlite::ByteBuffer encoded;
   try {
-    encoded = smolqlite::Chunk::Encode(rows, zstd);
+    encoded = smolqlite::Chunk::Of(rows).Encode(zstd);
   } catch (const smolqlite::UnencodableChunk&) {
     if (!rows.empty()) {
       Violation("every non-empty chunk encodes",

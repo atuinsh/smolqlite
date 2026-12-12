@@ -59,7 +59,7 @@ TEST_CASE("Chunk::Decode returns text in the encoding it was encoded with") {
 
   smolqlite::ZstdCompressor zstd{1};
   const auto chunk =
-      smolqlite::Chunk::Decode(smolqlite::Chunk::Encode(rows, zstd), zstd);
+      smolqlite::Chunk::Decode(smolqlite::Chunk::Of(rows).Encode(zstd), zstd);
   const auto row = chunk.Find(2);
   const auto* const text =
       row ? std::get_if<sqlextpp::EncodedTextView>(&*row) : nullptr;
@@ -67,7 +67,7 @@ TEST_CASE("Chunk::Decode returns text in the encoding it was encoded with") {
   CHECK(text->Encoding == encoding);
 }
 
-TEST_CASE("Chunk::Encode refuses text rows in different encodings") {
+TEST_CASE("Chunk::Of refuses text rows in different encodings") {
   constexpr std::array kBytes = {std::byte{0x41}, std::byte{0x00}};
   const std::array rows = {
       smolqlite::Chunk::OrderedRow{
@@ -90,7 +90,6 @@ TEST_CASE("Chunk::Encode refuses text rows in different encodings") {
       },
   };
 
-  smolqlite::ZstdCompressor zstd{1};
-  CHECK_THROWS_WITH(smolqlite::Chunk::Encode(rows, zstd),
+  CHECK_THROWS_WITH(smolqlite::Chunk::Of(rows),
                     Catch::Matchers::ContainsSubstring("mixes text encodings"));
 }

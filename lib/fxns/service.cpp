@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "column.hpp"
+#include "smolqlite/chunk_cache.hpp"
 #include "smolqlite/packer.hpp"
 #include "smolqlite/seen_writes.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
@@ -106,6 +107,7 @@ void Service::operator()(sqlextpp::Context& ctx,
             },
         },
         tables::Chunks{db, entry.Id},
+        ChunkCache::Of(db, entry.Id),
         {
             .ChunkSizeBytes = tier.ChunkSizeBytes,
             .Level = tier.Level,
