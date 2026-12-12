@@ -13,7 +13,7 @@
 
 #include "column.hpp"
 #include "smolqlite/packer.hpp"
-#include "smolqlite/revision.hpp"
+#include "smolqlite/seen_writes.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/config.hpp"
@@ -32,11 +32,11 @@ namespace smolqlite::fxns {
 
 namespace {
 
-constexpr auto kSettled = "smolqlite_settled";
+constexpr auto kSettledTables = "smolqlite_settled_tables";
 
-struct Settled {
-  std::optional<Revision> At;
-  std::unordered_map<std::int64_t, sqlextpp::OwnedValue> Counters;
+struct SettledTables {
+  std::optional<SeenWrites> At;
+  std::unordered_map<std::int64_t, sqlextpp::OwnedValue> PackedThrough;
 };
 
 }  // namespace
@@ -65,9 +65,10 @@ void Service::operator()(sqlextpp::Context& ctx,
   sqlextpp::Transaction transaction{db};
 
   const auto entries = config.All();
-  auto& settled = db.ClientData().TryEmplace<Settled>(kSettled).first;
-  const bool unchanged = settled.At == Revision::Of(db);
-  std::unordered_map<std::int64_t, sqlextpp::OwnedValue> counters;
+  auto& settled =
+      db.ClientData().TryEmplace<SettledTables>(kSettledTables).first;
+  const bool unchanged = settled.At == SeenWrites::Of(db);
+  std::unordered_map<std::int64_t, sqlextpp::OwnedValue> packed_through;
   for (const auto& entry : entries) {
     auto inline_column = tables::Merged::InlineColumn(entry.Column);
     if (!db.HasColumn(entry.Table, inline_column)) {
@@ -77,10 +78,10 @@ void Service::operator()(sqlextpp::Context& ctx,
     const auto options = MergeColumn::Options::FromJson(entry.Options);
     const auto& tier = options.Tiers.front();
     tables::Checkpoints checkpoints{db, entry.Id};
-    if (const auto counter = settled.Counters.find(entry.Id);
-        unchanged && counter != settled.Counters.end() &&
-        checkpoints.CounterAt(now - tier.IdleTime) == counter->second) {
-      counters.insert(*counter);
+    if (const auto packed = settled.PackedThrough.find(entry.Id);
+        unchanged && packed != settled.PackedThrough.end() &&
+        checkpoints.CounterAt(now - tier.IdleTime) == packed->second) {
+      packed_through.insert(*packed);
       continue;
     }
 
@@ -113,13 +114,16 @@ void Service::operator()(sqlextpp::Context& ctx,
         },
     };
     if (packer.PackIdleGroups(idle_counter->View())) {
-      counters.emplace(entry.Id, *idle_counter);
+      packed_through.emplace(entry.Id, *idle_counter);
     }
   }
 
   std::move(transaction).Commit();
   if (db.IsAutocommit()) {
-    settled = {.At = Revision::Of(db), .Counters = std::move(counters)};
+    settled = {
+        .At = SeenWrites::Of(db),
+        .PackedThrough = std::move(packed_through),
+    };
   }
 }
 

@@ -21,7 +21,7 @@
 #include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/fxns/column.hpp"
 #include "smolqlite/lru_cache.hpp"
-#include "smolqlite/revision.hpp"
+#include "smolqlite/seen_writes.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/config.hpp"
 #include "sqlextpp/sql3/client_data.hpp"
@@ -106,10 +106,10 @@ class ChunkCache {
 
   [[nodiscard]] auto Find(const sqlextpp::AnyValue& group, std::int64_t ord)
       -> std::optional<Read::Result> {
-    if (const auto revision = Revision::Of(db_); revision != revision_) {
+    if (const auto seen = SeenWrites::Of(db_); seen != seen_writes_) {
       extents_.Clear();
       decoded_.Clear();
-      revision_ = revision;
+      seen_writes_ = seen;
     }
 
     const auto& extents =
@@ -144,7 +144,7 @@ class ChunkCache {
       : db_(db),
         chunks_(db, configId),
         config_id_(configId),
-        revision_(Revision::Of(db)),
+        seen_writes_(SeenWrites::Of(db)),
         extents_(budgetBytes),
         decoded_(budgetBytes) {}
 
@@ -172,7 +172,7 @@ class ChunkCache {
   sqlextpp::Sqlite3 db_;
   tables::Chunks chunks_;
   std::int64_t config_id_;
-  Revision revision_;
+  SeenWrites seen_writes_;
   LruCache<GroupKey, GroupExtents, GroupKey::Hash> extents_;
   LruCache<std::int64_t, Chunk> decoded_;
   ZstdCompressor zstd_;
