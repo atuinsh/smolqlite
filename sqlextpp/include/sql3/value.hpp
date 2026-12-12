@@ -16,6 +16,7 @@
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
+#include "sqlextpp/sql3/string.hpp"
 #include "sqlextpp/sql3/types.hpp"
 
 SQLITE_EXTENSION_INIT3
@@ -78,12 +79,25 @@ struct Value {
         throw std::bad_alloc{};
       }
       return {static_cast<const std::byte*>(blob), size};
+    } else if constexpr (std::same_as<T, EncodedTextView>) {
+      Expect(StorageClass::kText);
+      const void* const text = sqlite3_value_blob(inner_);
+      const std::size_t size = Bytes();
+      if (text == nullptr && size != 0) {
+        throw std::bad_alloc{};
+      }
+      return {
+          .Bytes = {static_cast<const std::byte*>(text), size},
+          .Encoding = Encoding(),
+      };
     } else {
       static_assert(false, "no conversion from a sqlite3 value to this type");
     }
   }
 
   [[nodiscard]] auto Class() const noexcept -> StorageClass;
+
+  [[nodiscard]] auto Encoding() const noexcept -> TextEncoding;
 
  private:
   friend struct Context;
