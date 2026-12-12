@@ -100,6 +100,8 @@ void Service::operator()(sqlextpp::Context& ctx,
       continue;
     }
 
+    tables::Dead dead{db, entry.Id};
+    dead.CreateIndex();
     Packer packer{
         tables::Merged{
             db,
@@ -113,7 +115,7 @@ void Service::operator()(sqlextpp::Context& ctx,
             },
         },
         tables::Chunks{db, entry.Id},
-        tables::Dead{db, entry.Id},
+        dead,
         cache.value(),
         {
             .ChunkSizeBytes = tier.ChunkSizeBytes,

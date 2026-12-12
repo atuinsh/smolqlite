@@ -49,6 +49,18 @@ TEST_CASE(
         "0");
 }
 
+TEST_CASE("smolqlite_service indexes a dead table made without an index") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.Merge("t", {kPackAll});
+  db.Exec("DROP INDEX _smolqlite_1_dead_grp");
+  db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, 'x')");
+
+  db.Service();
+  CHECK(db.Eval("(SELECT group_concat(name) FROM pragma_index_list("
+                "'_smolqlite_1_dead'))") == "'_smolqlite_1_dead_grp'");
+}
+
 TEST_CASE("smolqlite_service packs again after its pass is rolled back") {
   const smolqlite::sqlutils::Db db;
   db.CreateTable("t");

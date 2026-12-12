@@ -19,6 +19,8 @@ class Dead {
 
   [[nodiscard]] auto Name() const -> std::string;
 
+  void CreateIndex();
+
   void Forget(const sqlextpp::AnyValue& group, Chunks::Range orders);
 
  private:
