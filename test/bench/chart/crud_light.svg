@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="348" viewBox="0 0 800 348" role="img">
 <title>Instructions per operation, relative to plain SQLite</title>
-<desc>Insert a group: smolqlite runs 1.6× the instructions of plain SQLite. Read a row: smolqlite runs 1.3× the instructions of plain SQLite. Read a group: smolqlite runs 2.1× the instructions of plain SQLite. Update a row: smolqlite runs 4.0× the instructions of plain SQLite. Delete a row: smolqlite runs 3.7× the instructions of plain SQLite. Delete a group: smolqlite runs 3.2× the instructions of plain SQLite.</desc>
+<desc>Insert a group: smolqlite runs 1.6× the instructions of plain SQLite. Read a row: smolqlite runs 1.3× the instructions of plain SQLite. Read a group: smolqlite runs 2.1× the instructions of plain SQLite. Update a row: smolqlite runs 4.0× the instructions of plain SQLite. Delete a row: smolqlite runs 3.8× the instructions of plain SQLite. Delete a group: smolqlite runs 3.2× the instructions of plain SQLite.</desc>
 <style>
 text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;font-size:12px;fill:#1f2328}
 .title{font-size:14px;font-weight:600}
@@ -29,8 +29,8 @@ text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Hel
 <path d="M116.8,216H659.93A4,4 0 0 1 663.93,220V228A4,4 0 0 1 659.93,232H116.8Z" fill="#006edb"/>
 <text x="669.93" y="228">4.0×</text>
 <text x="0" y="268" class="name">Delete a row</text>
-<path d="M116.8,256H629.16A4,4 0 0 1 633.16,260V268A4,4 0 0 1 629.16,272H116.8Z" fill="#006edb"/>
-<text x="639.16" y="268">3.7×</text>
+<path d="M116.8,256H639.69A4,4 0 0 1 643.69,260V268A4,4 0 0 1 639.69,272H116.8Z" fill="#006edb"/>
+<text x="649.69" y="268">3.8×</text>
 <text x="0" y="308" class="name">Delete a group</text>
 <path d="M116.8,296H571.86A4,4 0 0 1 575.86,300V308A4,4 0 0 1 571.86,312H116.8Z" fill="#006edb"/>
 <text x="581.86" y="308">3.2×</text>
