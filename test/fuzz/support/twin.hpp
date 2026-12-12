@@ -118,6 +118,9 @@ struct OpenRead {
   /// The keys of the rows it returned so far.
   std::set<Row> Returned;
   Promise Held;
+  /// Whether the table was merged when the read began, so the twin's checks
+  /// of smolqlite's tables hold in the read's snapshot.
+  bool Merged;
 };
 
 class Twin final {

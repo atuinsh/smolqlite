@@ -2306,6 +2306,7 @@ auto Twin::BeginRead(const Connection& db) const -> std::optional<OpenRead> {
       .Expected = {},
       .Returned = {},
       .Held = OpenRead::Promise::kSnapshot,
+      .Merged = converted_,
   };
   const Row log_marker = {Text{"log"}};
   for (const Row& row : *rows | std::views::take_while([&](const Row& row) {

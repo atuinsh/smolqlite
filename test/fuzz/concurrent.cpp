@@ -86,9 +86,13 @@ void StepWhileReading(FuzzedDataProvider& fdp, Twin& twin, Session& session) {
       Kind::kAdvance, Kind::kAdvance, Kind::kAdvance,
       Kind::kRead,    Kind::kService, Kind::kWrite,
   };
+  const Kind picked =
+      kKinds.at(fdp.ConsumeIntegralInRange<std::size_t>(0, kKinds.size() - 1));
+  // The twin checks smolqlite's tables after a write or a pack, which a
+  // snapshot from before the merge does not hold.
+  const Kind kind = read.Merged || picked == Kind::kAdvance ? picked : Kind::kRead;
   bool finished = true;
-  switch (kKinds.at(
-      fdp.ConsumeIntegralInRange<std::size_t>(0, kKinds.size() - 1))) {
+  switch (kind) {
     case Kind::kAdvance:
       if (!twin.Advance(read, fdp.ConsumeIntegralInRange(1UZ, kMaxAdvance))) {
         session.Reading.reset();
