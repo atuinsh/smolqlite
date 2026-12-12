@@ -105,3 +105,32 @@ TEST_CASE(
           R"(smolqlite_column('t', 'body', '{"group":"grp","order":"ord"}'))"),
       std::format("cannot merge a column of t: {}", reason));
 }
+
+TEST_CASE(
+    "smolqlite_column refuses tables whose name starts with _smolqlite_ in "
+    "any case") {
+  const auto [name, column, options, reported] =
+      GENERATE(table<std::string, std::string, std::string, std::string>({
+          {"_smolqlite_config", "options", R"({"group":"tbl","order":"id"})",
+           "_smolqlite_config"},
+          {"_SMOLQLITE_CONFIG", "options", R"({"group":"tbl","order":"id"})",
+           "_smolqlite_config"},
+          {"_smolqlite_1_chunks", "data",
+           R"({"group":"grp","order":"first_ord"})", "_smolqlite_1_chunks"},
+          {"_Smolqlite_t", "body", R"({"group":"grp","order":"ord"})",
+           "_Smolqlite_t"},
+      }));
+  CAPTURE(name);
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.CreateTable("_Smolqlite_t");
+  db.Exec(
+      R"(SELECT smolqlite_column('t', 'body', '{"group":"grp","order":"ord"}'))");
+
+  CHECK_THROWS_WITH(
+      db.Eval(std::format("smolqlite_column('{}', '{}', '{}')", name, column,
+                          options)),
+      std::format("cannot merge a column of {}: the _smolqlite_ prefix is "
+                  "reserved for smolqlite's own tables",
+                  reported));
+}
