@@ -35,7 +35,20 @@ struct Read {
   auto operator()(sqlextpp::Context& ctx, std::int64_t configId,
                   sqlextpp::Value inlineColumn,
                   std::optional<sqlextpp::AnyValue> group,
-                  std::optional<sqlextpp::AnyValue> ord) const -> Result;
+                  std::optional<sqlextpp::AnyValue> ord, std::int64_t uid) const
+      -> Result;
+};
+
+struct LegacyRead {
+  constexpr static sqlextpp::FunctionFlags kFunctionFlags =
+      Read::kFunctionFlags;
+
+  constexpr static auto kName = Read::kName;
+
+  auto operator()(sqlextpp::Context& ctx, std::int64_t configId,
+                  sqlextpp::Value inlineColumn,
+                  std::optional<sqlextpp::AnyValue> group,
+                  std::optional<sqlextpp::AnyValue> ord) const -> Read::Result;
 };
 
 }  // namespace smolqlite::fxns::priv

@@ -16,14 +16,24 @@
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "tables/chunks.hpp"
 
+namespace sqlextpp {
+struct Identifier;
+}  // namespace sqlextpp
+
 namespace smolqlite {
 
 class ChunkCache {
  public:
-  [[nodiscard]] ChunkCache(sqlextpp::Sqlite3 db, std::int64_t configId);
+  [[nodiscard]] ChunkCache(sqlextpp::Sqlite3 db,
+                           const sqlextpp::Identifier& schema,
+                           std::int64_t configId);
 
   [[nodiscard]] static auto Of(sqlextpp::Sqlite3 db, std::int64_t configId)
       -> ChunkCache&;
+
+  [[nodiscard]] auto ConfigUid() const noexcept -> std::optional<std::int64_t> {
+    return config_uid_;
+  }
 
   [[nodiscard]] auto Find(const sqlextpp::AnyValue& group, std::int64_t ord)
       -> std::optional<Chunk::Row>;
@@ -66,6 +76,7 @@ class ChunkCache {
   };
 
   [[nodiscard]] ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
+                           const sqlextpp::Identifier& schema,
                            std::int64_t configId);
 
   void Refresh();
@@ -77,6 +88,7 @@ class ChunkCache {
   sqlextpp::Sqlite3 db_;
   tables::Chunks chunks_;
   std::int64_t config_id_;
+  std::optional<std::int64_t> config_uid_;
   SeenWrites seen_writes_;
   LruCache<GroupKey, GroupExtents, GroupKey::Hash> extents_;
   LruCache<std::int64_t, Chunk> decoded_;

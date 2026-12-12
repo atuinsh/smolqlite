@@ -458,7 +458,7 @@ void MergeColumn::operator()(
                            "a trigger on _smolqlite_config ignored the insert"};
   }
 
-  const std::int64_t config_id = *inserted;
+  const auto [config_id, uid] = *inserted;
 
   const auto before = sqlextpp::DatabaseSchema::FromDb(db);
   db.Exec(std::format("ALTER TABLE main.{} RENAME COLUMN {} TO {}", table_name,
@@ -522,9 +522,9 @@ void MergeColumn::operator()(
   static_cast<void>(tables::Checkpoints::Create(db, config_id));
 
   db.Exec(std::format("ALTER TABLE main.{} ADD COLUMN {}{}{} GENERATED ALWAYS "
-                      "AS (_smolqlite_read({}, {}, {}, {})) VIRTUAL",
+                      "AS (_smolqlite_read({}, {}, {}, {}, {})) VIRTUAL",
                       table_name, merged_column, type, collation, config_id,
-                      inline_column, group_column, order_column)
+                      inline_column, group_column, order_column, uid)
               .c_str());
 
   db.Exec(std::format(kCreateMergeObjectsSql, config_id, table_name,

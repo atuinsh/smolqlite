@@ -5,6 +5,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <functional>
 #include <optional>
 #include <ranges>
@@ -18,8 +19,10 @@
 #include "algos.hpp"
 #include "chunk.hpp"
 #include "fxns/column.hpp"
+#include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/client_data.hpp"
+#include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "tables/chunks.hpp"
@@ -33,14 +36,22 @@ constexpr auto kChunkCaches = "smolqlite_chunk_caches";
 
 using ChunkCaches = std::unordered_map<std::int64_t, ChunkCache>;
 
-[[nodiscard]] auto CacheSizeBytes(sqlextpp::Sqlite3 db, std::int64_t configId)
-    -> std::size_t {
-  return tables::Config{db}
-      .Options(configId)
-      .transform([](const std::string& json) -> std::size_t {
-        return fxns::MergeColumn::Options::FromJson(json).CacheSizeBytes;
-      })
-      .value_or(fxns::MergeColumn::Options::kDefaultCacheSizeBytes);
+struct UnknownConfig final : public sqlextpp::exception::Base {
+  [[nodiscard]] UnknownConfig(const sqlextpp::Identifier& schema,
+                              std::int64_t configId)
+      : sqlextpp::exception::Base(std::format(
+            "{}._smolqlite_config has no id {}", schema.Quoted(), configId)) {}
+};
+
+[[nodiscard]] auto CacheSizeBytes(sqlextpp::Sqlite3 db,
+                                  const sqlextpp::Identifier& schema,
+                                  std::int64_t configId) -> std::size_t {
+  const auto options = tables::Config{db, schema}.Options(configId);
+  if (!options) {
+    throw UnknownConfig{schema, configId};
+  }
+
+  return fxns::MergeColumn::Options::FromJson(*options).CacheSizeBytes;
 }
 
 }  // namespace
@@ -72,14 +83,17 @@ auto ChunkCache::GroupKey::Of(const sqlextpp::AnyValue& group) -> GroupKey {
   return GroupKey{std::move(bytes)};
 }
 
-ChunkCache::ChunkCache(sqlextpp::Sqlite3 db, std::int64_t configId)
-    : ChunkCache(CacheSizeBytes(db, configId), db, configId) {}
+ChunkCache::ChunkCache(sqlextpp::Sqlite3 db, const sqlextpp::Identifier& schema,
+                       std::int64_t configId)
+    : ChunkCache(CacheSizeBytes(db, schema, configId), db, schema, configId) {}
 
 ChunkCache::ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
+                       const sqlextpp::Identifier& schema,
                        std::int64_t configId)
     : db_(db),
-      chunks_(db, configId),
+      chunks_(db, schema, configId),
       config_id_(configId),
+      config_uid_(tables::Config{db, schema}.Uid(configId)),
       seen_writes_(SeenWrites::Of(db)),
       extents_(budgetBytes),
       decoded_(budgetBytes) {}
@@ -88,7 +102,7 @@ auto ChunkCache::Of(sqlextpp::Sqlite3 db, std::int64_t configId)
     -> ChunkCache& {
   return db.ClientData()
       .TryEmplace<ChunkCaches>(kChunkCaches)
-      .first.try_emplace(configId, db, configId)
+      .first.try_emplace(configId, db, sqlextpp::Identifier{"main"}, configId)
       .first->second;
 }
 

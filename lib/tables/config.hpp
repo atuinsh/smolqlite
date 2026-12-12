@@ -21,7 +21,16 @@ class Config {
     std::string Options;
   };
 
+  struct Ids {
+    std::int64_t Id;
+    std::int64_t Uid;
+
+    [[nodiscard]] auto operator==(const Ids& other) const -> bool = default;
+  };
+
   explicit Config(sqlextpp::Sqlite3 db);
+
+  Config(sqlextpp::Sqlite3 db, sqlextpp::Identifier schema);
 
   [[nodiscard]] static auto Create(sqlextpp::Sqlite3 db) -> Config;
 
@@ -33,14 +42,21 @@ class Config {
   [[nodiscard]] auto Options(std::int64_t configId) const
       -> std::optional<std::string>;
 
-  [[nodiscard]] auto Insert(std::string_view table, std::string_view column,
-                            std::string_view options)
+  [[nodiscard]] auto Uid(std::int64_t configId) const
       -> std::optional<std::int64_t>;
+
+  [[nodiscard]] auto Insert(std::string_view table, std::string_view column,
+                            std::string_view options) -> std::optional<Ids>;
 
   [[nodiscard]] auto All() const -> std::vector<Entry>;
 
+  [[nodiscard]] auto Uids() const -> std::vector<Ids>;
+
  private:
+  [[nodiscard]] auto HasUids() const -> bool;
+
   sqlextpp::Sqlite3 db_;
+  sqlextpp::Identifier schema_;
 };
 
 }  // namespace smolqlite::tables
