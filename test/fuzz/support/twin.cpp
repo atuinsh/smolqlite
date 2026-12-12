@@ -1707,19 +1707,25 @@ auto Twin::NextWrite() -> Statement {
           .Sorted = false,
       };
     }
-    case Kind::kShift:
+    case Kind::kShift: {
+      using Limits = std::numeric_limits<std::int64_t>;
+      // sqlite stores a sum that overflows as a REAL, an order smolqlite
+      // refuses to merge, so a shift turns back at the ends of the range.
+      std::int64_t delta = fdp_.ConsumeIntegralInRange<std::int64_t>(-2, 2);
+      if (const auto* const start = std::get_if<std::int64_t>(&order);
+          start != nullptr && (delta > 0 ? *start > Limits::max() - delta
+                                         : *start < Limits::min() - delta)) {
+        delta = -delta;
+      }
+
       return {
           .Sql = "UPDATE {t} SET {o} = {o} + ?1 WHERE {g} = ?2 AND {o} = ?3",
-          .Params =
-              {
-                  fdp_.ConsumeIntegralInRange<std::int64_t>(-2, 2),
-                  group,
-                  order,
-              },
+          .Params = {delta, group, order},
           .Body = body,
           .Key = std::nullopt,
           .Sorted = false,
       };
+    }
     case Kind::kSetUnique:
       if (!schema_.Unique) {
         return NextInsert();
