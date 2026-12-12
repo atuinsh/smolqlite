@@ -85,7 +85,8 @@ ChunkCache::ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
       config_id_(configId),
       seen_writes_(SeenWrites::Of(db)),
       extents_(budgetBytes),
-      decoded_(budgetBytes) {}
+      decoded_(budgetBytes),
+      verified_(budgetBytes) {}
 
 void ChunkCache::Invalidate(sqlextpp::Sqlite3 db, bool uncommitted) {
   auto& caches = db.ClientData().TryEmplace<ChunkCaches>(kChunkCaches).first;
@@ -99,11 +100,14 @@ void ChunkCache::Invalidate(sqlextpp::Sqlite3 db, bool uncommitted) {
 auto ChunkCache::Of(sqlextpp::Sqlite3 db, std::int64_t configId)
     -> ChunkCache& {
   auto& caches = db.ClientData().TryEmplace<ChunkCaches>(kChunkCaches).first;
-  if (caches.Uncommitted) {
-    Invalidate(db, !db.IsAutocommit());
+  if (caches.Uncommitted && db.IsAutocommit()) {
+    Invalidate(db, false);
   }
 
-  return caches.ByConfig.try_emplace(configId, db, configId).first->second;
+  auto& cache =
+      caches.ByConfig.try_emplace(configId, db, configId).first->second;
+  cache.uncommitted_ = caches.Uncommitted;
+  return cache;
 }
 
 void ChunkCache::BeginPass(sqlextpp::Sqlite3 db) {
@@ -159,16 +163,48 @@ void ChunkCache::Refresh() {
     Clear();
     seen_writes_ = seen;
   }
+
+  if (uncommitted_) {
+    extents_.Clear();
+  }
 }
 
 void ChunkCache::Clear() noexcept {
   extents_.Clear();
   decoded_.Clear();
+  verified_.Clear();
 }
 
 auto ChunkCache::Decoded(std::int64_t chunkId) -> const Chunk& {
+  if (uncommitted_) {
+    return Verified(chunkId);
+  }
+
   return decoded_.GetOrInsert(
       chunkId, [this, chunkId] -> Chunk { return Load(chunkId); });
+}
+
+auto ChunkCache::Verified(std::int64_t chunkId) -> const Chunk& {
+  auto rows = chunks_.Data(chunkId);
+  const auto data = rows.begin();
+  if (data == rows.end()) {
+    throw MissingChunk{config_id_, chunkId};
+  }
+
+  const std::span<const std::byte> stored = *data;
+  const auto verify = [this, chunkId, stored] -> VerifiedChunk {
+    return {
+        .Stored = std::ranges::to<ByteBuffer>(stored),
+        .Decoded = Decode(chunkId, stored),
+    };
+  };
+  if (const auto& cached = verified_.GetOrInsert(chunkId, verify);
+      std::ranges::equal(cached.Stored, stored)) {
+    return cached.Decoded;
+  }
+
+  verified_.Clear();
+  return verified_.GetOrInsert(chunkId, verify).Decoded;
 }
 
 auto ChunkCache::Load(std::int64_t chunkId) -> Chunk {
@@ -178,8 +214,13 @@ auto ChunkCache::Load(std::int64_t chunkId) -> Chunk {
     throw MissingChunk{config_id_, chunkId};
   }
 
+  return Decode(chunkId, *data);
+}
+
+auto ChunkCache::Decode(std::int64_t chunkId, std::span<const std::byte> stored)
+    -> Chunk {
   try {
-    return Chunk::Decode(*data, zstd_);
+    return Chunk::Decode(stored, zstd_);
   } catch (const CorruptChunk& err) {
     throw CorruptChunk{config_id_, chunkId, err};
   } catch (const OversizedChunk& err) {
