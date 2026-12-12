@@ -62,56 +62,6 @@ constexpr std::string_view kNonIntegerOrderSql =
     "SELECT typeof({1}) FROM main.{0} WHERE typeof({1}) IS NOT 'integer' "
     "LIMIT 1";
 
-constexpr std::string_view kCreateMergeObjectsSql = R"(
-CREATE INDEX main._smolqlite_{0}_inline ON {1}({2}, {3})
-WHERE {8};
-CREATE TRIGGER main._smolqlite_{0}_delete AFTER DELETE ON {1}
-WHEN OLD.{4} IS {5}
-BEGIN
-  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
-END;
-CREATE TRIGGER main._smolqlite_{0}_update AFTER UPDATE OF {4} ON {1}
-WHEN OLD.{4} IS {5} AND NEW.{4} IS NOT {5}
-BEGIN
-  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
-END;
-CREATE TRIGGER main._smolqlite_{0}_rekey BEFORE UPDATE OF {2}, {3} ON {1}
-WHEN OLD.{4} IS {5}
- AND (NEW.{2} IS NOT OLD.{2} COLLATE BINARY
-      OR NEW.{3} IS NOT OLD.{3} COLLATE BINARY)
- AND EXISTS (SELECT 1 FROM {7}
-             WHERE grp = OLD.{2} AND OLD.{3} BETWEEN first_ord AND last_ord)
-BEGIN
-  SELECT RAISE(ABORT, 'smolqlite: cannot change the group or order of a merged row');
-END;
-CREATE TRIGGER main._smolqlite_{0}_order_insert BEFORE INSERT ON {1}
-WHEN typeof(NEW.{3}) IS NOT 'integer'
-BEGIN
-  SELECT RAISE(ABORT, 'smolqlite: order values must be integers');
-END;
-CREATE TRIGGER main._smolqlite_{0}_order_update BEFORE UPDATE OF {3} ON {1}
-WHEN typeof(NEW.{3}) IS NOT 'integer'
-BEGIN
-  SELECT RAISE(ABORT, 'smolqlite: order values must be integers');
-END;
-CREATE TRIGGER main._smolqlite_{0}_marker_insert AFTER INSERT ON {1}
-WHEN NEW.{4} IS {5} AND NEW.{9} IS NOT {5}
-BEGIN
-  SELECT RAISE(ABORT, 'smolqlite: cannot write x'''' over a packed value');
-END;
-CREATE TRIGGER main._smolqlite_{0}_marker_update AFTER UPDATE OF {4} ON {1}
-WHEN NEW.{4} IS {5} AND NEW.{9} IS NOT {5}
-BEGIN
-  SELECT RAISE(ABORT, 'smolqlite: cannot write x'''' over a packed value');
-END;
-CREATE TRIGGER main._smolqlite_{0}_marker_rekey AFTER UPDATE ON {1}
-WHEN NEW.{4} IS {5} AND NEW.{9} IS NOT {5}
- AND (NEW.{2} IS NOT OLD.{2} COLLATE BINARY
-      OR NEW.{3} IS NOT OLD.{3} COLLATE BINARY)
-BEGIN
-  SELECT RAISE(ABORT, 'smolqlite: cannot write x'''' over a packed value');
-END;)";
-
 using ColumnRef = std::reference_wrapper<const sqlextpp::ColumnSchema>;
 
 struct Rowid {};
@@ -507,8 +457,8 @@ void MergeColumn::operator()(
           })
           .value_or("");
 
-  const auto chunks = tables::Chunks::Create(db, config_id);
-  const auto dead = tables::Dead::Create(db, config_id);
+  static_cast<void>(tables::Chunks::Create(db, config_id));
+  static_cast<void>(tables::Dead::Create(db, config_id));
   static_cast<void>(tables::Checkpoints::Create(db, config_id));
 
   db.Exec(std::format("ALTER TABLE main.{} ADD COLUMN {}{}{} GENERATED ALWAYS "
@@ -517,12 +467,14 @@ void MergeColumn::operator()(
                       inline_column, group_column, order_column)
               .c_str());
 
-  db.Exec(std::format(kCreateMergeObjectsSql, config_id, table_name,
-                      group_column, order_column, inline_column,
-                      tables::Merged::kPackedMarker, dead.Name(), chunks.Name(),
-                      tables::Merged::PackablePredicate(inline_name),
-                      merged_column)
-              .c_str());
+  tables::Merged::CreateObjects(db, config_id, target.Table.Name,
+                                target.Merged.Name,
+                                {
+                                    .Inline = inline_name,
+                                    .Group = target.Group.Name,
+                                    .Order = target.Order.Name,
+                                    .Counter = options.Counter,
+                                });
 
   std::move(transaction).Commit();
 }

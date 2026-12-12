@@ -46,6 +46,16 @@ class Merged {
   [[nodiscard]] static auto PackablePredicate(
       const sqlextpp::Identifier& inlineColumn) -> std::string;
 
+  static void CreateObjects(sqlextpp::Sqlite3 db, std::int64_t configId,
+                            const sqlextpp::Identifier& table,
+                            const sqlextpp::Identifier& column,
+                            const Columns& columns);
+
+  [[nodiscard]] static auto HasObjects(sqlextpp::Sqlite3 db,
+                                       std::int64_t configId,
+                                       const sqlextpp::Identifier& table)
+      -> bool;
+
   [[nodiscard]] auto IdleGroups(const sqlextpp::AnyValue& counter) const
       -> sqlextpp::Select<sqlextpp::AnyValue>;
 
