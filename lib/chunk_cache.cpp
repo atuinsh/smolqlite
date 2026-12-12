@@ -103,14 +103,17 @@ auto ChunkCache::Find(const sqlextpp::AnyValue& group, std::int64_t ord)
                          return {.Chunks = chunks_.Extents(group)};
                        })
           .Chunks;
+
   const auto later = std::ranges::upper_bound(
       extents, ord, {},
       [](const tables::Chunks::Extent& extent) -> std::int64_t {
         return extent.Orders.First;
       });
+
   const auto covers = [ord](const tables::Chunks::Extent& extent) -> bool {
     return extent.Orders.Last >= ord;
   };
+
   for (const auto& extent : std::ranges::subrange{extents.begin(), later} |
                                 std::views::reverse |
                                 std::views::filter(covers)) {
@@ -124,6 +127,7 @@ auto ChunkCache::Find(const sqlextpp::AnyValue& group, std::int64_t ord)
 
 void ChunkCache::Remember(std::int64_t chunkId, Chunk chunk) {
   Refresh();
+
   static_cast<void>(decoded_.GetOrInsert(
       chunkId, [&chunk] -> Chunk { return std::move(chunk); }));
 }
