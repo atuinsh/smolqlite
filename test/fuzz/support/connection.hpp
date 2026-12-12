@@ -5,6 +5,9 @@
 
 #include <bit>
 #include <cstdint>
+#include <expected>
+#include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -73,9 +76,37 @@ struct Outcome {
   [[nodiscard]] auto PrimaryCode() const noexcept -> int;
 };
 
+/// A query stepped a row at a time, so other statements can run between its
+/// rows.
+class Cursor final {
+ public:
+  /// The next row, `std::nullopt` once the query is done, or why it failed.
+  [[nodiscard]] auto Next() -> std::expected<std::optional<Row>, Outcome>;
+
+ private:
+  friend class Connection;
+
+  struct Finalize {
+    void operator()(sqlite3_stmt* stmt) const noexcept {
+      sqlite3_finalize(stmt);
+    }
+  };
+
+  Cursor(sqlite3* db, sqlite3_stmt* stmt, TextEncoding encoding) noexcept
+      : db_(db), stmt_(stmt), encoding_(encoding) {}
+
+  sqlite3* db_;
+  std::unique_ptr<sqlite3_stmt, Finalize> stmt_;
+  TextEncoding encoding_;
+};
+
 class Connection final {
  public:
   explicit Connection(const char* path, const char* vfs = nullptr);
+
+  /// Open `path`, or say why sqlite could not.
+  [[nodiscard]] static auto TryOpen(const char* path, const char* vfs)
+      -> std::expected<std::unique_ptr<Connection>, Outcome>;
 
   Connection(const Connection&) = delete;
   Connection(Connection&&) = delete;
@@ -90,15 +121,34 @@ class Connection final {
                          TextEncoding encoding = TextEncoding::kUtf8) const
       -> Outcome;
 
+  /// Prepare one query to step with `Cursor::Next`.
+  [[nodiscard]] auto Query(std::string_view sql,
+                           TextEncoding encoding = TextEncoding::kUtf8) const
+      -> std::expected<Cursor, Outcome>;
+
   /// Run statements that must succeed, calling `Violation` if they do not.
   void Exec(std::string_view sql) const;
+
+  /// Copy this connection's main database over `destination`'s with the
+  /// online backup API.
+  [[nodiscard]] auto BackupTo(const Connection& destination) const -> Outcome;
+
+  /// Set a boolean `SQLITE_DBCONFIG_*` option, calling `Violation` if sqlite
+  /// refuses.
+  void Configure(int option, bool enabled) const;
 
   [[nodiscard]] auto IsAutocommit() const noexcept -> bool;
   [[nodiscard]] auto TriggersEnabled() const noexcept -> bool;
 
  private:
+  explicit Connection(sqlite3* db) noexcept;
+
   sqlite3* db_ = nullptr;
 };
+
+/// Whether this thread is inside a statement `Connection::Run` steps, where
+/// smolqlite reports an allocation failure as `SQLITE_NOMEM`.
+[[nodiscard]] auto IsStepping() noexcept -> bool;
 
 /// Register smolqlite with every connection opened afterwards.
 ///

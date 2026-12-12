@@ -11,8 +11,8 @@ namespace smolqlite::fuzz {
 /// then.
 void InstallFailingAllocator();
 
-/// Fail the `allocation`th sqlite allocation from now, and every one after it
-/// if `persistent`.
+/// Fail the `allocation`th sqlite allocation, or C++ allocation made while
+/// `IsStepping`, from now, and every one after it if `persistent`.
 void FailAllocationAt(std::uint64_t allocation, bool persistent);
 /// Stop failing allocations and forget that any failed.
 void StopFailingAllocations() noexcept;

@@ -4,11 +4,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "fuzz/connection.hpp"
@@ -53,12 +56,24 @@ struct Schema {
   std::vector<BodyColumn> Bodies;
   /// Column definitions and table constraints after the regular ones.
   std::vector<std::string> Clauses;
-  /// Statements run on both tables before conversion; `{t}` is the table.
+  /// Statements run on both tables before conversion; `{bare}` is the table.
   std::vector<std::string> Objects;
   /// The `tiers` array of the `smolqlite_column` options.
   std::string Tiers;
   /// Counter to name in the options, when it is not the default.
   std::optional<std::string> Counter;
+  /// `cache_size_bytes` to name in the options, when it is not the default.
+  std::optional<std::uint64_t> CacheSizeBytes;
+  /// How the `smolqlite_column` call misnames what it merges, so that it must
+  /// refuse.
+  enum class Misnamed : std::uint8_t {
+    kNone,
+    kGroupIsOrder,
+    kGroupIsBody,
+    kNoGroup,
+    kNoTable,
+    kCounterIsBody,
+  } Misnaming;
 
   std::string Encoding;
   int PageSize;
@@ -68,6 +83,14 @@ struct Schema {
   bool RecursiveTriggers;
   bool BodyIndex;
   bool Audit;
+  /// Statements every connection runs after opening.
+  std::vector<std::string> Pragmas;
+  /// `SQLITE_DBCONFIG_*` options every connection sets after opening.
+  std::vector<std::pair<int, bool>> DbConfigs;
+  /// Smolqlite tables outside `main` that every connection sees, which
+  /// smolqlite must never read: an attached database merged like the twin,
+  /// or TEMP tables named like smolqlite's own.
+  enum class Decoy : std::uint8_t { kNone, kAttached, kTemp } Decoys;
 
   [[nodiscard]] static auto Generate(FuzzedDataProvider& fdp, Hazards risk,
                                      Journal journal) -> Schema;
@@ -82,6 +105,24 @@ enum class Conversion : std::uint8_t { kAccepted, kRefused, kInterrupted };
 /// refused it as documented, against the plain table, and both must agree on
 /// the outcome. Methods returning `bool` return `false` when a failure the
 /// options tolerate interrupted them; call `Settle` before going on.
+/// A read of the smolqlite table left open while other statements run.
+struct OpenRead {
+  /// What the rest of the read must return: the rows it began with, each once
+  /// and all of them; each row's value only, once its own connection packed
+  /// rows under it; or anything, once its own connection changed rows.
+  enum class Promise : std::uint8_t { kSnapshot, kValues, kNothing };
+
+  Cursor Rows;
+  /// The rows the read began with, by key.
+  std::map<Row, Row> Expected;
+  /// The keys of the rows it returned so far.
+  std::set<Row> Returned;
+  Promise Held;
+  /// Whether the table was merged when the read began, so the twin's checks
+  /// of smolqlite's tables hold in the read's snapshot.
+  bool Merged;
+};
+
 class Twin final {
  public:
   struct Options {
@@ -90,6 +131,10 @@ class Twin final {
     bool AtomicPairs = false;
     /// Record the plain table at each commit, for `Recovered`.
     bool TrackCommits = false;
+    /// Rename, extend and rebuild both tables between steps. Only for
+    /// harnesses without faults, since the twin cannot tell whether
+    /// interrupted DDL committed.
+    bool Alters = false;
     /// Report whether an injected fault or another connection caused a
     /// failure.
     std::function<bool(const Outcome&)> Tolerated = [](const Outcome&) -> bool {
@@ -110,6 +155,19 @@ class Twin final {
   [[nodiscard]] auto Write(const Connection& db) -> bool;
   [[nodiscard]] auto Read(const Connection& db) -> bool;
   [[nodiscard]] auto Service(const Connection& db) -> bool;
+  /// Copy the database, require the copy to hold the same rows and work, and
+  /// sometimes corrupt the copy's chunks to see that reads notice.
+  [[nodiscard]] auto Copy(const Connection& db) -> bool;
+  /// Start a read of the smolqlite table and step its first row, so it holds
+  /// the snapshot it began with; `std::nullopt` if it is already done or a
+  /// tolerated fault stopped it.
+  [[nodiscard]] auto BeginRead(const Connection& db) const
+      -> std::optional<OpenRead>;
+  /// Step up to `rows` more rows of `read`; false once it is done or a
+  /// tolerated fault stopped it.
+  [[nodiscard]] auto Advance(OpenRead& read, std::size_t rows) const -> bool;
+  /// Move every checkpoint back in time, as if the tables sat idle that long.
+  [[nodiscard]] auto Elapse(const Connection& db) const -> bool;
 
   /// Roll back whatever an interrupted step left open, then check that an
   /// interrupted conversion changed nothing.
@@ -159,6 +217,44 @@ class Twin final {
   [[nodiscard]] auto Expect(const Connection& db, std::string_view sql) const
       -> bool;
   [[nodiscard]] auto ConvertEach(const Connection& db) -> Conversion;
+  /// The `smolqlite_column` options for merging `body`.
+  [[nodiscard]] auto OptionsJson(std::string_view body) const -> std::string;
+  /// Run the same schema change on both tables.
+  [[nodiscard]] auto Alter(const Connection& db) -> bool;
+  [[nodiscard]] auto Open(const char* path) const -> std::unique_ptr<Connection>;
+  [[nodiscard]] auto DecoyStatements() const -> std::vector<std::string>;
+  /// Create and pack the attached decoy database, when the schema has one.
+  void CreateDecoy() const;
+  /// Copy `source` into the empty `copy` with SQL statements, smolqlite's
+  /// tables first; `std::nullopt` if a tolerated fault stopped a query.
+  [[nodiscard]] auto CopyByStatements(const Connection& source,
+                                      const Connection& copy) const
+      -> std::optional<Outcome>;
+  [[nodiscard]] auto CopyRows(const Connection& source, const Connection& copy,
+                              const std::string& table) const -> Outcome;
+  [[nodiscard]] auto CheckCopy(const Connection& copy,
+                               std::span<const Row> source) -> bool;
+  /// Corrupt one of `copy`'s chunks, then read every row of `rows` from it.
+  [[nodiscard]] auto Tamper(const Connection& copy,
+                            std::span<const Row> rows) const -> bool;
+  /// Run `statements` until one fails, returning the last outcome.
+  [[nodiscard]] auto RunAll(const Connection& db,
+                            std::span<const std::string> statements) const
+      -> Outcome;
+  /// The statements that rebuild a table the way sqlite documents for changes
+  /// ALTER TABLE cannot make, recreating its indexes, triggers and every view.
+  [[nodiscard]] auto Rebuild(const Connection& db, const Names& names) const
+      -> std::optional<std::vector<std::string>>;
+  /// Call smolqlite in a way it must refuse, and require nothing to change.
+  [[nodiscard]] auto Misuse(const Connection& db) -> bool;
+  /// Require `sql` to fail; false if the failure was a tolerated fault.
+  [[nodiscard]] auto Refused(const Connection& db, std::string_view sql,
+                             std::span<const Value> params = {}) const -> bool;
+  [[nodiscard]] auto MergeInternal(const Connection& db) const -> bool;
+  [[nodiscard]] auto WithoutTriggers(const Connection& db,
+                                     std::span<const Value> merge_call) const
+      -> bool;
+  [[nodiscard]] auto ReadDirectly(const Connection& db) const -> bool;
   /// Convert inside a transaction or, with `savepoint`, a savepoint, roll it
   /// back, and require the table as it was; false if a fault interrupted it.
   [[nodiscard]] auto ConvertAndRollBack(const Connection& db, bool savepoint)
@@ -172,6 +268,8 @@ class Twin final {
   [[nodiscard]] auto Render(std::string_view sql, const Names& names,
                             std::size_t body) const -> std::string;
   [[nodiscard]] auto Columns() const -> std::string;
+  /// The columns of `row` that identify it.
+  [[nodiscard]] auto KeyOf(const Row& row) const -> Row;
   [[nodiscard]] auto Ordering() const -> std::string_view;
   [[nodiscard]] auto Dump(const Connection& db, const Names& names) const
       -> std::optional<std::vector<Row>>;
@@ -186,8 +284,19 @@ class Twin final {
   FuzzedDataProvider& fdp_;
   Schema schema_;
   Options options_;
-  /// Which bodies smolqlite_column converted, so writes go to `<body>_inline`.
+  /// Which bodies smolqlite_column converted, so writes go to their inline
+  /// column.
   std::vector<bool> inline_;
+  /// Each body's inline column, `<body>_inline` unless a step renamed it.
+  std::vector<std::string> inline_names_;
+  /// Each converted body's `_smolqlite_config` id.
+  std::vector<std::optional<std::int64_t>> config_ids_;
+  /// The smolqlite table's name when the twin created it.
+  std::string smol_prefix_;
+  std::string plain_table_;
+  /// Columns `Alter` added to both tables and has not dropped yet.
+  std::vector<std::string> extra_columns_;
+  std::uint64_t next_name_ = 0;
   TextEncoding encoding_;
   bool converted_ = false;
   std::int64_t next_sequence_ = 1;

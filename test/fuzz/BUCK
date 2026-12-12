@@ -40,10 +40,26 @@ _HARNESSES = {
   for name, deps in _HARNESSES.items()
 ]
 
+cxx_test(
+  name = "soak_test",
+  srcs = ["soak.cpp"],
+  target_compatible_with = ["constraints//:fuzzer[none]"],
+  deps = [":support"],
+)
+
+[
+  filegroup(
+    name = name + "_corpus",
+    srcs = glob(["corpus/" + name + "/*"]),
+  )
+  for name in _HARNESSES
+]
+
 [
   cxx_test(
     name = name + "_test",
     srcs = [name + ".cpp", "support/replay.cpp"],
+    args = ["--seeded", "$(location :{}_corpus)".format(name)],
     target_compatible_with = ["constraints//:fuzzer[none]"],
     deps = [":support"] + deps,
   )
