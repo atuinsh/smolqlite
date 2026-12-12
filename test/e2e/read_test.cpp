@@ -191,3 +191,137 @@ TEST_CASE("a read sees chunks its own transaction packed since its last read") {
   CHECK(db.Eval("(SELECT body FROM merged WHERE ord = 2)") == "'a2'");
   db.Exec("COMMIT");
 }
+
+TEST_CASE("a read after a rollback misses the chunks the rollback removed") {
+  const auto [begin, rollback] = GENERATE(table<const char*, const char*>({
+      {"SAVEPOINT s", "ROLLBACK TO s"},
+      {"BEGIN", "ROLLBACK"},
+  }));
+  CAPTURE(begin, rollback);
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("merged");
+  db.Merge("merged", {
+                         {
+                             .IdleTime = std::chrono::milliseconds{0},
+                             .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                             .Level = 1,
+                         },
+                     });
+  db.Exec("INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 1, x'')");
+
+  db.Exec(begin);
+  db.Exec("UPDATE merged SET body_inline = printf('%.64c', 'x')");
+  db.Service();
+  REQUIRE(db.Eval("(SELECT body_inline FROM merged)") == "X''");
+  REQUIRE(db.Eval("(SELECT body = printf('%.64c', 'x') FROM merged)") == "1");
+  db.Exec(rollback);
+
+  CHECK(db.Eval("(SELECT body FROM merged)") == "X''");
+}
+
+TEST_CASE(
+    "a statement paused across a savepoint rollback misses the chunks the "
+    "rollback removed") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("merged");
+  db.Merge("merged", {
+                         {
+                             .IdleTime = std::chrono::milliseconds{0},
+                             .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                             .Level = 1,
+                         },
+                     });
+  db.Exec(
+      "INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 1, x''), "
+      "('a', 2, x'')");
+  db.Exec("CREATE TABLE keys (ord); INSERT INTO keys VALUES (1), (2)");
+
+  db.Exec("SAVEPOINT s");
+  db.Exec("UPDATE merged SET body_inline = printf('%.64c', 'x')");
+  db.Service();
+  REQUIRE(db.Int("SELECT count(*) FROM _smolqlite_1_chunks") == 1);
+  auto query = sqlextpp::Sqlite3{db.Get()}.Prepare(
+      "SELECT quote(m.body) FROM keys CROSS JOIN merged AS m "
+      "ON m.grp = 'a' AND m.ord = keys.ord");
+  auto read = query.Open();
+  REQUIRE(read.Step());
+  REQUIRE(read.Text(0) != "X''");
+  db.Exec("ROLLBACK TO s");
+
+  REQUIRE(read.Step());
+  CHECK(read.Text(0) == "X''");
+}
+
+TEST_CASE("a transaction that ran a pack pass reads back every packed row") {
+  const std::size_t cache_size_bytes =
+      GENERATE(0UZ, Options::kDefaultCacheSizeBytes);
+  CAPTURE(cache_size_bytes);
+  const smolqlite::sqlutils::Db db;
+  for (const std::string_view table : {"merged", "plain"}) {
+    db.CreateTable(table);
+    db.Exec(std::format(R"(
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100)
+      INSERT INTO {} (grp, ord, body)
+      SELECT grp, i, printf('%d %.64c', i, grp)
+        FROM n, (SELECT 'a' AS grp UNION ALL SELECT 'b')
+       ORDER BY i, grp)",
+                        table)
+                .c_str());
+  }
+
+  db.Merge("merged",
+           Options{
+               .Group = sqlextpp::Identifier{"grp"},
+               .Order = sqlextpp::Identifier{"ord"},
+               .Tiers =
+                   {
+                       {
+                           .IdleTime = std::chrono::milliseconds{0},
+                           .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                           .Level = 1,
+                       },
+                   },
+               .CacheSizeBytes = cache_size_bytes,
+           });
+  db.Exec("BEGIN");
+  db.Service();
+  REQUIRE(db.Int("SELECT count(*) FROM merged WHERE body_inline IS x''") ==
+          200);
+
+  CHECK(db.Mismatches("plain", "merged") == std::nullopt);
+  db.Exec("COMMIT");
+}
+
+TEST_CASE("a read decodes a chunk again when a rollback restores its bytes") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("merged");
+  db.CreateTable("other");
+  db.Exec(
+      "INSERT INTO merged (grp, ord, body) VALUES ('a', 1, printf('%.64c', "
+      "'x'))");
+  db.Exec(
+      "INSERT INTO other (grp, ord, body) VALUES ('a', 1, printf('%.64c', "
+      "'y'))");
+  for (const std::string_view table : {"merged", "other"}) {
+    db.Merge(table, {
+                        {
+                            .IdleTime = std::chrono::milliseconds{0},
+                            .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                            .Level = 1,
+                        },
+                    });
+  }
+  db.Service();
+  REQUIRE(db.Int("SELECT count(*) FROM _smolqlite_1_chunks") == 1);
+  REQUIRE(db.Int("SELECT count(*) FROM _smolqlite_2_chunks") == 1);
+
+  db.Exec("SAVEPOINT s");
+  db.Exec(
+      "UPDATE _smolqlite_1_chunks SET data = (SELECT data FROM "
+      "_smolqlite_2_chunks)");
+  db.Service();
+  REQUIRE(db.Eval("(SELECT body = printf('%.64c', 'y') FROM merged)") == "1");
+  db.Exec("ROLLBACK TO s");
+
+  CHECK(db.Eval("(SELECT body = printf('%.64c', 'x') FROM merged)") == "1");
+}
