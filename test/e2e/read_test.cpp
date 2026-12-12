@@ -191,3 +191,63 @@ TEST_CASE("a read sees chunks its own transaction packed since its last read") {
   CHECK(db.Eval("(SELECT body FROM merged WHERE ord = 2)") == "'a2'");
   db.Exec("COMMIT");
 }
+
+TEST_CASE("a read after a rollback misses the chunks the rollback removed") {
+  const auto [begin, rollback] = GENERATE(table<const char*, const char*>({
+      {"SAVEPOINT s", "ROLLBACK TO s"},
+      {"BEGIN", "ROLLBACK"},
+  }));
+  CAPTURE(begin, rollback);
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("merged");
+  db.Merge("merged", {
+                         {
+                             .IdleTime = std::chrono::milliseconds{0},
+                             .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                             .Level = 1,
+                         },
+                     });
+  db.Exec("INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 1, x'')");
+
+  db.Exec(begin);
+  db.Exec("UPDATE merged SET body_inline = printf('%.64c', 'x')");
+  db.Service();
+  REQUIRE(db.Eval("(SELECT body_inline FROM merged)") == "X''");
+  REQUIRE(db.Eval("(SELECT body = printf('%.64c', 'x') FROM merged)") == "1");
+  db.Exec(rollback);
+
+  CHECK(db.Eval("(SELECT body FROM merged)") == "X''");
+}
+
+TEST_CASE(
+    "a statement paused across a savepoint rollback misses the chunks the "
+    "rollback removed") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("merged");
+  db.Merge("merged", {
+                         {
+                             .IdleTime = std::chrono::milliseconds{0},
+                             .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                             .Level = 1,
+                         },
+                     });
+  db.Exec(
+      "INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 1, x''), "
+      "('a', 2, x'')");
+  db.Exec("CREATE TABLE keys (ord); INSERT INTO keys VALUES (1), (2)");
+
+  db.Exec("SAVEPOINT s");
+  db.Exec("UPDATE merged SET body_inline = printf('%.64c', 'x')");
+  db.Service();
+  REQUIRE(db.Int("SELECT count(*) FROM _smolqlite_1_chunks") == 1);
+  auto query = sqlextpp::Sqlite3{db.Get()}.Prepare(
+      "SELECT quote(m.body) FROM keys CROSS JOIN merged AS m "
+      "ON m.grp = 'a' AND m.ord = keys.ord");
+  auto read = query.Open();
+  REQUIRE(read.Step());
+  REQUIRE(read.Text(0) != "X''");
+  db.Exec("ROLLBACK TO s");
+
+  REQUIRE(read.Step());
+  CHECK(read.Text(0) == "X''");
+}

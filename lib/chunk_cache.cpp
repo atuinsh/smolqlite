@@ -31,7 +31,10 @@ namespace {
 
 constexpr auto kChunkCaches = "smolqlite_chunk_caches";
 
-using ChunkCaches = std::unordered_map<std::int64_t, ChunkCache>;
+struct ChunkCaches {
+  std::unordered_map<std::int64_t, ChunkCache> ByConfig;
+  bool Uncommitted = false;
+};
 
 [[nodiscard]] auto CacheSizeBytes(sqlextpp::Sqlite3 db, std::int64_t configId)
     -> std::size_t {
@@ -84,10 +87,24 @@ ChunkCache::ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
       extents_(budgetBytes),
       decoded_(budgetBytes) {}
 
+void ChunkCache::Invalidate(sqlextpp::Sqlite3 db, bool uncommitted) {
+  auto& caches = db.ClientData().TryEmplace<ChunkCaches>(kChunkCaches).first;
+  for (auto& cache : caches.ByConfig | std::views::values) {
+    cache.Clear();
+  }
+
+  caches.Uncommitted = uncommitted;
+}
+
 auto ChunkCache::Of(sqlextpp::Sqlite3 db, std::int64_t configId)
     -> std::optional<ChunkCache&> {
   auto& caches = db.ClientData().TryEmplace<ChunkCaches>(kChunkCaches).first;
-  if (const auto cache = caches.find(configId); cache != caches.end()) {
+  if (caches.Uncommitted) {
+    Invalidate(db, !db.IsAutocommit());
+  }
+
+  if (const auto cache = caches.ByConfig.find(configId);
+      cache != caches.ByConfig.end()) {
     return cache->second;
   }
 
@@ -95,7 +112,15 @@ auto ChunkCache::Of(sqlextpp::Sqlite3 db, std::int64_t configId)
     return std::nullopt;
   }
 
-  return caches.try_emplace(configId, db, configId).first->second;
+  return caches.ByConfig.try_emplace(configId, db, configId).first->second;
+}
+
+void ChunkCache::BeginPass(sqlextpp::Sqlite3 db) {
+  Invalidate(db, false);
+}
+
+void ChunkCache::EndPass(sqlextpp::Sqlite3 db) {
+  Invalidate(db, !db.IsAutocommit());
 }
 
 auto ChunkCache::Find(const sqlextpp::AnyValue& group, std::int64_t ord)
@@ -140,10 +165,14 @@ void ChunkCache::Remember(std::int64_t chunkId, Chunk chunk) {
 
 void ChunkCache::Refresh() {
   if (const auto seen = SeenWrites::Of(db_); seen != seen_writes_) {
-    extents_.Clear();
-    decoded_.Clear();
+    Clear();
     seen_writes_ = seen;
   }
+}
+
+void ChunkCache::Clear() noexcept {
+  extents_.Clear();
+  decoded_.Clear();
 }
 
 auto ChunkCache::Decoded(std::int64_t chunkId) -> const Chunk& {
