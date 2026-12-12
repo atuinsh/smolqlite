@@ -62,6 +62,16 @@ struct Schema {
   std::optional<std::string> Counter;
   /// `cache_size_bytes` to name in the options, when it is not the default.
   std::optional<std::uint64_t> CacheSizeBytes;
+  /// How the `smolqlite_column` call misnames what it merges, so that it must
+  /// refuse.
+  enum class Misnamed : std::uint8_t {
+    kNone,
+    kGroupIsOrder,
+    kGroupIsBody,
+    kNoGroup,
+    kNoTable,
+    kCounterIsBody,
+  } Misnaming;
 
   std::string Encoding;
   int PageSize;
@@ -168,6 +178,18 @@ class Twin final {
   [[nodiscard]] auto Expect(const Connection& db, std::string_view sql) const
       -> bool;
   [[nodiscard]] auto ConvertEach(const Connection& db) -> Conversion;
+  /// The `smolqlite_column` options for merging `body`.
+  [[nodiscard]] auto OptionsJson(std::string_view body) const -> std::string;
+  /// Call smolqlite in a way it must refuse, and require nothing to change.
+  [[nodiscard]] auto Misuse(const Connection& db) -> bool;
+  /// Require `sql` to fail; false if the failure was a tolerated fault.
+  [[nodiscard]] auto Refused(const Connection& db, std::string_view sql,
+                             std::span<const Value> params = {}) const -> bool;
+  [[nodiscard]] auto MergeInternal(const Connection& db) const -> bool;
+  [[nodiscard]] auto WithoutTriggers(const Connection& db,
+                                     std::span<const Value> merge_call) const
+      -> bool;
+  [[nodiscard]] auto ReadDirectly(const Connection& db) const -> bool;
   /// Convert inside a transaction or, with `savepoint`, a savepoint, roll it
   /// back, and require the table as it was; false if a fault interrupted it.
   [[nodiscard]] auto ConvertAndRollBack(const Connection& db, bool savepoint)

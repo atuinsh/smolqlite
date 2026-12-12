@@ -317,6 +317,11 @@ enum class Orders : std::uint8_t {
       row(plain, plain_row));
 }
 
+[[nodiscard]] auto ParamsLiteral(std::span<const Value> params) -> std::string {
+  const Row row{params.begin(), params.end()};
+  return Literal(std::span{&row, 1});
+}
+
 [[nodiscard]] auto Pragma(std::string_view name, std::string_view value)
     -> std::string {
   return std::format("PRAGMA {} = {}", name, value);
@@ -506,15 +511,24 @@ void ChooseKey(FuzzedDataProvider& fdp, Schema& schema) {
   };
   constexpr std::uint64_t kUndersizedChunkBytes = 1000;
   constexpr int kMaxTiers = 3;
+  constexpr int kTooManyTiers = 9;
   constexpr int kSlowLevelOdds = 16;
   constexpr int kMaxFastLevel = 9;
   constexpr int kMaxLevel = 22;
-  const auto count = fdp.ConsumeIntegralInRange(1, kMaxTiers);
+  if (RollHazard(fdp, risk)) {
+    return "[]";
+  }
+
+  const auto count = RollHazard(fdp, risk)
+                         ? kTooManyTiers
+                         : fdp.ConsumeIntegralInRange(1, kMaxTiers);
   std::uint64_t idle_ms = 0;
   std::uint64_t chunk_bytes = 0;
   std::vector<std::string> tiers;
   for (const int tier : std::views::iota(0, count)) {
-    idle_ms += tier == 0 ? Pick(fdp, kFirstIdleMs) : Pick(fdp, kIdleStepsMs);
+    const std::uint64_t step =
+        tier == 0 ? Pick(fdp, kFirstIdleMs) : Pick(fdp, kIdleStepsMs);
+    idle_ms += tier > 0 && RollHazard(fdp, risk) ? 0 : step;
 
     chunk_bytes = std::max(chunk_bytes, Pick(fdp, kChunkBytes));
     const int level = fdp.ConsumeIntegralInRange(
@@ -524,9 +538,10 @@ void ChooseKey(FuzzedDataProvider& fdp, Schema& schema) {
     const std::uint64_t tier_bytes =
         RollHazard(fdp, risk) ? kUndersizedChunkBytes : chunk_bytes;
     const int tier_level = RollHazard(fdp, risk) ? 0 : level;
+    const std::string_view extra = RollHazard(fdp, risk) ? R"(, "extra": 1)" : "";
     tiers.push_back(std::format(
-        R"({{"idle_time_ms": {}, "chunk_size_bytes": {}, "level": {}}})",
-        idle_ms, tier_bytes, tier_level));
+        R"({{"idle_time_ms": {}, "chunk_size_bytes": {}, "level": {}{}}})",
+        idle_ms, tier_bytes, tier_level, extra));
   }
 
   return std::format("[{}]", Join(tiers, ", "));
@@ -655,6 +670,7 @@ auto Schema::Generate(FuzzedDataProvider& fdp, Hazards risk, Journal journal)
       .Tiers = {},
       .Counter = std::nullopt,
       .CacheSizeBytes = std::nullopt,
+      .Misnaming = Misnamed::kNone,
       .Encoding = std::string{Pick(fdp, kEncodings)},
       .PageSize = Pick(fdp, kPageSizes),
       .AutoVacuum = std::string{Pick(fdp, kAutoVacuums)},
@@ -677,8 +693,22 @@ auto Schema::Generate(FuzzedDataProvider& fdp, Hazards risk, Journal journal)
     schema.Counter = "seq";
   }
 
+  if (schema.Shape == Layout::kWithoutRowid && RollHazard(fdp, risk)) {
+    schema.Counter.reset();
+  }
+
   if (RollHazard(fdp, risk)) {
     schema.Counter = fdp.ConsumeBool() ? "nope" : "u";
+  }
+
+  if (RollHazard(fdp, risk)) {
+    schema.Misnaming = Pick(fdp, std::array{
+                                     Misnamed::kGroupIsOrder,
+                                     Misnamed::kGroupIsBody,
+                                     Misnamed::kNoGroup,
+                                     Misnamed::kNoTable,
+                                     Misnamed::kCounterIsBody,
+                                 });
   }
 
   schema.Bodies = ChooseBodies(fdp, schema);
@@ -1055,25 +1085,19 @@ auto Twin::ConvertEach(const Connection& db) -> Conversion {
       return Conversion::kInterrupted;
     }
 
-    std::string options = std::format(
-        R"({{"group": {}, "order": {}, "tiers": {}{}{}}})",
-        JsonString(schema_.Group), JsonString(schema_.Order), schema_.Tiers,
-        schema_.Counter
-            .transform([](const std::string& counter) -> std::string {
-              return std::format(R"(, "counter": {})", JsonString(counter));
-            })
-            .value_or(""),
-        schema_.CacheSizeBytes
-            .transform([](std::uint64_t bytes) -> std::string {
-              return std::format(R"(, "cache_size_bytes": {})", bytes);
-            })
-            .value_or(""));
     const std::array<Value, 3> params = {
-        Text{schema_.Table},
+        Text{schema_.Misnaming == Schema::Misnamed::kNoTable
+                 ? schema_.Table + "_missing"
+                 : schema_.Table},
         Text{body.Name},
-        Text{std::move(options)},
+        Text{OptionsJson(body.Name)},
     };
     const Outcome outcome = db.Run("SELECT smolqlite_column(?, ?, ?)", params);
+    if (outcome.Ok() && schema_.Misnaming != Schema::Misnamed::kNone) {
+      Violation("smolqlite_column refuses a call that misnames its columns",
+                ParamsLiteral(params));
+    }
+
     if (outcome.Ok()) {
       inline_.at(static_cast<std::size_t>(index)) = true;
       continue;
@@ -1109,6 +1133,40 @@ auto Twin::ConvertEach(const Connection& db) -> Conversion {
   converted_ = true;
   return CreateLateObjects(db) ? Conversion::kAccepted
                                : Conversion::kInterrupted;
+}
+
+auto Twin::OptionsJson(std::string_view body) const -> std::string {
+  using enum Schema::Misnamed;
+  const std::string group = [&] -> std::string {
+    switch (schema_.Misnaming) {
+      case kGroupIsOrder:
+        return schema_.Order;
+      case kGroupIsBody:
+        return std::string{body};
+      case kNoGroup:
+        return schema_.Group + "_missing";
+      case kNone:
+      case kNoTable:
+      case kCounterIsBody:
+        return schema_.Group;
+    }
+  }();
+  const auto counter = schema_.Misnaming == kCounterIsBody
+                           ? std::optional{std::string{body}}
+                           : schema_.Counter;
+  return std::format(
+      R"({{"group": {}, "order": {}, "tiers": {}{}{}}})", JsonString(group),
+      JsonString(schema_.Order), schema_.Tiers,
+      counter
+          .transform([](const std::string& name) -> std::string {
+            return std::format(R"(, "counter": {})", JsonString(name));
+          })
+          .value_or(""),
+      schema_.CacheSizeBytes
+          .transform([](std::uint64_t bytes) -> std::string {
+            return std::format(R"(, "cache_size_bytes": {})", bytes);
+          })
+          .value_or(""));
 }
 
 auto Twin::CreateLateObjects(const Connection& db) -> bool {
@@ -1652,6 +1710,7 @@ auto Twin::Step(const Connection& db) -> bool {
     kElapse,
     kControl,
     kMaintain,
+    kMisuse,
   };
   constexpr std::array kKinds = {
       Kind::kWrite,   Kind::kWrite,   Kind::kWrite,   Kind::kWrite,
@@ -1659,7 +1718,7 @@ auto Twin::Step(const Connection& db) -> bool {
       Kind::kWrite,   Kind::kWrite,   Kind::kWrite,   Kind::kWrite,
       Kind::kRead,    Kind::kRead,    Kind::kService, Kind::kService,
       Kind::kElapse,  Kind::kControl, Kind::kControl, Kind::kControl,
-      Kind::kMaintain,
+      Kind::kMaintain, Kind::kMisuse,
   };
   switch (Pick(fdp_, kKinds)) {
     case Kind::kWrite:
@@ -1674,6 +1733,8 @@ auto Twin::Step(const Connection& db) -> bool {
       return Control(db);
     case Kind::kMaintain:
       return Maintain(db);
+    case Kind::kMisuse:
+      return schema_.Risk == Hazards::kAllowed ? Misuse(db) : Read(db);
   }
 }
 
@@ -1804,6 +1865,198 @@ auto Twin::Maintain(const Connection& db) -> bool {
   const std::string_view sql = choices.at(
       fdp_.ConsumeIntegralInRange<std::size_t>(0, choices.size() - 1));
   return Expect(db, sql) && Check(db);
+}
+
+auto Twin::Misuse(const Connection& db) -> bool {
+  if (!Expect(db, "CREATE TABLE IF NOT EXISTS misuse(x)")) {
+    return false;
+  }
+
+  const auto schema = Meta(db, kSchemaSql);
+  const auto rows = Snapshot(db);
+  if (!schema || !rows) {
+    return false;
+  }
+
+  enum class Kind : std::uint8_t {
+    kMergeAgain,
+    kMergeInline,
+    kMergeInternal,
+    kWhileWriting,
+    kWithoutTriggers,
+    kReadDirectly,
+  };
+  constexpr std::array kKinds = {
+      Kind::kMergeAgain,   Kind::kMergeInline,     Kind::kMergeInternal,
+      Kind::kWhileWriting, Kind::kWithoutTriggers, Kind::kReadDirectly,
+  };
+  const auto merged = std::views::iota(0UZ, schema_.Bodies.size()) |
+                      std::views::filter([this](std::size_t body) -> bool {
+                        return inline_.at(body);
+                      }) |
+                      std::ranges::to<std::vector>();
+  const std::string& name =
+      schema_.Bodies
+          .at(merged.at(
+              fdp_.ConsumeIntegralInRange<std::size_t>(0, merged.size() - 1)))
+          .Name;
+  const auto merge_call = [&](std::string_view column) -> std::array<Value, 3> {
+    return {Text{schema_.Table}, Text{std::string{column}},
+            Text{OptionsJson(column)}};
+  };
+
+  bool finished = true;
+  switch (Pick(fdp_, kKinds)) {
+    case Kind::kMergeAgain:
+      finished = Refused(db, "SELECT smolqlite_column(?, ?, ?)",
+                         merge_call(name));
+      break;
+    case Kind::kMergeInline:
+      finished = Refused(db, "SELECT smolqlite_column(?, ?, ?)",
+                         merge_call(name + "_inline"));
+      break;
+    case Kind::kMergeInternal:
+      finished = MergeInternal(db);
+      break;
+    case Kind::kWhileWriting:
+      finished =
+          fdp_.ConsumeBool()
+              ? Refused(db, "INSERT INTO misuse(x) SELECT smolqlite_service(0)")
+              : Refused(db,
+                        "INSERT INTO misuse(x) SELECT smolqlite_column(?, ?, ?)",
+                        merge_call(name));
+      break;
+    case Kind::kWithoutTriggers:
+      finished = WithoutTriggers(db, merge_call(name));
+      break;
+    case Kind::kReadDirectly:
+      finished = ReadDirectly(db);
+      break;
+  }
+
+  if (!finished) {
+    return false;
+  }
+
+  const auto schema_after = Meta(db, kSchemaSql);
+  const auto rows_after = Snapshot(db);
+  if (!schema_after || !rows_after) {
+    return false;
+  }
+
+  if (*schema_after != *schema || *rows_after != *rows) {
+    Violation("a refused call changes nothing", Mismatch(*rows_after, *rows));
+  }
+
+  return Check(db);
+}
+
+auto Twin::Refused(const Connection& db, std::string_view sql,
+                   std::span<const Value> params) const -> bool {
+  const Outcome outcome = db.Run(sql, params);
+  if (outcome.Ok()) {
+    Violation("smolqlite refuses a misuse",
+              std::format("{}\nparams:\n{}", sql, ParamsLiteral(params)));
+  }
+
+  return !options_.Tolerated(outcome);
+}
+
+auto Twin::MergeInternal(const Connection& db) const -> bool {
+  const auto configs = Meta(db, "SELECT id FROM _smolqlite_config");
+  if (!configs) {
+    return false;
+  }
+
+  const auto id = std::get<std::int64_t>(
+      configs
+          ->at(fdp_.ConsumeIntegralInRange<std::size_t>(0, configs->size() - 1))
+          .at(0));
+  struct Internal {
+    std::string_view Table;
+    std::string_view Column;
+    std::string_view Group;
+    std::string_view Order;
+  };
+  // TODO(#71): smolqlite_column accepts _smolqlite_config's options grouped by
+  // tbl and ordered by id, and a cold read then overflows the stack.
+  constexpr std::array<Internal, 3> kInternals = {{
+      {.Table = "chunks", .Column = "data", .Group = "grp", .Order = "first_ord"},
+      {.Table = "dead", .Column = "grp", .Group = "ord", .Order = "rowid"},
+      {.Table = "checkpoints",
+       .Column = "counter",
+       .Group = "time_ms",
+       .Order = "rowid"},
+  }};
+  const Internal& internal = Pick(fdp_, kInternals);
+  const std::array<Value, 3> params = {
+      Text{std::format("_smolqlite_{}_{}", id, internal.Table)},
+      Text{std::string{internal.Column}},
+      Text{std::format(
+          R"({{"group": {}, "order": {}, "tiers": {}}})",
+          JsonString(internal.Group), JsonString(internal.Order),
+          R"([{"idle_time_ms": 0, "chunk_size_bytes": 4096, "level": 1}])")},
+  };
+  return Refused(db, "SELECT smolqlite_column(?, ?, ?)", params);
+}
+
+auto Twin::WithoutTriggers(const Connection& db,
+                           std::span<const Value> merge_call) const -> bool {
+  db.Configure(SQLITE_DBCONFIG_ENABLE_TRIGGER, false);
+  const bool refused =
+      Refused(db, "SELECT smolqlite_column(?, ?, ?)", merge_call);
+  const Outcome service = refused ? db.Run("SELECT smolqlite_service(0)")
+                                  : Outcome{.Code = SQLITE_OK,
+                                            .Message = {},
+                                            .Changes = 0,
+                                            .Rows = {}};
+  const bool left_off = !db.TriggersEnabled();
+  db.Configure(SQLITE_DBCONFIG_ENABLE_TRIGGER, true);
+  if (!left_off) {
+    Violation("smolqlite_service leaves disabled triggers disabled",
+              service.Message);
+  }
+
+  if (!service.Ok() && !options_.Tolerated(service)) {
+    Violation("smolqlite_service succeeds with triggers disabled",
+              std::format("{} ({})", service.Message, service.Code));
+  }
+
+  return refused && service.Ok();
+}
+
+auto Twin::ReadDirectly(const Connection& db) const -> bool {
+  constexpr std::int64_t kNoSuchConfig = 999;
+  const auto configs = Meta(db, "SELECT id FROM _smolqlite_config");
+  if (!configs) {
+    return false;
+  }
+
+  const Value inline_value = BodyValue(fdp_);
+  const std::array<Value, 4> params = {
+      fdp_.ConsumeBool()
+          ? configs->at(fdp_.ConsumeIntegralInRange<std::size_t>(
+                            0, configs->size() - 1))
+                .at(0)
+          : Value{kNoSuchConfig},
+      inline_value,
+      GroupValue(fdp_),
+      OrderValue(fdp_, Orders::kAny),
+  };
+  const std::string_view sql =
+      "SELECT _smolqlite_read(?1, ?2, ?3, ?4) IS ?2";
+  const Outcome outcome = db.Run(sql, params);
+  if (!outcome.Ok()) {
+    return !options_.Tolerated(outcome);
+  }
+
+  if (inline_value != Value{Blob{}} &&
+      outcome.Rows != std::vector<Row>{{std::int64_t{1}}}) {
+    Violation("_smolqlite_read returns a loose value as it is",
+              ParamsLiteral(params));
+  }
+
+  return true;
 }
 
 void Twin::Settle(const Connection& db) {
