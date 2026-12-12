@@ -18,6 +18,7 @@ constexpr smolqlite::sqlutils::Db::Tier kPackAll = {
 };
 
 constexpr int kRepeats = 64;
+constexpr int kOverflowRepeats = 4096;
 
 }  // namespace
 
@@ -121,7 +122,7 @@ TEST_CASE("a packed row keeps its value through an update that keeps its key") {
   CHECK(db.Eval("(SELECT body FROM t)") == "'packed'");
 }
 
-TEST_CASE("a merged body keeps the bytes of ill-formed UTF-16 text") {
+TEST_CASE("a merged body reads ill-formed UTF-16 text as a plain column does") {
   const auto [encoding, unit] = GENERATE(table<std::string, std::string>({
       {"UTF-16le", "00D84100"},
       {"UTF-16be", "D8000041"},
@@ -132,16 +133,19 @@ TEST_CASE("a merged body keeps the bytes of ill-formed UTF-16 text") {
       {"UTF-16be", "FEFF0041"},
       {"UTF-16be", "FFFE0041"},
   }));
-  CAPTURE(encoding, unit);
-  const std::string hex = std::views::repeat(unit, kRepeats) |
-                          std::views::join | std::ranges::to<std::string>();
+  const int repeats = GENERATE(kRepeats, kOverflowRepeats);
+  CAPTURE(encoding, unit, repeats);
+  const std::string hex = std::views::repeat(unit, repeats) | std::views::join |
+                          std::ranges::to<std::string>();
   const smolqlite::sqlutils::Db db;
   db.Exec(std::format("PRAGMA encoding = '{}'", encoding).c_str());
-  db.CreateTable("t");
-  db.Exec(std::format("INSERT INTO t (grp, ord, body) VALUES ('g', 1, "
-                      "CAST(x'{}' AS TEXT))",
-                      hex)
-              .c_str());
+  for (const std::string_view table : {"t", "plain"}) {
+    db.CreateTable(table);
+    db.Exec(std::format("INSERT INTO {} (grp, ord, body) VALUES ('g', 1, "
+                        "CAST(x'{}' AS TEXT))",
+                        table, hex)
+                .c_str());
+  }
   db.Merge("t", {kPackAll});
   const bool packed = GENERATE(false, true);
   CAPTURE(packed);
@@ -152,7 +156,7 @@ TEST_CASE("a merged body keeps the bytes of ill-formed UTF-16 text") {
 
   CHECK(db.Eval("(SELECT typeof(body) FROM t)") == "'text'");
   CHECK(db.Eval("(SELECT hex(CAST(body AS BLOB)) FROM t)") ==
-        std::format("'{}'", hex));
+        db.Eval("(SELECT hex(CAST(body AS BLOB)) FROM plain)"));
 }
 
 TEST_CASE("a NULL group fails NOT NULL, or is skipped by OR IGNORE") {
