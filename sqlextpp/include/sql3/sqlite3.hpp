@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "client_data.hpp"
+#include "database.hpp"
 #include "db_config.hpp"
 #include "query.hpp"
 #include "sqlextpp/exception.hpp"
@@ -48,6 +49,11 @@ struct Sqlite3 {
   [[nodiscard]] constexpr auto
   Statements() const noexcept -> struct Statements {
     return sqlextpp::Statements{inner_};
+  }
+
+  [[nodiscard]] constexpr auto
+  Databases() const noexcept -> struct Databases {
+    return sqlextpp::Databases{inner_};
   }
 
   [[nodiscard]] auto

@@ -9,8 +9,9 @@
 
 namespace smolqlite {
 
-using Functions = sqlextpp::Functions<fxns::Version, fxns::MergeColumn,
-                                      fxns::Service, fxns::priv::Read>;
+using Functions =
+    sqlextpp::Functions<fxns::Version, fxns::MergeColumn, fxns::Service,
+                        fxns::priv::Read, fxns::priv::LegacyRead>;
 
 }  // namespace smolqlite
 
