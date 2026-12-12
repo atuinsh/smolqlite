@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <format>
+#include <memory>
 #include <print>
 #include <ranges>
 #include <span>
@@ -125,6 +127,12 @@ class Stepping final {
   return sqlite3_step(stmt);
 }
 
+[[nodiscard]] auto Step(sqlite3_backup* backup) -> int {
+  constexpr int kAllPages = -1;
+  const Stepping marker;
+  return sqlite3_backup_step(backup, kAllPages);
+}
+
 class Statement final {
  public:
   Statement(sqlite3* db, std::string_view sql) {
@@ -208,13 +216,34 @@ auto Outcome::PrimaryCode() const noexcept -> int {
 }
 
 Connection::Connection(const char* path, const char* vfs) {
-  constexpr int kFlags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
-  if (const int code = sqlite3_open_v2(path, &db_, kFlags, vfs);
-      code != SQLITE_OK) {
-    Violation("a connection opens", sqlite3_errstr(code));
+  auto opened = TryOpen(path, vfs);
+  if (!opened) {
+    Violation("a connection opens", opened.error().Message);
   }
 
-  sqlite3_extended_result_codes(db_, 1);
+  std::swap(db_, (*opened)->db_);
+}
+
+Connection::Connection(sqlite3* db) noexcept : db_(db) {}
+
+auto Connection::TryOpen(const char* path, const char* vfs)
+    -> std::expected<std::unique_ptr<Connection>, Outcome> {
+  constexpr int kFlags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
+  sqlite3* db = nullptr;
+  if (const int code = sqlite3_open_v2(path, &db, kFlags, vfs);
+      code != SQLITE_OK) {
+    Outcome failure{
+        .Code = code,
+        .Message = db == nullptr ? sqlite3_errstr(code) : sqlite3_errmsg(db),
+        .Changes = 0,
+        .Rows = {},
+    };
+    sqlite3_close_v2(db);
+    return std::unexpected{std::move(failure)};
+  }
+
+  sqlite3_extended_result_codes(db, 1);
+  return std::unique_ptr<Connection>{new Connection{db}};
 }
 
 Connection::~Connection() {
@@ -293,6 +322,29 @@ void Connection::Exec(std::string_view sql) const {
   sqlite3_free(error);
   Violation("a harness statement succeeds",
             std::format("{}\n{}", statements, message));
+}
+
+auto Connection::BackupTo(const Connection& destination) const -> Outcome {
+  sqlite3_backup* backup =
+      sqlite3_backup_init(destination.db_, "main", db_, "main");
+  if (backup == nullptr) {
+    return {
+        .Code = sqlite3_extended_errcode(destination.db_),
+        .Message = sqlite3_errmsg(destination.db_),
+        .Changes = 0,
+        .Rows = {},
+    };
+  }
+
+  const int step = Step(backup);
+  const int finish = sqlite3_backup_finish(backup);
+  const int code = step == SQLITE_DONE ? finish : step;
+  return {
+      .Code = code,
+      .Message = code == SQLITE_OK ? "" : sqlite3_errmsg(destination.db_),
+      .Changes = 0,
+      .Rows = {},
+  };
 }
 
 void Connection::Configure(int option, bool enabled) const {

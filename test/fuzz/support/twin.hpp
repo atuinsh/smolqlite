@@ -131,6 +131,9 @@ class Twin final {
   [[nodiscard]] auto Write(const Connection& db) -> bool;
   [[nodiscard]] auto Read(const Connection& db) -> bool;
   [[nodiscard]] auto Service(const Connection& db) -> bool;
+  /// Copy the database, require the copy to hold the same rows and work, and
+  /// sometimes corrupt the copy's chunks to see that reads notice.
+  [[nodiscard]] auto Copy(const Connection& db) -> bool;
   /// Move every checkpoint back in time, as if the tables sat idle that long.
   [[nodiscard]] auto Elapse(const Connection& db) const -> bool;
 
@@ -186,6 +189,19 @@ class Twin final {
   [[nodiscard]] auto OptionsJson(std::string_view body) const -> std::string;
   /// Run the same schema change on both tables.
   [[nodiscard]] auto Alter(const Connection& db) -> bool;
+  [[nodiscard]] auto Open(const char* path) const -> std::unique_ptr<Connection>;
+  /// Copy `source` into the empty `copy` with SQL statements, smolqlite's
+  /// tables first; `std::nullopt` if a tolerated fault stopped a query.
+  [[nodiscard]] auto CopyByStatements(const Connection& source,
+                                      const Connection& copy) const
+      -> std::optional<Outcome>;
+  [[nodiscard]] auto CopyRows(const Connection& source, const Connection& copy,
+                              const std::string& table) const -> Outcome;
+  [[nodiscard]] auto CheckCopy(const Connection& copy,
+                               std::span<const Row> source) -> bool;
+  /// Corrupt one of `copy`'s chunks, then read every row of `rows` from it.
+  [[nodiscard]] auto Tamper(const Connection& copy,
+                            std::span<const Row> rows) const -> bool;
   /// Run `statements` until one fails, returning the last outcome.
   [[nodiscard]] auto RunAll(const Connection& db,
                             std::span<const std::string> statements) const

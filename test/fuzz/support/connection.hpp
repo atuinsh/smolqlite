@@ -5,6 +5,8 @@
 
 #include <bit>
 #include <cstdint>
+#include <expected>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -77,6 +79,10 @@ class Connection final {
  public:
   explicit Connection(const char* path, const char* vfs = nullptr);
 
+  /// Open `path`, or say why sqlite could not.
+  [[nodiscard]] static auto TryOpen(const char* path, const char* vfs)
+      -> std::expected<std::unique_ptr<Connection>, Outcome>;
+
   Connection(const Connection&) = delete;
   Connection(Connection&&) = delete;
   auto operator=(const Connection&) -> Connection& = delete;
@@ -93,6 +99,10 @@ class Connection final {
   /// Run statements that must succeed, calling `Violation` if they do not.
   void Exec(std::string_view sql) const;
 
+  /// Copy this connection's main database over `destination`'s with the
+  /// online backup API.
+  [[nodiscard]] auto BackupTo(const Connection& destination) const -> Outcome;
+
   /// Set a boolean `SQLITE_DBCONFIG_*` option, calling `Violation` if sqlite
   /// refuses.
   void Configure(int option, bool enabled) const;
@@ -101,6 +111,8 @@ class Connection final {
   [[nodiscard]] auto TriggersEnabled() const noexcept -> bool;
 
  private:
+  explicit Connection(sqlite3* db) noexcept;
+
   sqlite3* db_ = nullptr;
 };
 

@@ -30,6 +30,7 @@ namespace smolqlite::fuzz {
 namespace {
 
 constexpr const char* kPath = "twin.db";
+constexpr const char* kCopyPath = "copy.db";
 constexpr std::string_view kPlainTable = "plain";
 constexpr std::string_view kRefusedRekey =
     "smolqlite: cannot change the group or order of a merged row";
@@ -592,6 +593,15 @@ void ChooseKey(FuzzedDataProvider& fdp, Schema& schema) {
   return configs;
 }
 
+/// Delete the copy `Twin::Copy` made, and its journals, if any.
+void RemoveCopy() {
+  sqlite3_vfs* const vfs = sqlite3_vfs_find(Memfs::kName);
+  for (const std::string_view suffix : {"", "-journal", "-wal", "-shm"}) {
+    const std::string path = std::format("{}{}", kCopyPath, suffix);
+    static_cast<void>(vfs->xDelete(vfs, path.c_str(), 0));
+  }
+}
+
 /// A `cache_size_bytes` small enough that reads evict chunks, if any.
 [[nodiscard]] auto ChooseCacheSize(FuzzedDataProvider& fdp)
     -> std::optional<std::uint64_t> {
@@ -741,16 +751,43 @@ Twin::Twin(FuzzedDataProvider& fdp, Schema schema, Options options)
                                                 : TextEncoding::kUtf8) {}
 
 auto Twin::Connect() const -> std::unique_ptr<Connection> {
-  auto db = std::make_unique<Connection>(kPath, Memfs::kName);
-  db->Exec(Pragma("journal_mode", schema_.JournalMode));
-  db->Exec(Pragma("synchronous", "FULL"));
-  db->Exec(Pragma("cell_size_check", "ON"));
-  db->Exec(Pragma("foreign_keys", "ON"));
-  db->Exec(Pragma("cache_size", std::format("{}", schema_.CacheSize)));
-  db->Exec(
-      Pragma("recursive_triggers", schema_.RecursiveTriggers ? "ON" : "OFF"));
-  for (const std::string& pragma : schema_.Pragmas) {
-    db->Exec(pragma);
+  auto db = Open(kPath);
+  if (db == nullptr) {
+    Violation("the twin's database opens", "");
+  }
+
+  return db;
+}
+
+auto Twin::Open(const char* path) const -> std::unique_ptr<Connection> {
+  auto opened = Connection::TryOpen(path, Memfs::kName);
+  if (!opened) {
+    if (options_.Tolerated(opened.error())) {
+      return nullptr;
+    }
+
+    Violation("a connection opens", opened.error().Message);
+  }
+
+  auto db = *std::move(opened);
+  std::vector<std::string> pragmas = {
+      Pragma("journal_mode", schema_.JournalMode),
+      Pragma("synchronous", "FULL"),
+      Pragma("cell_size_check", "ON"),
+      Pragma("foreign_keys", "ON"),
+      Pragma("cache_size", std::format("{}", schema_.CacheSize)),
+      Pragma("recursive_triggers", schema_.RecursiveTriggers ? "ON" : "OFF"),
+  };
+  pragmas.append_range(schema_.Pragmas);
+  for (const std::string& pragma : pragmas) {
+    if (const Outcome outcome = db->Run(pragma); !outcome.Ok()) {
+      if (options_.Tolerated(outcome)) {
+        return nullptr;
+      }
+
+      Violation("a connection takes its settings",
+                std::format("{}\n{}", pragma, outcome.Message));
+    }
   }
 
   for (const auto& [option, enabled] : schema_.DbConfigs) {
@@ -1738,6 +1775,7 @@ auto Twin::Step(const Connection& db) -> bool {
     kMaintain,
     kMisuse,
     kAlter,
+    kCopy,
   };
   constexpr std::array kKinds = {
       Kind::kWrite,   Kind::kWrite,   Kind::kWrite,   Kind::kWrite,
@@ -1745,7 +1783,7 @@ auto Twin::Step(const Connection& db) -> bool {
       Kind::kWrite,   Kind::kWrite,   Kind::kWrite,   Kind::kWrite,
       Kind::kRead,    Kind::kRead,    Kind::kService, Kind::kService,
       Kind::kElapse,  Kind::kControl, Kind::kControl, Kind::kControl,
-      Kind::kMaintain, Kind::kMisuse,  Kind::kAlter,
+      Kind::kMaintain, Kind::kMisuse,  Kind::kAlter,   Kind::kCopy,
   };
   switch (Pick(fdp_, kKinds)) {
     case Kind::kWrite:
@@ -1764,6 +1802,8 @@ auto Twin::Step(const Connection& db) -> bool {
       return schema_.Risk == Hazards::kAllowed ? Misuse(db) : Read(db);
     case Kind::kAlter:
       return options_.Alters && db.IsAutocommit() ? Alter(db) : Read(db);
+    case Kind::kCopy:
+      return db.IsAutocommit() ? Copy(db) : Read(db);
   }
 }
 
@@ -2102,6 +2142,315 @@ auto Twin::Rebuild(const Connection& db, const Names& names) const
   }
 
   return statements;
+}
+
+auto Twin::Copy(const Connection& db) -> bool {
+  enum class Kind : std::uint8_t { kVacuumInto, kBackup, kStatements };
+  constexpr std::array kKinds = {
+      Kind::kVacuumInto,
+      Kind::kBackup,
+      Kind::kStatements,
+  };
+  const auto source = Snapshot(db);
+  if (!source) {
+    return false;
+  }
+
+  RemoveCopy();
+  const auto copied = [&] -> std::optional<Outcome> {
+    switch (Pick(fdp_, kKinds)) {
+      case Kind::kVacuumInto:
+        return db.Run(std::format("VACUUM INTO '{}'", kCopyPath));
+      case Kind::kBackup: {
+        const auto copy = Open(kCopyPath);
+        return copy == nullptr ? std::nullopt
+                               : std::optional{db.BackupTo(*copy)};
+      }
+      case Kind::kStatements: {
+        const auto copy = Open(kCopyPath);
+        return copy == nullptr ? std::nullopt : CopyByStatements(db, *copy);
+      }
+    }
+  }();
+  if (!copied || (!copied->Ok() && options_.Tolerated(*copied))) {
+    RemoveCopy();
+    return false;
+  }
+
+  if (!copied->Ok()) {
+    Violation("a database copies", copied->Message);
+  }
+
+  const bool checked = [&] -> bool {
+    const auto copy = Open(kCopyPath);
+    return copy != nullptr && CheckCopy(*copy, *source);
+  }();
+  RemoveCopy();
+  return checked;
+}
+
+auto Twin::CopyByStatements(const Connection& source,
+                            const Connection& copy) const
+    -> std::optional<Outcome> {
+  // TODO(#66): a .dump lists a merged table before _smolqlite_config, and
+  // restoring it in that order loses the table's rows, so smolqlite's own
+  // tables go first.
+  const auto tables = Meta(
+      source,
+      "SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name NOT "
+      "LIKE 'sqlite!_%' ESCAPE '!' ORDER BY name NOT LIKE '!_smolqlite!_%' "
+      "ESCAPE '!', rowid");
+  const auto others =
+      Meta(source,
+           "SELECT sql FROM sqlite_schema WHERE type IN ('index', 'trigger', "
+           "'view') AND sql IS NOT NULL ORDER BY rowid");
+  if (!tables || !others) {
+    return std::nullopt;
+  }
+
+  std::vector<std::string> statements = {
+      Pragma("encoding", schema_.Encoding),
+      "BEGIN",
+  };
+  for (const Row& table : *tables) {
+    statements.push_back(std::get<Text>(table.at(1)).Bytes);
+  }
+
+  Outcome outcome = RunAll(copy, statements);
+  for (const Row& table : *tables) {
+    if (!outcome.Ok()) {
+      return outcome;
+    }
+
+    outcome = CopyRows(source, copy, std::get<Text>(table.at(0)).Bytes);
+  }
+
+  if (!outcome.Ok()) {
+    return outcome;
+  }
+
+  statements.clear();
+  for (const Row& other : *others) {
+    statements.push_back(std::get<Text>(other.at(0)).Bytes);
+  }
+
+  statements.emplace_back("COMMIT");
+  return RunAll(copy, statements);
+}
+
+auto Twin::CopyRows(const Connection& source, const Connection& copy,
+                    const std::string& table) const -> Outcome {
+  const std::array<Value, 1> name = {Text{table}};
+  const auto columns = Meta(source,
+                            "SELECT name FROM pragma_table_xinfo(?) WHERE "
+                            "hidden = 0 ORDER BY cid",
+                            name);
+  const auto without_rowid = Meta(
+      source, "SELECT wr FROM pragma_table_list(?) WHERE schema = 'main'", name);
+  if (!columns || !without_rowid) {
+    return {.Code = SQLITE_IOERR, .Message = "", .Changes = 0, .Rows = {}};
+  }
+
+  auto quoted = *columns | std::views::transform([](const Row& column) {
+    return Quote(std::get<Text>(column.at(0)).Bytes);
+  }) | std::ranges::to<std::vector>();
+  if (without_rowid->at(0).at(0) == Value{std::int64_t{0}}) {
+    quoted.insert(quoted.begin(), "rowid");
+  }
+
+  // Text goes across as its bytes in the database's encoding, so neither
+  // sqlite's UTF-16 byte order marks nor a round trip through UTF-8 can
+  // change it.
+  const auto selected = quoted | std::views::transform([](const std::string& column) {
+    return std::format("{0}, CAST({0} AS BLOB)", column);
+  }) | std::ranges::to<std::vector>();
+  const auto rows = Meta(source, std::format("SELECT {} FROM {}",
+                                             Join(selected, ", "), Quote(table)));
+  if (!rows) {
+    return {.Code = SQLITE_IOERR, .Message = "", .Changes = 0, .Rows = {}};
+  }
+
+  for (const Row& row : *rows) {
+    std::vector<Value> params;
+    std::vector<std::string> values;
+    for (const std::size_t column : std::views::iota(0UZ, quoted.size())) {
+      const Value& value = row.at(2 * column);
+      const bool text = std::holds_alternative<Text>(value);
+      params.push_back(text ? row.at((2 * column) + 1) : value);
+      values.push_back(text ? std::format("CAST(?{} AS TEXT)", column + 1)
+                            : std::format("?{}", column + 1));
+    }
+
+    const Outcome outcome = copy.Run(
+        std::format("INSERT INTO {}({}) VALUES ({})", Quote(table),
+                    Join(quoted, ", "), Join(values, ", ")),
+        params);
+    if (!outcome.Ok()) {
+      return outcome;
+    }
+  }
+
+  return {.Code = SQLITE_OK, .Message = "", .Changes = 0, .Rows = {}};
+}
+
+auto Twin::CheckCopy(const Connection& copy, std::span<const Row> source)
+    -> bool {
+  const auto copied = Snapshot(copy);
+  if (!copied) {
+    return false;
+  }
+
+  if (!std::ranges::equal(*copied, source)) {
+    Violation("a copy holds the rows it copied", Mismatch(*copied, source));
+  }
+
+  if (!Check(copy) || !Service(copy)) {
+    return false;
+  }
+
+  return !fdp_.ConsumeBool() || Tamper(copy, *copied);
+}
+
+auto Twin::Tamper(const Connection& copy, std::span<const Row> rows) const
+    -> bool {
+  auto merged = config_ids_ | std::views::filter([](const auto& id) {
+                  return id.has_value();
+                });
+  const auto ids = merged | std::views::transform([](const auto& id) {
+                     return *id;
+                   }) |
+                   std::ranges::to<std::vector>();
+  if (ids.empty()) {
+    return true;
+  }
+
+  const auto id =
+      ids.at(fdp_.ConsumeIntegralInRange<std::size_t>(0, ids.size() - 1));
+  const std::string chunks = Quote(std::format("_smolqlite_{}_chunks", id));
+  const auto stored = Meta(copy, std::format("SELECT id, data FROM {}", chunks));
+  if (!stored) {
+    return false;
+  }
+
+  if (stored->empty()) {
+    return true;
+  }
+
+  const Row& victim =
+      stored->at(fdp_.ConsumeIntegralInRange<std::size_t>(0, stored->size() - 1));
+  const Value chunk = victim.at(0);
+  std::string data = std::get<Blob>(victim.at(1)).Bytes;
+
+  enum class Kind : std::uint8_t {
+    kFlip,
+    kTruncate,
+    kReplace,
+    kMove,
+    kDelete,
+    kOptions,
+  };
+  constexpr std::array kKinds = {
+      Kind::kFlip,    Kind::kFlip, Kind::kTruncate, Kind::kReplace,
+      Kind::kMove,    Kind::kDelete, Kind::kOptions,
+  };
+  constexpr std::size_t kMaxReplacementBytes = 64;
+  const std::string rewrite =
+      std::format("UPDATE {} SET data = ?1 WHERE id = ?2", chunks);
+  // Chunk data carries a checksum, so a read of a row in a chunk whose data
+  // changed fails or returns the row as it was. Nothing checks where a chunk
+  // says it sits, so moving or deleting one may change what a read returns.
+  bool detectable = true;
+  std::string sql;
+  std::vector<Value> params;
+  switch (Pick(fdp_, kKinds)) {
+    case Kind::kFlip:
+      if (!data.empty()) {
+        auto& byte = data.at(
+            fdp_.ConsumeIntegralInRange<std::size_t>(0, data.size() - 1));
+        byte = static_cast<char>(byte ^ (1 << fdp_.ConsumeIntegralInRange(0, 7)));
+      }
+
+      sql = rewrite;
+      params = {Blob{data}, chunk};
+      break;
+    case Kind::kTruncate:
+      data.resize(fdp_.ConsumeIntegralInRange<std::size_t>(0, data.size()));
+      sql = rewrite;
+      params = {Blob{data}, chunk};
+      break;
+    case Kind::kReplace:
+      sql = rewrite;
+      params = {Blob{fdp_.ConsumeBytesAsString(fdp_.ConsumeIntegralInRange(
+                    0UZ, kMaxReplacementBytes))},
+                chunk};
+      break;
+    case Kind::kMove:
+      detectable = false;
+      sql = std::format(
+          "UPDATE {} SET grp = ?1, first_ord = ?2, last_ord = ?3 WHERE id = ?4",
+          chunks);
+      params = {GroupValue(fdp_), OrderValue(fdp_, Orders::kIntegers),
+                OrderValue(fdp_, Orders::kIntegers), chunk};
+      break;
+    case Kind::kDelete:
+      detectable = false;
+      sql = std::format("DELETE FROM {} WHERE id = ?1", chunks);
+      params = {chunk};
+      break;
+    case Kind::kOptions:
+      detectable = false;
+      sql = "UPDATE _smolqlite_config SET options = ?1 WHERE id = ?2";
+      params = {Text{fdp_.ConsumeRandomLengthString(kMaxReplacementBytes)}, id};
+      break;
+  }
+
+  if (const Outcome tampered = copy.Run(sql, params); !tampered.Ok()) {
+    return !options_.Tolerated(tampered);
+  }
+
+  const std::string by_key =
+      schema_.Shape == Schema::Layout::kWithoutRowid
+          ? std::format("SELECT {} FROM {{t}} WHERE {{g}} IS ?1 AND {{o}} IS ?2",
+                        Columns())
+          : std::format("SELECT {} FROM {{t}} WHERE rowid = ?1", Columns());
+  const std::string read = Render(by_key, Smol(), 0);
+  for (const Row& row : rows) {
+    if (row.size() == 1) {
+      break;
+    }
+
+    const auto key_columns =
+        schema_.Shape == Schema::Layout::kWithoutRowid ? 2 : 1;
+    const auto key = row | std::views::take(key_columns) |
+                     std::views::transform([this](const Value& value) -> Value {
+                       const auto* const text = std::get_if<Text>(&value);
+                       return text != nullptr && encoding_ == TextEncoding::kUtf16
+                                  ? Value{Text16{text->Bytes}}
+                                  : value;
+                     }) |
+                     std::ranges::to<std::vector>();
+    const Outcome outcome = Run(copy, read, key);
+    if (!outcome.Ok() && options_.Tolerated(outcome)) {
+      return false;
+    }
+
+    if (detectable && outcome.Ok() && outcome.Rows != std::vector<Row>{row}) {
+      Violation("a read of a corrupt chunk fails or returns the row as it was",
+                Mismatch(outcome.Rows, std::span{&row, 1}));
+    }
+  }
+
+  for (const std::string_view statement : {
+           "SELECT smolqlite_service(0)",
+           "SELECT count(*) FROM pragma_integrity_check",
+       }) {
+    if (const Outcome outcome = copy.Run(statement);
+        !outcome.Ok() && options_.Tolerated(outcome)) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 auto Twin::Misuse(const Connection& db) -> bool {
