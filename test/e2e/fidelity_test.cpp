@@ -105,6 +105,29 @@ TEST_CASE("a body that holds x'' before merging reads back as x''") {
   CHECK(db.Eval("(SELECT body FROM t)") == "X''");
 }
 
+TEST_CASE("a row packed after it held x'' is not marked dead") {
+  const bool merged_first = GENERATE(false, true);
+  const std::string write =
+      GENERATE("UPDATE t SET body_inline = printf('%.64c', 'x')",
+               "DELETE FROM t; INSERT INTO t (grp, ord, body_inline) "
+               "VALUES ('g', 1, printf('%.64c', 'x'))");
+  CAPTURE(merged_first, write);
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  if (merged_first) {
+    db.Merge("t", {kPackAll});
+    db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, x'')");
+  } else {
+    db.Exec("INSERT INTO t (grp, ord, body) VALUES ('g', 1, x'')");
+    db.Merge("t", {kPackAll});
+  }
+
+  db.Exec(write.c_str());
+  db.Service();
+  REQUIRE(db.Eval("(SELECT body_inline FROM t)") == "X''");
+  CHECK(db.Int("SELECT count(*) FROM _smolqlite_1_dead") == 0);
+}
+
 TEST_CASE("a packed row keeps its value through an update that keeps its key") {
   const std::string write =
       GENERATE("UPDATE t SET ord = ord", "UPDATE t SET grp = grp",
