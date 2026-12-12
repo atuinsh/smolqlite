@@ -6,9 +6,12 @@
 #include <optional>
 #include <string>
 
-#include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
+
+namespace sqlextpp {
+struct Identifier;
+}  // namespace sqlextpp
 
 namespace smolqlite::tables {
 

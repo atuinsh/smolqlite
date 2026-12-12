@@ -2,7 +2,10 @@
 
 #include <cstddef>
 #include <format>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 
 #include "dataset.hpp"
 #include "sqlextpp/sql3/query.hpp"

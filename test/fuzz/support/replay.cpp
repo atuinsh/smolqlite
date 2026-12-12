@@ -1,4 +1,3 @@
-#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
@@ -7,7 +6,6 @@
 #include <print>
 #include <random>
 #include <span>
-#include <string>
 #include <vector>
 
 extern "C" auto LLVMFuzzerInitialize(int* argc, char*** argv) -> int;

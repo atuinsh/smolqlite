@@ -1,9 +1,10 @@
 #include <catch2/catch_amalgamated.hpp>
 
-#include <sqlite3.h>
+#include <sqlite3ext.h>
 
 #include <chrono>
 #include <string>
+#include <string_view>
 
 #include "sqlutils/db.hpp"
 

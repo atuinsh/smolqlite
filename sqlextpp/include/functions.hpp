@@ -9,13 +9,13 @@
 #include <variant>
 #include <vector>
 
-#include "sqlextpp/sql3/any_value.hpp"
-#include "sqlextpp/sql3/context.hpp"
-#include "sqlextpp/sql3/string.hpp"
 #include "sqlextpp/sql3/types.hpp"
-#include "sqlextpp/sql3/value.hpp"
 
 namespace sqlextpp {
+struct AnyValue;
+struct Context;
+struct EncodedTextView;
+struct Value;
 
 struct FunctionFlags {
   bool Deterministic = false;

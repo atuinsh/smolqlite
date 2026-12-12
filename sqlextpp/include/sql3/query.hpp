@@ -2,10 +2,9 @@
 #define SQLEXTPP_SQL3_QUERY_HPP
 
 #include <sqlite3ext.h>
-#include <concepts>
+
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>

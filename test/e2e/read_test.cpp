@@ -4,10 +4,14 @@
 #include <cstddef>
 #include <format>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <tuple>
+#include <vector>
 
 #include "smolqlite/fxns/column.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlutils/db.hpp"
 

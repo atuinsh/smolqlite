@@ -5,12 +5,14 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/sql3/context.hpp"
 #include "sqlextpp/sql3/db_config.hpp"
 #include "sqlextpp/sql3/db_config_override_scope.hpp"
+#include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/sql3/statement.hpp"
 #include "sqlextpp/sql3/string.hpp"

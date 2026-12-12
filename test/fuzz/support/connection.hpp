@@ -4,7 +4,6 @@
 #include <sqlite3.h>
 
 #include <bit>
-#include <compare>
 #include <cstdint>
 #include <span>
 #include <string>

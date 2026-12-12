@@ -2,6 +2,7 @@
 #define SQLEXTPP_SQL3_VALUE_HPP
 
 #include <sqlite3ext.h>
+
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -20,8 +21,6 @@
 SQLITE_EXTENSION_INIT3
 
 namespace sqlextpp {
-
-struct Context;
 
 struct Value {
   [[nodiscard]] constexpr explicit Value(sqlite3_value* inner) noexcept

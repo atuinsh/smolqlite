@@ -3,9 +3,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <string_view>
+#include <tuple>
 
 #include "sqlextpp/functions.hpp"
+#include "sqlextpp/sql3/aux_data.hpp"
 #include "sqlextpp/sql3/context.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/testing/db.hpp"

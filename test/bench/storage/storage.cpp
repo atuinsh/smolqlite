@@ -1,6 +1,6 @@
 #include <CLI/CLI.hpp>
 
-#include <cstddef>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "smolqlite/json.hpp"
+#include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlutils/db.hpp"
 #include "tiers/tiers.hpp"

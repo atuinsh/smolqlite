@@ -10,6 +10,8 @@
 #include <string_view>
 
 #include "sqlextpp/sql3/sqlite3.hpp"
+#include "sqlextpp/sql3/string.hpp"
+#include "sqlextpp/sql3/value.hpp"
 
 namespace sqlextpp {
 

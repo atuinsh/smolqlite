@@ -5,11 +5,15 @@
 #include <optional>
 #include <variant>
 
-#include "../../chunk.hpp"
+#include "smolqlite/chunk.hpp"
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/string.hpp"
 #include "sqlextpp/sql3/value.hpp"
+
+namespace sqlextpp {
+struct Context;
+}  // namespace sqlextpp
 
 namespace smolqlite::fxns::priv {
 

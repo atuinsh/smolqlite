@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <compare>
-#include <cstddef>
+#include <memory>
 #include <span>
+#include <string>
 #include <string_view>
+#include <tuple>
 
 #include "sqlextpp/sql3/memory.hpp"
 #include "sqlextpp/sql3/string.hpp"

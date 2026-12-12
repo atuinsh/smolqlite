@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <stdexcept>
+#include <utility>
 
 #include "sqlextpp/sql3/client_data.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"

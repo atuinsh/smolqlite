@@ -1,10 +1,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "fuzz/connection.hpp"
 #include "smolqlite/fxns/column.hpp"
+#include "sqlextpp/exception.hpp"
 
 extern "C" auto LLVMFuzzerInitialize(int* /*argc*/, char*** /*argv*/) -> int {
   return 0;

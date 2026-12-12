@@ -119,9 +119,6 @@ struct File {
   }
 };
 
-/// A `sqlite3_file` as this VFS fills it in; `Open` holds the C++ state.
-struct Handle;
-
 class Filesystem {
  public:
   explicit Filesystem(std::uint64_t seed) : rng_(seed) {}
@@ -501,6 +498,7 @@ struct Open {
   }
 };
 
+/// A `sqlite3_file` as this VFS fills it in; `Open` holds the C++ state.
 struct Handle {
   sqlite3_file Base;
   Open* State;

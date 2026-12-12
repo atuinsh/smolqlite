@@ -2,6 +2,7 @@
 #define SQLEXTPP_CONTEXT_HPP
 
 #include <sqlite3ext.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -11,8 +12,11 @@
 #include <variant>
 
 #include "sqlextpp/sql3/aux_data.hpp"
-#include "sqlextpp/sql3/string.hpp"
-#include "sqlextpp/sql3/value.hpp"
+
+namespace sqlextpp {
+struct EncodedTextView;
+struct Value;
+}  // namespace sqlextpp
 
 SQLITE_EXTENSION_INIT3
 

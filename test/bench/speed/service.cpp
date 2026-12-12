@@ -3,7 +3,10 @@
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <variant>
+#include <vector>
 
 #include "dataset.hpp"
 #include "tiers/tiers.hpp"

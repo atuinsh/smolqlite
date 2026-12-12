@@ -2,7 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <vector>
 
 #include "smolqlite/buffer.hpp"
 #include "smolqlite/chunk.hpp"

@@ -2,7 +2,12 @@
 #define SMOLQLITE_FXNS_SERVICE_HPP
 
 #include <cstdint>
+
 #include "sqlextpp/functions.hpp"
+
+namespace sqlextpp {
+struct Context;
+}  // namespace sqlextpp
 
 namespace smolqlite::fxns {
 

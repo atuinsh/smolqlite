@@ -1,10 +1,11 @@
 #include <catch2/catch_amalgamated.hpp>
 
-#include <sqlite3.h>
+#include <sqlite3ext.h>
 
 #include <format>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 #include "sqlutils/db.hpp"
 

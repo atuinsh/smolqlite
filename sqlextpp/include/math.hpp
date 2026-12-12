@@ -2,6 +2,8 @@
 #define SQLEXTHPP_MATH_HPP
 
 #include <expected>
+#include <type_traits>
+
 namespace sqlextpp {
 
 template <typename... Ts>

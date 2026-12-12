@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <format>
 #include <functional>
-#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>

@@ -1,8 +1,6 @@
 #ifndef SMOLQLITE_FUZZ_TWIN_HPP
 #define SMOLQLITE_FUZZ_TWIN_HPP
 
-#include <fuzzer/FuzzedDataProvider.h>
-
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -14,6 +12,8 @@
 #include <vector>
 
 #include "fuzz/connection.hpp"
+
+class FuzzedDataProvider;
 
 namespace smolqlite::fuzz {
 
@@ -135,6 +135,7 @@ class Twin final {
   struct Names;
   struct Statement;
 
+  // IWYU pragma: no_forward_declare smolqlite::fuzz::Twin::Interruption
   /// A `smolqlite_column` call a fault interrupted.
   struct Interruption {
     /// The body it was converting.

@@ -2,9 +2,7 @@
 #define SMOLQLITE_ALGOS_HPP
 
 #include <algorithm>
-#include <concepts>
 #include <cstddef>
-#include <iterator>
 #include <ranges>
 #include <utility>
 

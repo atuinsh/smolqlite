@@ -5,9 +5,11 @@
 #include <cstddef>
 #include <format>
 #include <new>
+#include <string>
 #include <string_view>
 
 #include "sqlextpp/sql3/statement.hpp"
+#include "sqlextpp/sql3/storage_class.hpp"
 
 namespace sqlextpp {
 

@@ -1,10 +1,13 @@
 #include <catch2/catch_amalgamated.hpp>
 
 #include <format>
+#include <optional>
 #include <string>
+#include <string_view>
 
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/testing/db.hpp"
 

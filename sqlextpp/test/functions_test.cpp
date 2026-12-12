@@ -12,10 +12,13 @@
 #include <variant>
 
 #include "sqlextpp/functions.hpp"
-#include "sqlextpp/sql3/any_value.hpp"
-#include "sqlextpp/sql3/context.hpp"
-#include "sqlextpp/sql3/string.hpp"
-#include "sqlextpp/sql3/value.hpp"
+#include "sqlextpp/sql3/any_value.hpp"  // IWYU pragma: keep
+#include "sqlextpp/sql3/value.hpp"      // IWYU pragma: keep
+
+namespace sqlextpp {
+struct Context;
+struct EncodedTextView;
+}  // namespace sqlextpp
 
 namespace {
 

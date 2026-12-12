@@ -1,12 +1,9 @@
 #ifndef SMOLQLITE_JSON_HPP
 #define SMOLQLITE_JSON_HPP
 
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <initializer_list>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -214,6 +211,7 @@ struct Document {
   }
 
  private:
+  // IWYU pragma: no_forward_declare smolqlite::json::Document::Free
   struct Free {
     void operator()(yyjson_doc* doc) const noexcept;
   };
@@ -257,6 +255,7 @@ struct Writer {
   [[nodiscard]] auto Write(Value root) const -> std::string;
 
  private:
+  // IWYU pragma: no_forward_declare smolqlite::json::Writer::Free
   struct Free {
     void operator()(yyjson_mut_doc* doc) const noexcept;
     void operator()(char* json) const noexcept;

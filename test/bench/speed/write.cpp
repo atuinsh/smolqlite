@@ -2,9 +2,13 @@
 
 #include <cstdint>
 #include <format>
+#include <string>
+#include <string_view>
 #include <variant>
+#include <vector>
 
 #include "dataset.hpp"
+#include "sqlextpp/sql3/query.hpp"
 #include "tiers/tiers.hpp"
 
 namespace {

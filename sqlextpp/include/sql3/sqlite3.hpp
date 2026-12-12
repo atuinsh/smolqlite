@@ -3,6 +3,7 @@
 
 #include <sqlite3ext.h>
 
+#include <cstdint>
 #include <new>
 #include <optional>
 #include <string_view>

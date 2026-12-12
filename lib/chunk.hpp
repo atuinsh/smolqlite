@@ -79,6 +79,7 @@ struct Chunk {
 
     struct Count : tpac::Member<tpac::LE<std::uint32_t>> {};
     struct Encoding : tpac::Member<tpac::LE<std::uint8_t>> {};
+    // IWYU pragma: no_forward_declare tpac::Opaque
     struct Reserved : tpac::Member<tpac::Opaque<kReservedBytes>> {};
 
     using Layout = tpac::Record<Count, Encoding, Reserved>;
