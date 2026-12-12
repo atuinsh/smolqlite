@@ -101,6 +101,13 @@ You can keep reading from `body` as before.
 > SELECT body FROM messages WHERE session = 'a' AND idx = 1;
 > ```
 
+## Caveats
+
+- When you have a `STRICT` table, writes that ignore conflicts (`INSERT/UPDATE
+  OR IGNORE` etc.) may fail with `SQLITE_CONSTRAINT_DATATYPE`. This happens if
+  a value you're inserting has the wrong type. Regular SQLite silently skips
+  the value.
+
 From here on, every connection that uses `messages` needs to load smolqlite.
 
 You **must** periodically call `smolqlite_service(timeout_ms)`, which performs

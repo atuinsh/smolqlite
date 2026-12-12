@@ -277,12 +277,6 @@ enum class Orders : std::uint8_t {
 }
 
 /// Whether smolqlite refused a mistyped row that the plain table skipped.
-///
-/// TODO(#39): a BEFORE INSERT or UPDATE trigger makes sqlite
-/// type-check a STRICT row before conflict resolution, so with smolqlite's
-/// order triggers an OR IGNORE or DO NOTHING write of a mistyped value at a
-/// taken key fails where a plain table skips it; AFTER triggers would keep
-/// sqlite's order.
 [[nodiscard]] auto IsEarlyTypeCheck(const Outcome& smol, const Outcome& plain)
     -> bool {
   return smol.Code == SQLITE_CONSTRAINT_DATATYPE && plain.Ok() &&

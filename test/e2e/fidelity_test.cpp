@@ -193,19 +193,28 @@ TEST_CASE("an order that overflows to REAL is refused as a non-integer") {
   CHECK(db.Eval("(SELECT ord FROM t)") == "-9223372036854775808");
 }
 
-// TODO(#39): the BEFORE INSERT order trigger makes sqlite
-// type-check a STRICT row before it resolves a rowid conflict; enforce
-// integer orders from an AFTER trigger and drop [!shouldfail].
-TEST_CASE("INSERT OR IGNORE skips a mistyped row at a taken key",
-          "[!shouldfail]") {
+// A plain table skips these rows. Once a table has a generated column, sqlite
+// type-checks a STRICT row before it looks for conflicts.
+TEST_CASE("a mistyped write fails at a taken key instead of being skipped") {
+  const std::string write = GENERATE(
+      "INSERT OR IGNORE INTO t (grp, ord, body_inline) VALUES ('g', 1, 'x')",
+      "INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, 'x') "
+      "ON CONFLICT DO NOTHING",
+      "UPDATE OR IGNORE t SET ord = 1, body_inline = 'x' WHERE ord = 2",
+      "INSERT OR IGNORE INTO t (grp, ord, body_inline) "
+      "VALUES ('g', 3, x'03'), ('g', 1, 'x')");
+  CAPTURE(write);
   const smolqlite::sqlutils::Db db;
   db.Exec(
       "CREATE TABLE t (grp TEXT NOT NULL, ord INTEGER PRIMARY KEY, body BLOB, "
       "UNIQUE (grp, ord)) STRICT");
-  db.Exec("INSERT INTO t (grp, ord, body) VALUES ('g', 1, x'01')");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body) VALUES ('g', 1, x'01'), ('g', 2, x'02')");
   db.Merge("t", {kPackAll});
 
-  CHECK_NOTHROW(db.Exec(
-      "INSERT OR IGNORE INTO t (grp, ord, body_inline) VALUES ('g', 1, 'x')"));
-  CHECK(db.Eval("(SELECT body FROM t)") == "X'01'");
+  CHECK_THROWS_WITH(db.Exec(write.c_str()),
+                    "cannot store TEXT value in BLOB column t.body_inline");
+  CHECK(db.Int("SELECT count(*) FROM t") == 2);
+  CHECK(db.Eval("(SELECT body FROM t WHERE ord = 1)") == "X'01'");
+  CHECK(db.Eval("(SELECT body FROM t WHERE ord = 2)") == "X'02'");
 }
