@@ -105,6 +105,26 @@ constexpr std::size_t kLiteralBytes = 48;
       value);
 }
 
+thread_local int stepping = 0;
+
+/// Marks the thread as stepping a statement for as long as it lives.
+class Stepping final {
+ public:
+  Stepping() noexcept { ++stepping; }
+
+  Stepping(const Stepping&) = delete;
+  Stepping(Stepping&&) = delete;
+  auto operator=(const Stepping&) -> Stepping& = delete;
+  auto operator=(Stepping&&) -> Stepping& = delete;
+
+  ~Stepping() { --stepping; }
+};
+
+[[nodiscard]] auto Step(sqlite3_stmt* stmt) -> int {
+  const Stepping marker;
+  return sqlite3_step(stmt);
+}
+
 class Statement final {
  public:
   Statement(sqlite3* db, std::string_view sql) {
@@ -137,6 +157,10 @@ void Violation(std::string_view invariant, std::string_view detail) {
   std::println(stderr, "smolqlite invariant violated: {}\n{}", invariant,
                detail);
   std::abort();
+}
+
+auto IsStepping() noexcept -> bool {
+  return stepping > 0;
 }
 
 auto Literal(const Value& value) -> std::string {
@@ -232,7 +256,7 @@ auto Connection::Run(std::string_view sql, std::span<const Value> params,
   std::vector<Row> rows;
   const int columns = sqlite3_column_count(stmt.Get());
   int code = SQLITE_ROW;
-  while ((code = sqlite3_step(stmt.Get())) == SQLITE_ROW) {
+  while ((code = Step(stmt.Get())) == SQLITE_ROW) {
     rows.push_back(std::views::iota(0, columns) |
                    std::views::transform([&](int index) -> Value {
                      return Column(stmt.Get(), index, encoding);

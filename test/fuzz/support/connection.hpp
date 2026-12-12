@@ -104,6 +104,10 @@ class Connection final {
   sqlite3* db_ = nullptr;
 };
 
+/// Whether this thread is inside a statement `Connection::Run` steps, where
+/// smolqlite reports an allocation failure as `SQLITE_NOMEM`.
+[[nodiscard]] auto IsStepping() noexcept -> bool;
+
 /// Register smolqlite with every connection opened afterwards.
 ///
 /// Initializes sqlite, so allocator hooks must be installed first.

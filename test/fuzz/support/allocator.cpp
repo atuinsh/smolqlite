@@ -2,7 +2,11 @@
 
 #include <sqlite3.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <new>
 #include <optional>
 #include <string_view>
 
@@ -40,6 +44,35 @@ struct Faults {
 [[nodiscard]] auto State() noexcept -> Faults& {
   static Faults faults;
   return faults;
+}
+
+
+[[nodiscard]] auto Allocate(std::size_t bytes) -> void* {
+  if (IsStepping() && State().Fails()) {
+    throw std::bad_alloc{};
+  }
+
+  if (void* allocation = std::malloc(bytes == 0 ? 1 : bytes)) {
+    return allocation;
+  }
+
+  throw std::bad_alloc{};
+}
+
+[[nodiscard]] auto AllocateAligned(std::size_t bytes, std::align_val_t align)
+    -> void* {
+  if (IsStepping() && State().Fails()) {
+    throw std::bad_alloc{};
+  }
+
+  const auto alignment = static_cast<std::size_t>(align);
+  const std::size_t rounded = (std::max(bytes, 1UZ) + alignment - 1) &
+                              ~(alignment - 1);
+  if (void* allocation = std::aligned_alloc(alignment, rounded)) {
+    return allocation;
+  }
+
+  throw std::bad_alloc{};
 }
 
 }  // namespace
@@ -81,3 +114,111 @@ auto HasAllocationFailed() noexcept -> bool {
 }
 
 }  // namespace smolqlite::fuzz
+
+// Replace every global allocation function, not just the throwing ones, so
+// that sanitizers never see memory from one family freed by the other.
+
+auto operator new(std::size_t bytes) -> void* {
+  return smolqlite::fuzz::Allocate(bytes);
+}
+
+auto operator new[](std::size_t bytes) -> void* {
+  return smolqlite::fuzz::Allocate(bytes);
+}
+
+auto operator new(std::size_t bytes, const std::nothrow_t& /*tag*/) noexcept
+    -> void* {
+  try {
+    return smolqlite::fuzz::Allocate(bytes);
+  } catch (const std::bad_alloc&) {
+    return nullptr;
+  }
+}
+
+auto operator new[](std::size_t bytes, const std::nothrow_t& /*tag*/) noexcept
+    -> void* {
+  try {
+    return smolqlite::fuzz::Allocate(bytes);
+  } catch (const std::bad_alloc&) {
+    return nullptr;
+  }
+}
+
+auto operator new(std::size_t bytes, std::align_val_t align) -> void* {
+  return smolqlite::fuzz::AllocateAligned(bytes, align);
+}
+
+auto operator new[](std::size_t bytes, std::align_val_t align) -> void* {
+  return smolqlite::fuzz::AllocateAligned(bytes, align);
+}
+
+auto operator new(std::size_t bytes, std::align_val_t align,
+                  const std::nothrow_t& /*tag*/) noexcept -> void* {
+  try {
+    return smolqlite::fuzz::AllocateAligned(bytes, align);
+  } catch (const std::bad_alloc&) {
+    return nullptr;
+  }
+}
+
+auto operator new[](std::size_t bytes, std::align_val_t align,
+                    const std::nothrow_t& /*tag*/) noexcept -> void* {
+  try {
+    return smolqlite::fuzz::AllocateAligned(bytes, align);
+  } catch (const std::bad_alloc&) {
+    return nullptr;
+  }
+}
+
+void operator delete(void* allocation) noexcept {
+  std::free(allocation);
+}
+
+void operator delete[](void* allocation) noexcept {
+  std::free(allocation);
+}
+
+void operator delete(void* allocation, std::size_t /*bytes*/) noexcept {
+  std::free(allocation);
+}
+
+void operator delete[](void* allocation, std::size_t /*bytes*/) noexcept {
+  std::free(allocation);
+}
+
+void operator delete(void* allocation, const std::nothrow_t& /*tag*/) noexcept {
+  std::free(allocation);
+}
+
+void operator delete[](void* allocation,
+                       const std::nothrow_t& /*tag*/) noexcept {
+  std::free(allocation);
+}
+
+void operator delete(void* allocation, std::align_val_t /*align*/) noexcept {
+  std::free(allocation);
+}
+
+void operator delete[](void* allocation, std::align_val_t /*align*/) noexcept {
+  std::free(allocation);
+}
+
+void operator delete(void* allocation, std::size_t /*bytes*/,
+                     std::align_val_t /*align*/) noexcept {
+  std::free(allocation);
+}
+
+void operator delete[](void* allocation, std::size_t /*bytes*/,
+                       std::align_val_t /*align*/) noexcept {
+  std::free(allocation);
+}
+
+void operator delete(void* allocation, std::align_val_t /*align*/,
+                     const std::nothrow_t& /*tag*/) noexcept {
+  std::free(allocation);
+}
+
+void operator delete[](void* allocation, std::align_val_t /*align*/,
+                       const std::nothrow_t& /*tag*/) noexcept {
+  std::free(allocation);
+}
