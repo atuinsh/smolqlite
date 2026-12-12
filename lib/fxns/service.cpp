@@ -113,7 +113,8 @@ void Service::operator()(sqlextpp::Context& ctx,
             .Encoding = encoding,
         },
     };
-    if (packer.PackIdleGroups(idle_counter->View())) {
+    if (packer.PackIdleGroups(idle_counter->View()) ==
+        Packer::Pass::kFinished) {
       packed_through.emplace(entry.Id, *idle_counter);
     }
   }
