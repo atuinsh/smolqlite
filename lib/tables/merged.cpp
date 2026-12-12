@@ -1,10 +1,14 @@
 #include "merged.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <format>
+#include <iterator>
+#include <ranges>
 #include <string>
 #include <string_view>
 
+#include "dead.hpp"
 #include "smolqlite/chunk.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
@@ -52,6 +56,66 @@ UPDATE main.{1} INDEXED BY _smolqlite_{0}_inline SET {4} = {6}
  WHERE {2} = ?1 AND {2} = ?1 COLLATE BINARY AND {3} BETWEEN ?2 AND ?3
    AND {5})";
 
+constexpr std::string_view kCreateObjectsSql = R"(
+CREATE INDEX IF NOT EXISTS main._smolqlite_{0}_inline ON {1}({2}, {3})
+WHERE {8};
+CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_delete AFTER DELETE ON {1}
+WHEN OLD.{4} IS {5}
+BEGIN
+  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
+END;
+CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_update AFTER UPDATE OF {4} ON {1}
+WHEN OLD.{4} IS {5} AND NEW.{4} IS NOT {5}
+BEGIN
+  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
+END;
+CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_rekey BEFORE UPDATE OF {2}, {3} ON {1}
+WHEN OLD.{4} IS {5}
+ AND (NEW.{2} IS NOT OLD.{2} COLLATE BINARY
+      OR NEW.{3} IS NOT OLD.{3} COLLATE BINARY)
+ AND EXISTS (SELECT 1 FROM {7}
+             WHERE grp = OLD.{2} AND OLD.{3} BETWEEN first_ord AND last_ord)
+BEGIN
+  SELECT RAISE(ABORT, 'smolqlite: cannot change the group or order of a merged row');
+END;
+CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_order_insert BEFORE INSERT ON {1}
+WHEN typeof(NEW.{3}) IS NOT 'integer'
+BEGIN
+  SELECT RAISE(ABORT, 'smolqlite: order values must be integers');
+END;
+CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_order_update BEFORE UPDATE OF {3} ON {1}
+WHEN typeof(NEW.{3}) IS NOT 'integer'
+BEGIN
+  SELECT RAISE(ABORT, 'smolqlite: order values must be integers');
+END;
+CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_marker_insert AFTER INSERT ON {1}
+WHEN NEW.{4} IS {5} AND NEW.{9} IS NOT {5}
+BEGIN
+  SELECT RAISE(ABORT, 'smolqlite: cannot write x'''' over a packed value');
+END;
+CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_marker_update AFTER UPDATE OF {4} ON {1}
+WHEN NEW.{4} IS {5} AND NEW.{9} IS NOT {5}
+BEGIN
+  SELECT RAISE(ABORT, 'smolqlite: cannot write x'''' over a packed value');
+END;
+CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_marker_rekey AFTER UPDATE ON {1}
+WHEN NEW.{4} IS {5} AND NEW.{9} IS NOT {5}
+ AND (NEW.{2} IS NOT OLD.{2} COLLATE BINARY
+      OR NEW.{3} IS NOT OLD.{3} COLLATE BINARY)
+BEGIN
+  SELECT RAISE(ABORT, 'smolqlite: cannot write x'''' over a packed value');
+END;)";
+
+constexpr std::ptrdiff_t kObjects =
+    std::ranges::distance(
+        std::views::split(kCreateObjectsSql, std::string_view{"CREATE "})) -
+    1;
+
+constexpr std::string_view kObjectsSql = R"(
+SELECT count(*) FROM main.sqlite_schema
+ WHERE type IN ('index', 'trigger') AND tbl_name = ?1 COLLATE NOCASE
+   AND name GLOB '_smolqlite_{0}_*')";
+
 }  // namespace
 
 Merged::Merged(sqlextpp::Sqlite3 db, std::int64_t configId,
@@ -78,6 +142,25 @@ auto Merged::InlineColumn(std::string_view column) -> sqlextpp::Identifier {
 auto Merged::PackablePredicate(const sqlextpp::Identifier& inlineColumn)
     -> std::string {
   return std::format(kPackablePredicate, inlineColumn.Quoted(), kPackedMarker);
+}
+
+void Merged::CreateObjects(sqlextpp::Sqlite3 db, std::int64_t configId,
+                           const sqlextpp::Identifier& table,
+                           const sqlextpp::Identifier& column,
+                           const Columns& columns) {
+  db.Exec(std::format(kCreateObjectsSql, configId, table.Quoted(),
+                      columns.Group.Quoted(), columns.Order.Quoted(),
+                      columns.Inline.Quoted(), kPackedMarker,
+                      Dead{db, configId}.Name(), Chunks{db, configId}.Name(),
+                      PackablePredicate(columns.Inline), column.Quoted())
+              .c_str());
+}
+
+auto Merged::HasObjects(sqlextpp::Sqlite3 db, std::int64_t configId,
+                        const sqlextpp::Identifier& table) -> bool {
+  auto objects = db.Prepare(std::format(kObjectsSql, configId));
+  auto found = objects.Open(table);
+  return found.Step() && found.Int(0) >= kObjects;
 }
 
 auto Merged::IdleGroups(const sqlextpp::AnyValue& counter) const
