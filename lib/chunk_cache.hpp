@@ -25,6 +25,9 @@ class ChunkCache {
   [[nodiscard]] static auto Of(sqlextpp::Sqlite3 db, std::int64_t configId)
       -> ChunkCache&;
 
+  [[nodiscard]] static auto TryOf(sqlextpp::Sqlite3 db, std::int64_t configId)
+      -> ChunkCache*;
+
   [[nodiscard]] auto Find(const sqlextpp::AnyValue& group, std::int64_t ord)
       -> std::optional<Chunk::Row>;
 

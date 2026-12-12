@@ -39,7 +39,12 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
     return inlineColumn;
   }
 
-  const auto row = ChunkCache::Of(ctx.Db(), configId).Find(*group, *order);
+  auto* const cache = ChunkCache::TryOf(ctx.Db(), configId);
+  if (cache == nullptr) {
+    return inlineColumn;
+  }
+
+  const auto row = cache->Find(*group, *order);
   if (!row) {
     return inlineColumn;
   }

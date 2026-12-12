@@ -7,6 +7,9 @@
 #include <string_view>
 #include <utility>
 
+#include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/query.hpp"
+#include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlutils/db.hpp"
 
 namespace {
@@ -22,6 +25,51 @@ constexpr smolqlite::sqlutils::Db::Tier kPackAll = {
     .ChunkSizeBytes = 4096,
     .Level = 1,
 };
+
+constexpr std::string_view kDumpTablesSql = R"(
+SELECT name, sql FROM sqlite_schema
+ WHERE type = 'table' AND name <> 'sqlite_sequence'
+ ORDER BY rowid)";
+
+constexpr std::string_view kDumpColumnsSql = R"(
+SELECT group_concat(format('quote("%w")', name), ', ')
+  FROM pragma_table_xinfo(?1) WHERE hidden = 0)";
+
+constexpr std::string_view kDumpRowsSql =
+    "SELECT format('INSERT INTO %s VALUES(%s);', ?1, concat_ws(',', {1})) "
+    "FROM {0}";
+
+constexpr std::string_view kDumpSchemaSql = R"(
+SELECT sql FROM sqlite_schema
+ WHERE type IN ('index', 'trigger') AND sql IS NOT NULL
+ ORDER BY type DESC)";
+
+[[nodiscard]] auto Dump(const smolqlite::sqlutils::Db& db) -> std::string {
+  const sqlextpp::Sqlite3 sqlite{db.Get()};
+  std::string script = "BEGIN;\n";
+  auto tables = sqlite.Prepare(kDumpTablesSql);
+  for (const auto& table : tables.Open()) {
+    const std::string name{table.Text(0).value_or("")};
+    const std::string quoted = sqlextpp::Identifier{name}.Quoted();
+    script += std::format("{};\n", table.Text(1).value_or(""));
+
+    auto columns = sqlite.Prepare(kDumpColumnsSql);
+    auto found = columns.Open(name);
+    static_cast<void>(found.Step());
+    auto rows = sqlite.Prepare(
+        std::format(kDumpRowsSql, quoted, found.Text(0).value_or("")));
+    for (const auto& row : rows.Open(quoted)) {
+      script += std::format("{}\n", row.Text(0).value_or(""));
+    }
+  }
+
+  auto schema = sqlite.Prepare(kDumpSchemaSql);
+  for (const auto& object : schema.Open()) {
+    script += std::format("{};\n", object.Text(0).value_or(""));
+  }
+
+  return script + "COMMIT;\n";
+}
 
 class Messages final {
  public:
@@ -135,4 +183,33 @@ TEST_CASE("smolqlite_service packs past a merged table that was dropped") {
   if (recreated) {
     CHECK(db.Eval("(SELECT body FROM dropped)") == "'plain'");
   }
+}
+
+TEST_CASE("restoring a dump keeps every row of a merged table") {
+  const bool config_first = GENERATE(false, true);
+  CAPTURE(config_first);
+  const smolqlite::sqlutils::Db db;
+  if (config_first) {
+    db.CreateTable("first");
+    db.Merge("first", {kPackAll});
+  }
+
+  for (const std::string_view table : {"plain", "merged"}) {
+    db.CreateTable(table);
+    db.Exec(std::format(R"(
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100)
+      INSERT INTO {} (grp, ord, body)
+      SELECT 'g' || (i % 3), i, printf('%d %.64c', i, 'x') FROM n)",
+                        table)
+                .c_str());
+  }
+
+  db.Merge("merged", {kPackAll});
+  db.Service();
+  REQUIRE(db.Int("SELECT count(*) FROM merged WHERE body_inline IS NOT x''") ==
+          0);
+
+  const smolqlite::sqlutils::Db restored;
+  REQUIRE_NOTHROW(restored.Exec(Dump(db).c_str()));
+  CHECK(restored.Mismatches("plain", "merged") == std::nullopt);
 }
