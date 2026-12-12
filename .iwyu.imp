@@ -1,0 +1,4 @@
+[
+  { "include": ["<_abort.h>", "private", "<cstdlib>", "public"] },
+  { "include": ["<sqlite3.h>", "public", "<sqlite3ext.h>", "public"] }
+]

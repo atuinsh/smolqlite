@@ -8,6 +8,11 @@ export_file(
   visibility = ["toolchains//..."],
 )
 
+export_file(
+  name = ".iwyu.imp",
+  visibility = ["toolchains//..."],
+)
+
 cxx_library(
   name = "lib",
   srcs = glob(["lib/**/*.cpp"], exclude = ["lib/smolqlite.cpp"]),

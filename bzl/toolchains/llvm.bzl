@@ -20,6 +20,34 @@ _TOOLS = [
   "llvm-strip",
 ]
 
+def _include_what_you_use(ctx: AnalysisContext, llvm_version: Artifact) -> list[Provider]:
+  version = ctx.actions.declare_output("iwyu_version")
+  ctx.actions.run(
+    cmd_args(
+      "/bin/sh", ctx.attrs._check_iwyu_version, ctx.attrs.iwyu_root, ctx.attrs.version,
+      version.as_output(),
+    ),
+    category = "iwyu_version",
+    local_only = True,
+  )
+
+  return [DefaultInfo(), RunInfo(cmd_args(
+    "python3",
+    ctx.attrs._iwyu,
+    "{}/bin/include-what-you-use".format(ctx.attrs.iwyu_root),
+    "-ccc-install-dir",
+    "{}/bin".format(ctx.attrs.root),
+    "-Xiwyu",
+    "--cxx17ns",
+    "-Xiwyu",
+    "--experimental=clang_mappings",
+    "-Xiwyu",
+    "--mapping_file={}/include/c++/v1/libcxx.imp".format(ctx.attrs.root),
+    "-Xiwyu",
+    cmd_args(ctx.attrs.iwyu_mapping_file, format = "--mapping_file={}"),
+    hidden = [llvm_version, version],
+  ))]
+
 def _llvm_impl(ctx: AnalysisContext) -> list[Provider]:
   version = ctx.actions.declare_output("version")
   ctx.actions.run(
@@ -42,6 +70,8 @@ def _llvm_impl(ctx: AnalysisContext) -> list[Provider]:
 
   sub_targets["clang-tidy"] = tool("clang-tidy", hidden = [ctx.attrs.clang_tidy_config])
 
+  sub_targets["include-what-you-use"] = _include_what_you_use(ctx, version)
+
   return [DefaultInfo(default_output = version, sub_targets = sub_targets)]
 
 llvm = rule(
@@ -49,9 +79,13 @@ llvm = rule(
   attrs = {
     "clang_format_config": attrs.source(),
     "clang_tidy_config": attrs.source(),
+    "iwyu_mapping_file": attrs.source(),
+    "iwyu_root": attrs.string(doc = "The include-what-you-use install prefix, holding `bin/include-what-you-use`."),
     "root": attrs.string(doc = "The install prefix, holding `bin/clang`."),
     "version": attrs.string(doc = "The major version the install must have."),
+    "_check_iwyu_version": attrs.source(default = "toolchains//:check_iwyu_version.sh"),
     "_check_version": attrs.source(default = "toolchains//:check_llvm_version.sh"),
+    "_iwyu": attrs.source(default = "toolchains//:iwyu.py"),
   },
 )
 
