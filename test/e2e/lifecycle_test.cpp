@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 #include "sqlutils/db.hpp"
@@ -22,6 +23,23 @@ constexpr smolqlite::sqlutils::Db::Tier kPackAll = {
     .ChunkSizeBytes = 4096,
     .Level = 1,
 };
+
+constexpr std::string_view kObjects = R"((
+  SELECT group_concat(type || ' ' || name, ', ' ORDER BY name)
+    FROM sqlite_schema WHERE tbl_name = 't' AND name GLOB '_smolqlite_*'))";
+
+void Rebuild(const smolqlite::sqlutils::Db& db, std::string_view definition,
+             std::string_view copy) {
+  db.Exec(std::format(R"(
+    BEGIN;
+    CREATE TABLE t_new ({});
+    INSERT INTO t_new {};
+    DROP TABLE t;
+    ALTER TABLE t_new RENAME TO t;
+    COMMIT)",
+                      definition, copy)
+              .c_str());
+}
 
 class Messages final {
  public:
@@ -135,4 +153,87 @@ TEST_CASE("smolqlite_service packs past a merged table that was dropped") {
   if (recreated) {
     CHECK(db.Eval("(SELECT body FROM dropped)") == "'plain'");
   }
+}
+
+TEST_CASE(
+    "smolqlite_service restores the index and triggers of a rebuilt merged "
+    "table") {
+  const std::string recreated = GENERATE(
+      "",
+      "CREATE INDEX _smolqlite_1_inline ON t (grp, ord) "
+      "WHERE body_inline COLLATE BINARY >= '' AND body_inline IS NOT x''");
+  const auto [write, error] = GENERATE(table<std::string, std::string>({
+      {"UPDATE t SET ord = 5 WHERE ord = 2",
+       "smolqlite: cannot change the group or order of a merged row"},
+      {"UPDATE t SET body_inline = body_inline WHERE ord = 2",
+       "smolqlite: cannot write x'' over a packed value"},
+      {"INSERT INTO t (grp, ord, body_inline) VALUES ('g', 'x', 'loose')",
+       "smolqlite: order values must be integers"},
+  }));
+  CAPTURE(recreated, write);
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.CreateTable("other");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body) VALUES ('g', 1, printf('%.64c', 'a')), "
+      "('g', 2, printf('%.64c', 'b'))");
+  db.Merge("t", {kPackAll});
+  db.Merge("other", {kPackAll});
+  db.Service();
+  const std::string objects = db.Eval(kObjects);
+  Rebuild(db,
+          "grp NOT NULL, ord INTEGER NOT NULL, extra, body_inline, body "
+          "GENERATED ALWAYS AS (_smolqlite_read(1, body_inline, grp, ord)) "
+          "VIRTUAL, UNIQUE (grp, ord)",
+          "(grp, ord, body_inline) SELECT grp, ord, body_inline FROM t");
+  if (!recreated.empty()) {
+    db.Exec(recreated.c_str());
+  }
+
+  db.Exec(
+      "INSERT INTO t (grp, ord, body_inline) "
+      "VALUES ('g', 3, printf('%.64c', 'c'))");
+  db.Exec(
+      "INSERT INTO other (grp, ord, body_inline) "
+      "VALUES ('g', 1, printf('%.64c', 'd'))");
+
+  db.Service();
+  CHECK(db.Eval(kObjects) == objects);
+  CHECK(db.Eval("(SELECT count(*) FROM t WHERE body_inline IS NOT x'')") ==
+        "0");
+  CHECK(db.Eval("(SELECT body_inline FROM other)") == "X''");
+  CHECK_THROWS_WITH(db.Exec(write.c_str()), error);
+  CHECK(db.Eval("(SELECT group_concat(ord || substr(body, 1, 1)) FROM t)") ==
+        "'1a,2b,3c'");
+}
+
+TEST_CASE("smolqlite_service skips a rebuilt merged table missing a column") {
+  const auto [definition, copy] = GENERATE(table<std::string, std::string>({
+      {"grp NOT NULL, ord INTEGER NOT NULL, body_inline, UNIQUE (grp, ord)",
+       "(grp, ord, body_inline) SELECT grp, ord, body_inline FROM t"},
+      {"session NOT NULL, ord INTEGER NOT NULL, body_inline, body GENERATED "
+       "ALWAYS AS (_smolqlite_read(1, body_inline, session, ord)) VIRTUAL, "
+       "UNIQUE (session, ord)",
+       "(session, ord, body_inline) SELECT grp, ord, body_inline FROM t"},
+  }));
+  CAPTURE(definition);
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.CreateTable("other");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body) VALUES ('g', 1, printf('%.64c', 'a'))");
+  db.Merge("t", {kPackAll});
+  db.Merge("other", {kPackAll});
+  db.Service();
+  Rebuild(db, definition, copy);
+  db.Exec("INSERT INTO t VALUES ('g', 2, printf('%.64c', 'b'))");
+  db.Exec(
+      "INSERT INTO other (grp, ord, body_inline) "
+      "VALUES ('g', 1, printf('%.64c', 'c'))");
+
+  db.Service();
+  CHECK(db.Eval(kObjects) == "NULL");
+  CHECK(db.Eval("(SELECT count(*) FROM t WHERE body_inline IS NOT x'')") ==
+        "1");
+  CHECK(db.Eval("(SELECT body_inline FROM other)") == "X''");
 }
