@@ -54,7 +54,7 @@ struct Schema {
   std::vector<BodyColumn> Bodies;
   /// Column definitions and table constraints after the regular ones.
   std::vector<std::string> Clauses;
-  /// Statements run on both tables before conversion; `{t}` is the table.
+  /// Statements run on both tables before conversion; `{bare}` is the table.
   std::vector<std::string> Objects;
   /// The `tiers` array of the `smolqlite_column` options.
   std::string Tiers;
@@ -85,6 +85,10 @@ struct Schema {
   std::vector<std::string> Pragmas;
   /// `SQLITE_DBCONFIG_*` options every connection sets after opening.
   std::vector<std::pair<int, bool>> DbConfigs;
+  /// Smolqlite tables outside `main` that every connection sees, which
+  /// smolqlite must never read: an attached database merged like the twin,
+  /// or TEMP tables named like smolqlite's own.
+  enum class Decoy : std::uint8_t { kNone, kAttached, kTemp } Decoys;
 
   [[nodiscard]] static auto Generate(FuzzedDataProvider& fdp, Hazards risk,
                                      Journal journal) -> Schema;
@@ -190,6 +194,9 @@ class Twin final {
   /// Run the same schema change on both tables.
   [[nodiscard]] auto Alter(const Connection& db) -> bool;
   [[nodiscard]] auto Open(const char* path) const -> std::unique_ptr<Connection>;
+  [[nodiscard]] auto DecoyStatements() const -> std::vector<std::string>;
+  /// Create and pack the attached decoy database, when the schema has one.
+  void CreateDecoy() const;
   /// Copy `source` into the empty `copy` with SQL statements, smolqlite's
   /// tables first; `std::nullopt` if a tolerated fault stopped a query.
   [[nodiscard]] auto CopyByStatements(const Connection& source,
