@@ -522,6 +522,15 @@ void ChooseKey(FuzzedDataProvider& fdp, Schema& schema) {
   return std::format("[{}]", Join(tiers, ", "));
 }
 
+/// A `cache_size_bytes` small enough that reads evict chunks, if any.
+[[nodiscard]] auto ChooseCacheSize(FuzzedDataProvider& fdp)
+    -> std::optional<std::uint64_t> {
+  constexpr std::array<std::optional<std::uint64_t>, 5> kSizes = {
+      std::nullopt, std::nullopt, 0, 4096, 65'536,
+  };
+  return Pick(fdp, kSizes);
+}
+
 }  // namespace
 
 struct Twin::Names {
@@ -590,6 +599,7 @@ auto Schema::Generate(FuzzedDataProvider& fdp, Hazards risk, Journal journal)
       .Objects = {},
       .Tiers = {},
       .Counter = std::nullopt,
+      .CacheSizeBytes = std::nullopt,
       .Encoding = std::string{Pick(fdp, kEncodings)},
       .PageSize = Pick(fdp, kPageSizes),
       .AutoVacuum = std::string{Pick(fdp, kAutoVacuums)},
@@ -618,6 +628,7 @@ auto Schema::Generate(FuzzedDataProvider& fdp, Hazards risk, Journal journal)
   schema.Clauses = ChooseClauses(fdp, schema);
   schema.Objects = ChooseObjects(fdp, risk);
   schema.Tiers = ChooseTiers(fdp, risk);
+  schema.CacheSizeBytes = ChooseCacheSize(fdp);
   return schema;
 }
 
@@ -978,11 +989,16 @@ auto Twin::ConvertEach(const Connection& db) -> Conversion {
     }
 
     std::string options = std::format(
-        R"({{"group": {}, "order": {}, "tiers": {}{}}})",
+        R"({{"group": {}, "order": {}, "tiers": {}{}{}}})",
         JsonString(schema_.Group), JsonString(schema_.Order), schema_.Tiers,
         schema_.Counter
             .transform([](const std::string& counter) -> std::string {
               return std::format(R"(, "counter": {})", JsonString(counter));
+            })
+            .value_or(""),
+        schema_.CacheSizeBytes
+            .transform([](std::uint64_t bytes) -> std::string {
+              return std::format(R"(, "cache_size_bytes": {})", bytes);
             })
             .value_or(""));
     const std::array<Value, 3> params = {

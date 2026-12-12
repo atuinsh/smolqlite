@@ -59,6 +59,8 @@ struct Schema {
   std::string Tiers;
   /// Counter to name in the options, when it is not the default.
   std::optional<std::string> Counter;
+  /// `cache_size_bytes` to name in the options, when it is not the default.
+  std::optional<std::uint64_t> CacheSizeBytes;
 
   std::string Encoding;
   int PageSize;
