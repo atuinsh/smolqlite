@@ -107,6 +107,10 @@ class Twin final {
     bool AtomicPairs = false;
     /// Record the plain table at each commit, for `Recovered`.
     bool TrackCommits = false;
+    /// Rename, extend and rebuild both tables between steps. Only for
+    /// harnesses without faults, since the twin cannot tell whether
+    /// interrupted DDL committed.
+    bool Alters = false;
     /// Report whether an injected fault or another connection caused a
     /// failure.
     std::function<bool(const Outcome&)> Tolerated = [](const Outcome&) -> bool {
@@ -180,6 +184,16 @@ class Twin final {
   [[nodiscard]] auto ConvertEach(const Connection& db) -> Conversion;
   /// The `smolqlite_column` options for merging `body`.
   [[nodiscard]] auto OptionsJson(std::string_view body) const -> std::string;
+  /// Run the same schema change on both tables.
+  [[nodiscard]] auto Alter(const Connection& db) -> bool;
+  /// Run `statements` until one fails, returning the last outcome.
+  [[nodiscard]] auto RunAll(const Connection& db,
+                            std::span<const std::string> statements) const
+      -> Outcome;
+  /// The statements that rebuild a table the way sqlite documents for changes
+  /// ALTER TABLE cannot make, recreating its indexes, triggers and every view.
+  [[nodiscard]] auto Rebuild(const Connection& db, const Names& names) const
+      -> std::optional<std::vector<std::string>>;
   /// Call smolqlite in a way it must refuse, and require nothing to change.
   [[nodiscard]] auto Misuse(const Connection& db) -> bool;
   /// Require `sql` to fail; false if the failure was a tolerated fault.
@@ -217,8 +231,19 @@ class Twin final {
   FuzzedDataProvider& fdp_;
   Schema schema_;
   Options options_;
-  /// Which bodies smolqlite_column converted, so writes go to `<body>_inline`.
+  /// Which bodies smolqlite_column converted, so writes go to their inline
+  /// column.
   std::vector<bool> inline_;
+  /// Each body's inline column, `<body>_inline` unless a step renamed it.
+  std::vector<std::string> inline_names_;
+  /// Each converted body's `_smolqlite_config` id.
+  std::vector<std::optional<std::int64_t>> config_ids_;
+  /// The smolqlite table's name when the twin created it.
+  std::string smol_prefix_;
+  std::string plain_table_;
+  /// Columns `Alter` added to both tables and has not dropped yet.
+  std::vector<std::string> extra_columns_;
+  std::uint64_t next_name_ = 0;
   TextEncoding encoding_;
   bool converted_ = false;
   std::int64_t next_sequence_ = 1;
