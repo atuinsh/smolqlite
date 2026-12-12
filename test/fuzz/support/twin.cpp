@@ -41,6 +41,8 @@ constexpr std::int64_t kOrders = 24;
 constexpr std::int64_t kUniques = 5;
 constexpr std::int64_t kMaxTimeoutMs =
     std::numeric_limits<std::uint16_t>::max();
+/// An idle time no fuzz run lasts, so only `Twin::Elapse` can reach it.
+constexpr std::uint64_t kHourMs = 3'600'000;
 constexpr std::string_view kSchemaSql =
     "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY 1, 2";
 
@@ -488,7 +490,8 @@ void ChooseKey(FuzzedDataProvider& fdp, Schema& schema) {
 /// The `tiers` of a `smolqlite_column` options object, as JSON.
 [[nodiscard]] auto ChooseTiers(FuzzedDataProvider& fdp, Hazards risk)
     -> std::string {
-  constexpr std::array<std::uint64_t, 3> kIdleStepsMs = {1, 1000, 3'600'000};
+  constexpr std::array<std::uint64_t, 3> kFirstIdleMs = {0, 0, kHourMs};
+  constexpr std::array<std::uint64_t, 3> kIdleStepsMs = {1, 1000, kHourMs};
   constexpr std::array<std::uint64_t, 5> kChunkBytes = {
       4096, 4096, 6000, 16'384, 65'536,
   };
@@ -502,9 +505,7 @@ void ChooseKey(FuzzedDataProvider& fdp, Schema& schema) {
   std::uint64_t chunk_bytes = 0;
   std::vector<std::string> tiers;
   for (const int tier : std::views::iota(0, count)) {
-    if (tier > 0) {
-      idle_ms += Pick(fdp, kIdleStepsMs);
-    }
+    idle_ms += tier == 0 ? Pick(fdp, kFirstIdleMs) : Pick(fdp, kIdleStepsMs);
 
     chunk_bytes = std::max(chunk_bytes, Pick(fdp, kChunkBytes));
     const int level = fdp.ConsumeIntegralInRange(
@@ -1582,6 +1583,7 @@ auto Twin::Step(const Connection& db) -> bool {
     kWrite,
     kRead,
     kService,
+    kElapse,
     kControl,
     kMaintain,
   };
@@ -1590,7 +1592,8 @@ auto Twin::Step(const Connection& db) -> bool {
       Kind::kWrite,   Kind::kWrite,   Kind::kWrite,   Kind::kWrite,
       Kind::kWrite,   Kind::kWrite,   Kind::kWrite,   Kind::kWrite,
       Kind::kRead,    Kind::kRead,    Kind::kService, Kind::kService,
-      Kind::kControl, Kind::kControl, Kind::kControl, Kind::kMaintain,
+      Kind::kElapse,  Kind::kControl, Kind::kControl, Kind::kControl,
+      Kind::kMaintain,
   };
   switch (Pick(fdp_, kKinds)) {
     case Kind::kWrite:
@@ -1599,6 +1602,8 @@ auto Twin::Step(const Connection& db) -> bool {
       return Read(db);
     case Kind::kService:
       return Service(db);
+    case Kind::kElapse:
+      return Elapse(db);
     case Kind::kControl:
       return Control(db);
     case Kind::kMaintain:
@@ -1632,6 +1637,36 @@ auto Twin::Service(const Connection& db) -> bool {
   }
 
   return Check(db);
+}
+
+auto Twin::Elapse(const Connection& db) const -> bool {
+  constexpr std::array<std::int64_t, 2> kElapsedMs = {
+      static_cast<std::int64_t>(kHourMs),
+      static_cast<std::int64_t>(24 * kHourMs),
+  };
+  const auto configs = Meta(db, "SELECT id FROM _smolqlite_config");
+  if (!configs) {
+    return false;
+  }
+
+  const std::array<Value, 1> elapsed = {Pick(fdp_, kElapsedMs)};
+  return std::ranges::all_of(*configs, [&](const Row& config) -> bool {
+    const std::string sql = std::format(
+        "UPDATE {} SET time_ms = time_ms - ?",
+        Quote(std::format("_smolqlite_{}_checkpoints",
+                          std::get<std::int64_t>(config.at(0)))));
+    const Outcome outcome = db.Run(sql, elapsed);
+    if (outcome.Ok()) {
+      return true;
+    }
+
+    if (options_.Tolerated(outcome)) {
+      return false;
+    }
+
+    Violation("a harness statement succeeds",
+              std::format("{}\n{}", sql, outcome.Message));
+  });
 }
 
 auto Twin::Control(const Connection& db) -> bool {

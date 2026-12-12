@@ -112,6 +112,8 @@ class Twin final {
   [[nodiscard]] auto Write(const Connection& db) -> bool;
   [[nodiscard]] auto Read(const Connection& db) -> bool;
   [[nodiscard]] auto Service(const Connection& db) -> bool;
+  /// Move every checkpoint back in time, as if the tables sat idle that long.
+  [[nodiscard]] auto Elapse(const Connection& db) const -> bool;
 
   /// Roll back whatever an interrupted step left open, then check that an
   /// interrupted conversion changed nothing.
