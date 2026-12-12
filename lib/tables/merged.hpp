@@ -31,6 +31,13 @@ class Merged {
     sqlextpp::Identifier Counter;
   };
 
+  struct Names {
+    sqlextpp::Identifier Table;
+    sqlextpp::Identifier Inline;
+    sqlextpp::Identifier Group;
+    sqlextpp::Identifier Order;
+  };
+
   struct InlineRow {
     std::int64_t Order;
     sqlextpp::StorageClass Type;
@@ -45,6 +52,10 @@ class Merged {
 
   [[nodiscard]] static auto PackablePredicate(
       const sqlextpp::Identifier& inlineColumn) -> std::string;
+
+  [[nodiscard]] static auto CurrentNames(sqlextpp::Sqlite3 db,
+                                         std::int64_t configId, Names stored)
+      -> Names;
 
   [[nodiscard]] auto IdleGroups(const sqlextpp::AnyValue& counter) const
       -> sqlextpp::Select<sqlextpp::AnyValue>;

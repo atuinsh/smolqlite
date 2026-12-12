@@ -41,15 +41,51 @@ struct SettledTables {
   std::unordered_map<std::int64_t, sqlextpp::OwnedValue> PackedThrough;
 };
 
-[[nodiscard]] auto CounterColumn(const tables::Config::Entry& entry,
+constexpr auto kRenamedTables = "smolqlite_renamed_tables";
+
+[[nodiscard]] auto NamesExist(sqlextpp::Sqlite3 db,
+                              const tables::Merged::Names& names) -> bool {
+  return db.HasColumn(names.Table, names.Inline) &&
+         db.HasColumn(names.Table, names.Group) &&
+         db.HasColumn(names.Table, names.Order);
+}
+
+class RenamedTables {
+ public:
+  [[nodiscard]] auto Find(sqlextpp::Sqlite3 db, std::int64_t configId,
+                          tables::Merged::Names stored)
+      -> std::optional<tables::Merged::Names> {
+    if (NamesExist(db, stored)) {
+      return stored;
+    }
+
+    if (const auto cached = names_.find(configId);
+        cached != names_.end() && NamesExist(db, cached->second)) {
+      return cached->second;
+    }
+
+    auto current =
+        tables::Merged::CurrentNames(db, configId, std::move(stored));
+    if (!NamesExist(db, current)) {
+      return std::nullopt;
+    }
+
+    return names_.insert_or_assign(configId, std::move(current)).first->second;
+  }
+
+ private:
+  std::unordered_map<std::int64_t, tables::Merged::Names> names_;
+};
+
+[[nodiscard]] auto CounterColumn(const tables::Merged::Names& names,
                                  const MergeColumn::Options& options)
     -> const sqlextpp::Identifier& {
   if (sqlextpp::EqualsNoCase(options.Counter, options.Group)) {
-    return entry.Group;
+    return names.Group;
   }
 
   if (sqlextpp::EqualsNoCase(options.Counter, options.Order)) {
-    return entry.Order;
+    return names.Order;
   }
 
   return options.Counter;
@@ -80,15 +116,29 @@ void Service::operator()(sqlextpp::Context& ctx,
       db, sqlextpp::db_config::kEnableTrigger, false};
   sqlextpp::Transaction transaction{db};
 
-  const auto entries = config.Live();
+  const auto entries = config.All();
   auto& settled =
       db.ClientData().TryEmplace<SettledTables>(kSettledTables).first;
+  auto& renamed =
+      db.ClientData().TryEmplace<RenamedTables>(kRenamedTables).first;
   const bool unchanged = settled.At == SeenWrites::Of(db);
   std::unordered_map<std::int64_t, sqlextpp::OwnedValue> packed_through;
   for (const auto& entry : entries) {
     const auto options = MergeColumn::Options::FromJson(entry.Options);
-    const auto& counter = CounterColumn(entry, options);
-    if (!db.HasColumn(entry.Table, counter)) {
+    const auto names =
+        renamed.Find(db, entry.Id,
+                     {
+                         .Table = entry.Table,
+                         .Inline = tables::Merged::InlineColumn(entry.Column),
+                         .Group = options.Group,
+                         .Order = options.Order,
+                     });
+    if (!names) {
+      continue;
+    }
+
+    const auto& counter = CounterColumn(*names, options);
+    if (!db.HasColumn(names->Table, counter)) {
       continue;
     }
 
@@ -101,7 +151,7 @@ void Service::operator()(sqlextpp::Context& ctx,
       continue;
     }
 
-    checkpoints.Record(now, entry.Table, counter);
+    checkpoints.Record(now, names->Table, counter);
     checkpoints.Prune(now - options.Tiers.back().IdleTime);
 
     const auto idle_counter = checkpoints.CounterAt(now - tier.IdleTime);
@@ -113,11 +163,11 @@ void Service::operator()(sqlextpp::Context& ctx,
         tables::Merged{
             db,
             entry.Id,
-            entry.Table,
+            names->Table,
             {
-                .Inline = entry.Inline,
-                .Group = entry.Group,
-                .Order = entry.Order,
+                .Inline = names->Inline,
+                .Group = names->Group,
+                .Order = names->Order,
                 .Counter = counter,
             },
         },

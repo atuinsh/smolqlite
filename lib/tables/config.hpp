@@ -17,9 +17,7 @@ class Config {
   struct Entry {
     std::int64_t Id;
     sqlextpp::Identifier Table;
-    sqlextpp::Identifier Inline;
-    sqlextpp::Identifier Group;
-    sqlextpp::Identifier Order;
+    sqlextpp::Identifier Column;
     std::string Options;
   };
 
@@ -39,7 +37,7 @@ class Config {
                             std::string_view options)
       -> std::optional<std::int64_t>;
 
-  [[nodiscard]] auto Live() const -> std::vector<Entry>;
+  [[nodiscard]] auto All() const -> std::vector<Entry>;
 
  private:
   sqlextpp::Sqlite3 db_;

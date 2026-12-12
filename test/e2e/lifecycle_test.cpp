@@ -234,3 +234,55 @@ TEST_CASE("smolqlite_service packs a merged table, not a copy of its schema") {
   CHECK(db.Eval(std::format("(SELECT body_inline = {} FROM copy)", kPacked)) ==
         "1");
 }
+
+TEST_CASE(
+    "smolqlite_service skips strings and comments that look like a read") {
+  const smolqlite::sqlutils::Db db;
+  db.Exec(R"(
+    CREATE TABLE t (grp NOT NULL, -- _smolqlite_read(1, note, grp, ord),
+                    ord INTEGER NOT NULL /* _smolqlite_read(1, note, grp, ord) */,
+                    note DEFAULT '_smolqlite_read(1, "note", "grp", "ord")',
+                    body, UNIQUE (grp, ord)))");
+  db.Merge("t", {kPackAll});
+  db.Exec("ALTER TABLE t RENAME COLUMN body_inline TO raw");
+  db.Exec(
+      std::format("INSERT INTO t (grp, ord, raw) VALUES ('g', 1, {})", kPacked)
+          .c_str());
+
+  db.Service();
+  CHECK(db.Eval("(SELECT raw FROM t)") == "X''");
+  CHECK(db.Eval(std::format("(SELECT body = {} FROM t)", kPacked)) == "1");
+  CHECK(db.Eval("(SELECT note FROM t)") ==
+        R"('_smolqlite_read(1, "note", "grp", "ord")')");
+}
+
+TEST_CASE(
+    "smolqlite_service packs a rebuilt table that writes its read by hand") {
+  const auto [merged, inline_column, read] =
+      GENERATE(table<std::string, std::string, std::string>({
+          {"t", "raw", "_smolqlite_read(1, raw, grp, ord)"},
+          {"t", "raw", "_SMOLQLITE_READ( 1 ,raw,grp,ord )"},
+          {"t", "raw", "_smolqlite_read(/* 2, note */ 1, [raw], grp, ord)"},
+          {"t2", "body_inline", "_smolqlite_read(1, +body_inline, grp, ord)"},
+      }));
+  CAPTURE(read);
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.Merge("t", {kPackAll});
+  db.Exec(std::format(R"(
+    CREATE TABLE rebuilt (grp NOT NULL, ord INTEGER NOT NULL, {0},
+                          body GENERATED ALWAYS AS ({1}), UNIQUE (grp, ord));
+    DROP TABLE t;
+    ALTER TABLE rebuilt RENAME TO {2};
+    CREATE INDEX _smolqlite_1_inline ON {2} (grp, ord)
+     WHERE {0} COLLATE BINARY >= '' AND {0} IS NOT x'';
+    INSERT INTO {2} (grp, ord, {0}) VALUES ('g', 1, {3}))",
+                      inline_column, read, merged, kPacked)
+              .c_str());
+
+  db.Service();
+  CHECK(db.Eval(std::format("(SELECT {} FROM {})", inline_column, merged)) ==
+        "X''");
+  CHECK(db.Eval(std::format("(SELECT body = {} FROM {})", kPacked, merged)) ==
+        "1");
+}

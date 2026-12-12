@@ -1,9 +1,16 @@
 #include "merged.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <format>
+#include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 #include "smolqlite/chunk.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
@@ -12,6 +19,7 @@
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
+#include "sqlextpp/utils.hpp"
 
 namespace smolqlite::tables {
 
@@ -52,6 +60,118 @@ UPDATE main.{1} INDEXED BY _smolqlite_{0}_inline SET {4} = {6}
  WHERE {2} = ?1 AND {2} = ?1 COLLATE BINARY AND {3} BETWEEN ?2 AND ?3
    AND {5})";
 
+constexpr std::string_view kCurrentNamesSql = R"(
+SELECT merged.name, merged.sql,
+       (SELECT name FROM pragma_index_info(?1, 'main') WHERE seqno = 0),
+       (SELECT name FROM pragma_index_info(?1, 'main') WHERE seqno = 1)
+  FROM main.sqlite_schema AS inline_index
+  JOIN main.sqlite_schema AS merged
+    ON merged.type = 'table' AND merged.name = inline_index.tbl_name
+ WHERE inline_index.type = 'index' AND inline_index.name = ?1)";
+
+constexpr std::string_view kReadFunction = "_smolqlite_read";
+
+constexpr std::string_view kBlanks = " \t\n\f\r";
+
+constexpr unsigned char kFirstNonAsciiByte = 0x80;
+
+enum class TokenKind : std::uint8_t { kWord, kQuoted, kString, kSymbol };
+
+struct Token {
+  TokenKind Kind;
+  std::string Text;
+
+  [[nodiscard]] auto IsName() const -> bool {
+    return Kind == TokenKind::kWord || Kind == TokenKind::kQuoted;
+  }
+
+  [[nodiscard]] auto IsSymbol(char symbol) const -> bool {
+    return Kind == TokenKind::kSymbol && Text == std::string_view{&symbol, 1};
+  }
+};
+
+[[nodiscard]] auto IsWordChar(char character) -> bool {
+  const auto byte = static_cast<unsigned char>(character);
+  return std::isalnum(byte) != 0 || character == '_' || character == '$' ||
+         byte >= kFirstNonAsciiByte;
+}
+
+[[nodiscard]] auto SkipBlanks(std::string_view sql) -> std::string_view {
+  while (true) {
+    sql.remove_prefix(std::min(sql.find_first_not_of(kBlanks), sql.size()));
+    if (sql.starts_with("--")) {
+      sql.remove_prefix(std::min(sql.find('\n'), sql.size()));
+    } else if (sql.starts_with("/*")) {
+      sql.remove_prefix(std::min(sql.find("*/", 2), sql.size() - 2) + 2);
+    } else {
+      return sql;
+    }
+  }
+}
+
+[[nodiscard]] auto TakeQuoted(std::string_view& sql) -> std::string {
+  const char close = sql.front() == '[' ? ']' : sql.front();
+  std::string text;
+  sql.remove_prefix(1);
+  while (true) {
+    const auto end = std::min(sql.find(close), sql.size());
+    text.append(sql.substr(0, end));
+    sql.remove_prefix(std::min(end + 1, sql.size()));
+    if (close == ']' || !sql.starts_with(close)) {
+      return text;
+    }
+
+    text.push_back(close);
+    sql.remove_prefix(1);
+  }
+}
+
+[[nodiscard]] auto Tokenize(std::string_view sql) -> std::vector<Token> {
+  std::vector<Token> tokens;
+  for (sql = SkipBlanks(sql); !sql.empty(); sql = SkipBlanks(sql)) {
+    const char first = sql.front();
+    if (first == '\'') {
+      tokens.push_back({.Kind = TokenKind::kString, .Text = TakeQuoted(sql)});
+    } else if (first == '"' || first == '`' || first == '[') {
+      tokens.push_back({.Kind = TokenKind::kQuoted, .Text = TakeQuoted(sql)});
+    } else if (IsWordChar(first)) {
+      const auto word = sql.substr(
+          0, std::ranges::find_if_not(sql, IsWordChar) - sql.begin());
+      tokens.push_back({.Kind = TokenKind::kWord, .Text = std::string{word}});
+      sql.remove_prefix(word.size());
+    } else {
+      tokens.push_back(
+          {.Kind = TokenKind::kSymbol, .Text = std::string{first}});
+      sql.remove_prefix(1);
+    }
+  }
+
+  return tokens;
+}
+
+[[nodiscard]] auto ReadInlineArgument(std::string_view tableSql,
+                                      std::int64_t configId)
+    -> std::optional<sqlextpp::Identifier> {
+  const auto config_id = std::to_string(configId);
+  const auto is_call = [&config_id](const auto& call) -> bool {
+    const auto& [function, open, number, comma, inline_column, next] = call;
+    return function.IsName() &&
+           sqlextpp::EqualsNoCase(function.Text, kReadFunction) &&
+           open.IsSymbol('(') && number.Kind == TokenKind::kWord &&
+           number.Text == config_id && comma.IsSymbol(',') &&
+           inline_column.IsName() && next.IsSymbol(',');
+  };
+
+  const auto tokens = Tokenize(tableSql);
+  const auto calls = tokens | std::views::adjacent<6>;
+  const auto call = std::ranges::find_if(calls, is_call);
+  if (call == calls.end()) {
+    return std::nullopt;
+  }
+
+  return sqlextpp::Identifier{std::get<4>(*call).Text};
+}
+
 }  // namespace
 
 Merged::Merged(sqlextpp::Sqlite3 db, std::int64_t configId,
@@ -78,6 +198,34 @@ auto Merged::InlineColumn(std::string_view column) -> sqlextpp::Identifier {
 auto Merged::PackablePredicate(const sqlextpp::Identifier& inlineColumn)
     -> std::string {
   return std::format(kPackablePredicate, inlineColumn.Quoted(), kPackedMarker);
+}
+
+auto Merged::CurrentNames(sqlextpp::Sqlite3 db, std::int64_t configId,
+                          Names stored) -> Names {
+  const auto index = std::format("_smolqlite_{}_inline", configId);
+  auto current = db.Prepare(kCurrentNamesSql);
+  auto found = current.Open(index);
+  if (!found.Step()) {
+    return stored;
+  }
+
+  const auto name =
+      [&found](int column,
+               sqlextpp::Identifier& fallback) -> sqlextpp::Identifier {
+    return found.Text(column)
+        .transform([](std::string_view text) -> sqlextpp::Identifier {
+          return sqlextpp::Identifier{std::string{text}};
+        })
+        .value_or(std::move(fallback));
+  };
+
+  return {
+      .Table = name(0, stored.Table),
+      .Inline = ReadInlineArgument(found.Text(1).value_or(""), configId)
+                    .value_or(std::move(stored.Inline)),
+      .Group = name(2, stored.Group),
+      .Order = name(3, stored.Order),
+  };
 }
 
 auto Merged::IdleGroups(const sqlextpp::AnyValue& counter) const
