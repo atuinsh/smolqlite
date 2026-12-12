@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -75,6 +76,30 @@ struct Outcome {
   [[nodiscard]] auto PrimaryCode() const noexcept -> int;
 };
 
+/// A query stepped a row at a time, so other statements can run between its
+/// rows.
+class Cursor final {
+ public:
+  /// The next row, `std::nullopt` once the query is done, or why it failed.
+  [[nodiscard]] auto Next() -> std::expected<std::optional<Row>, Outcome>;
+
+ private:
+  friend class Connection;
+
+  struct Finalize {
+    void operator()(sqlite3_stmt* stmt) const noexcept {
+      sqlite3_finalize(stmt);
+    }
+  };
+
+  Cursor(sqlite3* db, sqlite3_stmt* stmt, TextEncoding encoding) noexcept
+      : db_(db), stmt_(stmt), encoding_(encoding) {}
+
+  sqlite3* db_;
+  std::unique_ptr<sqlite3_stmt, Finalize> stmt_;
+  TextEncoding encoding_;
+};
+
 class Connection final {
  public:
   explicit Connection(const char* path, const char* vfs = nullptr);
@@ -95,6 +120,11 @@ class Connection final {
                          std::span<const Value> params = {},
                          TextEncoding encoding = TextEncoding::kUtf8) const
       -> Outcome;
+
+  /// Prepare one query to step with `Cursor::Next`.
+  [[nodiscard]] auto Query(std::string_view sql,
+                           TextEncoding encoding = TextEncoding::kUtf8) const
+      -> std::expected<Cursor, Outcome>;
 
   /// Run statements that must succeed, calling `Violation` if they do not.
   void Exec(std::string_view sql) const;

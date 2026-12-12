@@ -4,8 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -103,6 +105,21 @@ enum class Conversion : std::uint8_t { kAccepted, kRefused, kInterrupted };
 /// refused it as documented, against the plain table, and both must agree on
 /// the outcome. Methods returning `bool` return `false` when a failure the
 /// options tolerate interrupted them; call `Settle` before going on.
+/// A read of the smolqlite table left open while other statements run.
+struct OpenRead {
+  /// What the rest of the read must return: the rows it began with, each once
+  /// and all of them; each row's value only, once its own connection packed
+  /// rows under it; or anything, once its own connection changed rows.
+  enum class Promise : std::uint8_t { kSnapshot, kValues, kNothing };
+
+  Cursor Rows;
+  /// The rows the read began with, by key.
+  std::map<Row, Row> Expected;
+  /// The keys of the rows it returned so far.
+  std::set<Row> Returned;
+  Promise Held;
+};
+
 class Twin final {
  public:
   struct Options {
@@ -138,6 +155,14 @@ class Twin final {
   /// Copy the database, require the copy to hold the same rows and work, and
   /// sometimes corrupt the copy's chunks to see that reads notice.
   [[nodiscard]] auto Copy(const Connection& db) -> bool;
+  /// Start a read of the smolqlite table and step its first row, so it holds
+  /// the snapshot it began with; `std::nullopt` if it is already done or a
+  /// tolerated fault stopped it.
+  [[nodiscard]] auto BeginRead(const Connection& db) const
+      -> std::optional<OpenRead>;
+  /// Step up to `rows` more rows of `read`; false once it is done or a
+  /// tolerated fault stopped it.
+  [[nodiscard]] auto Advance(OpenRead& read, std::size_t rows) const -> bool;
   /// Move every checkpoint back in time, as if the tables sat idle that long.
   [[nodiscard]] auto Elapse(const Connection& db) const -> bool;
 
@@ -240,6 +265,8 @@ class Twin final {
   [[nodiscard]] auto Render(std::string_view sql, const Names& names,
                             std::size_t body) const -> std::string;
   [[nodiscard]] auto Columns() const -> std::string;
+  /// The columns of `row` that identify it.
+  [[nodiscard]] auto KeyOf(const Row& row) const -> Row;
   [[nodiscard]] auto Ordering() const -> std::string_view;
   [[nodiscard]] auto Dump(const Connection& db, const Names& names) const
       -> std::optional<std::vector<Row>>;

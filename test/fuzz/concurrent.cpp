@@ -1,6 +1,7 @@
 #include <fuzzer/FuzzedDataProvider.h>
 #include <sqlite3.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -20,6 +21,7 @@ using smolqlite::fuzz::Conversion;
 using smolqlite::fuzz::Hazards;
 using smolqlite::fuzz::Journal;
 using smolqlite::fuzz::Memfs;
+using smolqlite::fuzz::OpenRead;
 using smolqlite::fuzz::Outcome;
 using smolqlite::fuzz::Row;
 using smolqlite::fuzz::Schema;
@@ -31,14 +33,23 @@ namespace {
 constexpr std::size_t kConnections = 3;
 constexpr int kMaxFill = 32;
 constexpr int kMaxSteps = 128;
+constexpr std::size_t kMaxAdvance = 8;
 
-/// One connection and the rows it saw when its read transaction began, if
-/// one is open.
+/// One connection, the rows it saw when its read transaction began, if one is
+/// open, and the read it left half done, if any.
 struct Session {
   std::unique_ptr<Connection> Db;
   std::optional<std::vector<Row>> Seen;
+  std::optional<OpenRead> Reading;
 
   void Close(Twin& twin) {
+    if (Reading) {
+      while (twin.Advance(*Reading, kMaxAdvance)) {
+      }
+
+      Reading.reset();
+    }
+
     if (Seen) {
       Seen.reset();
       twin.Settle(*Db);
@@ -67,13 +78,56 @@ void StepInSnapshot(FuzzedDataProvider& fdp, Twin& twin, Session& session) {
   }
 }
 
+void StepWhileReading(FuzzedDataProvider& fdp, Twin& twin, Session& session) {
+  const Connection& db = *session.Db;
+  OpenRead& read = *session.Reading;
+  enum class Kind : std::uint8_t { kAdvance, kRead, kService, kWrite };
+  constexpr std::array kKinds = {
+      Kind::kAdvance, Kind::kAdvance, Kind::kAdvance,
+      Kind::kRead,    Kind::kService, Kind::kWrite,
+  };
+  bool finished = true;
+  switch (kKinds.at(
+      fdp.ConsumeIntegralInRange<std::size_t>(0, kKinds.size() - 1))) {
+    case Kind::kAdvance:
+      if (!twin.Advance(read, fdp.ConsumeIntegralInRange(1UZ, kMaxAdvance))) {
+        session.Reading.reset();
+      }
+      return;
+    case Kind::kRead:
+      finished = twin.Read(db);
+      break;
+    case Kind::kService:
+      read.Held = std::max(read.Held, OpenRead::Promise::kValues);
+      finished = twin.Service(db);
+      break;
+    case Kind::kWrite:
+      read.Held = OpenRead::Promise::kNothing;
+      finished = twin.Write(db);
+      break;
+  }
+
+  if (!finished) {
+    session.Reading.reset();
+    twin.Settle(db);
+  }
+}
+
 void StepOutsideSnapshot(FuzzedDataProvider& fdp, Twin& twin,
                          Session& session) {
   const Connection& db = *session.Db;
-  enum class Kind : std::uint8_t { kBegin, kService, kConvert, kRead, kWrite };
+  enum class Kind : std::uint8_t {
+    kBegin,
+    kService,
+    kConvert,
+    kRead,
+    kHold,
+    kWrite,
+  };
   constexpr std::array kKinds = {
-      Kind::kBegin, Kind::kBegin, Kind::kService, Kind::kConvert, Kind::kRead,
-      Kind::kWrite, Kind::kWrite, Kind::kWrite,   Kind::kWrite,   Kind::kWrite,
+      Kind::kBegin, Kind::kBegin, Kind::kService, Kind::kConvert,
+      Kind::kRead,  Kind::kHold,  Kind::kHold,    Kind::kWrite,
+      Kind::kWrite, Kind::kWrite, Kind::kWrite,   Kind::kWrite,
   };
   bool finished = true;
   switch (kKinds.at(
@@ -93,6 +147,9 @@ void StepOutsideSnapshot(FuzzedDataProvider& fdp, Twin& twin,
       break;
     case Kind::kRead:
       finished = twin.Read(db);
+      break;
+    case Kind::kHold:
+      session.Reading = twin.BeginRead(db);
       break;
     case Kind::kWrite:
       finished = twin.Write(db);
@@ -142,6 +199,8 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
         fdp.ConsumeIntegralInRange<std::size_t>(0, kConnections - 1));
     if (session.Seen) {
       StepInSnapshot(fdp, twin, session);
+    } else if (session.Reading) {
+      StepWhileReading(fdp, twin, session);
     } else {
       StepOutsideSnapshot(fdp, twin, session);
     }

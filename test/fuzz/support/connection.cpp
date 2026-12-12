@@ -9,6 +9,7 @@
 #include <expected>
 #include <format>
 #include <memory>
+#include <optional>
 #include <print>
 #include <ranges>
 #include <span>
@@ -308,6 +309,51 @@ auto Connection::Run(std::string_view sql, std::span<const Value> params,
       .Changes = sqlite3_changes64(db_),
       .Rows = std::move(rows),
   };
+}
+
+auto Connection::Query(std::string_view sql, TextEncoding encoding) const
+    -> std::expected<Cursor, Outcome> {
+  sqlite3_stmt* stmt = nullptr;
+  const char* tail = nullptr;
+  if (const int code = sqlite3_prepare_v2(
+          db_, sql.data(), static_cast<int>(sql.size()), &stmt, &tail);
+      code != SQLITE_OK) {
+    return std::unexpected{Outcome{
+        .Code = code,
+        .Message = sqlite3_errmsg(db_),
+        .Changes = 0,
+        .Rows = {},
+    }};
+  }
+
+  if (tail != sql.data() + sql.size()) {
+    sqlite3_finalize(stmt);
+    Violation("the harness runs one statement at a time", sql);
+  }
+
+  return Cursor{db_, stmt, encoding};
+}
+
+auto Cursor::Next() -> std::expected<std::optional<Row>, Outcome> {
+  const int code = Step(stmt_.get());
+  if (code == SQLITE_DONE) {
+    return std::optional<Row>{};
+  }
+
+  if (code != SQLITE_ROW) {
+    return std::unexpected{Outcome{
+        .Code = code,
+        .Message = sqlite3_errmsg(db_),
+        .Changes = 0,
+        .Rows = {},
+    }};
+  }
+
+  return std::views::iota(0, sqlite3_column_count(stmt_.get())) |
+         std::views::transform([this](int index) -> Value {
+           return Column(stmt_.get(), index, encoding_);
+         }) |
+         std::ranges::to<std::vector>();
 }
 
 void Connection::Exec(std::string_view sql) const {

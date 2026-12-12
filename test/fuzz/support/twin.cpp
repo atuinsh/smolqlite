@@ -1027,6 +1027,11 @@ auto Twin::Columns() const -> std::string {
   return columns + ", {R}";
 }
 
+auto Twin::KeyOf(const Row& row) const -> Row {
+  const auto columns = schema_.Shape == Schema::Layout::kWithoutRowid ? 2 : 1;
+  return row | std::views::take(columns) | std::ranges::to<std::vector>();
+}
+
 auto Twin::Ordering() const -> std::string_view {
   return schema_.Shape == Schema::Layout::kWithoutRowid ? "{g}, {o}"
                                                         : "{g}, {o}, rowid";
@@ -2276,6 +2281,90 @@ auto Twin::Rebuild(const Connection& db, const Names& names) const
   }
 
   return statements;
+}
+
+auto Twin::BeginRead(const Connection& db) const -> std::optional<OpenRead> {
+  const auto rows = Snapshot(db);
+  if (!rows) {
+    return std::nullopt;
+  }
+
+  const std::string sql =
+      Render(std::format("SELECT {} FROM {{t}}", Columns()), Smol(), 0);
+  auto cursor = db.Query(sql, encoding_);
+  if (!cursor) {
+    if (options_.Tolerated(cursor.error())) {
+      return std::nullopt;
+    }
+
+    Violation("a read of a table prepares",
+              std::format("{}\n{}", sql, cursor.error().Message));
+  }
+
+  OpenRead read{
+      .Rows = *std::move(cursor),
+      .Expected = {},
+      .Returned = {},
+      .Held = OpenRead::Promise::kSnapshot,
+  };
+  const Row log_marker = {Text{"log"}};
+  for (const Row& row : *rows | std::views::take_while([&](const Row& row) {
+                          return row != log_marker;
+                        })) {
+    read.Expected.emplace(KeyOf(row), row);
+  }
+
+  if (!Advance(read, 1)) {
+    return std::nullopt;
+  }
+
+  return read;
+}
+
+auto Twin::Advance(OpenRead& read, std::size_t rows) const -> bool {
+  using enum OpenRead::Promise;
+  for (std::size_t stepped = 0; stepped < rows; ++stepped) {
+    auto next = read.Rows.Next();
+    if (!next) {
+      if (read.Held == kNothing || options_.Tolerated(next.error())) {
+        return false;
+      }
+
+      Violation("a held read keeps reading", next.error().Message);
+    }
+
+    if (!*next) {
+      if (read.Held == kSnapshot &&
+          read.Returned.size() != read.Expected.size()) {
+        Violation("a held read returns every row it began with",
+                  std::format("{} of {} rows", read.Returned.size(),
+                              read.Expected.size()));
+      }
+
+      return false;
+    }
+
+    if (read.Held == kNothing) {
+      continue;
+    }
+
+    const Row& row = **next;
+    const Row key = KeyOf(row);
+    const auto expected = read.Expected.find(key);
+    if (expected == read.Expected.end() || expected->second != row) {
+      Violation("a held read returns each row as it began",
+                Mismatch(std::span{&row, 1},
+                         expected == read.Expected.end()
+                             ? std::span<const Row>{}
+                             : std::span{&expected->second, 1}));
+    }
+
+    if (!read.Returned.insert(key).second && read.Held == kSnapshot) {
+      Violation("a held read returns each row once", Literal(std::span{&key, 1}));
+    }
+  }
+
+  return true;
 }
 
 auto Twin::Copy(const Connection& db) -> bool {
