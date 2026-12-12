@@ -39,6 +39,8 @@ class Chunks {
 
   [[nodiscard]] auto Name() const -> std::string;
 
+  [[nodiscard]] auto Exists() const -> bool;
+
   [[nodiscard]] auto Data(std::int64_t chunkId) const
       -> sqlextpp::Select<std::span<const std::byte>>;
 

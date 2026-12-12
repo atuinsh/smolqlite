@@ -92,6 +92,20 @@ auto ChunkCache::Of(sqlextpp::Sqlite3 db, std::int64_t configId)
       .first->second;
 }
 
+auto ChunkCache::TryOf(sqlextpp::Sqlite3 db, std::int64_t configId)
+    -> ChunkCache* {
+  auto& caches = db.ClientData().TryEmplace<ChunkCaches>(kChunkCaches).first;
+  if (const auto cache = caches.find(configId); cache != caches.end()) {
+    return &cache->second;
+  }
+
+  if (!tables::Chunks{db, configId}.Exists()) {
+    return nullptr;
+  }
+
+  return &caches.try_emplace(configId, db, configId).first->second;
+}
+
 auto ChunkCache::Find(const sqlextpp::AnyValue& group, std::int64_t ord)
     -> std::optional<Chunk::Row> {
   Refresh();
