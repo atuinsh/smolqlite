@@ -2,10 +2,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -15,9 +15,13 @@
 #include "algos.hpp"
 #include "chunk.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
-#include "sqlextpp/sql3/storage_class.hpp"
-#include "sqlextpp/sql3/string.hpp"
-#include "tables/tables.hpp"
+#include "sqlextpp/sql3/select.hpp"
+#include "tables/chunks.hpp"
+#include "tables/merged.hpp"
+
+namespace sqlextpp {
+enum class StorageClass : std::uint8_t;
+}  // namespace sqlextpp
 
 namespace smolqlite {
 

@@ -1,17 +1,25 @@
 #ifndef SMOLQLITE_FXNS_COLUMN_HPP
 #define SMOLQLITE_FXNS_COLUMN_HPP
 
+#include <array>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <format>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/schema.hpp"
+
+namespace sqlextpp {
+struct Context;
+}  // namespace sqlextpp
 
 namespace smolqlite::fxns {
 

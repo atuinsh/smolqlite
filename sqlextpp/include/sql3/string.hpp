@@ -3,16 +3,12 @@
 
 #include <sqlite3ext.h>
 
-#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <initializer_list>
 #include <span>
 #include <string_view>
 #include <utility>
-
-#include "sqlextpp/sql3/memory.hpp"
 
 namespace sqlextpp {
 

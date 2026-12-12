@@ -3,13 +3,18 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
 #include "chunk.hpp"
 #include "compressors/zstd.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
-#include "sqlextpp/sql3/string.hpp"
-#include "tables/tables.hpp"
+#include "tables/chunks.hpp"
+#include "tables/merged.hpp"
+
+namespace sqlextpp {
+enum class TextEncoding : std::uint8_t;
+}  // namespace sqlextpp
 
 namespace smolqlite {
 

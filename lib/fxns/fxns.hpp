@@ -4,6 +4,7 @@
 #include "column.hpp"
 #include "priv/read.hpp"
 #include "service.hpp"
+#include "sqlextpp/functions.hpp"
 #include "version.hpp"
 
 namespace smolqlite {

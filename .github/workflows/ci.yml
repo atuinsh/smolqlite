@@ -16,6 +16,7 @@ concurrency:
 env:
   BAZEL_REMOTE_VERSION: "2.6.4"
   BUCK2_VERSION: "2026-12-01"
+  IWYU_VERSION: "0.27"
   # Must match [llvm] version in .buckconfig.
   LLVM_VERSION: "23"
 
@@ -109,12 +110,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/iwyu
       - uses: ./.github/actions/cache
         with:
           key: lint
       - run: buck2 bxl //bzl/lint.bxl:format
       - if: ${{ !cancelled() }}
         run: buck2 bxl //bzl/lint.bxl:tidy
+      - if: ${{ !cancelled() }}
+        run: buck2 bxl //bzl/lint.bxl:iwyu
 
   coverage:
     needs: changes

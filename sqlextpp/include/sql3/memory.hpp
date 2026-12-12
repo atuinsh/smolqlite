@@ -2,11 +2,13 @@
 #define SQLEXTPP_SQL3_MEMORY_HPP
 
 #include <sqlite3ext.h>
+
 #include <cstddef>
+#include <expected>
 #include <memory>
 #include <new>
 #include <type_traits>
-#include <utility>
+
 #include "sqlextpp/math.hpp"
 
 SQLITE_EXTENSION_INIT3

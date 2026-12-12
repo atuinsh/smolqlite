@@ -9,6 +9,7 @@
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/extension.hpp"
 #include "sqlextpp/functions.hpp"
+#include "sqlextpp/sql3/client_data.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
 SQLITE_EXTENSION_INIT3

@@ -1,10 +1,11 @@
 """Lints over the repo's C and C++ sources.
 
     buck2 bxl //bzl/lint.bxl:tidy
+    buck2 bxl //bzl/lint.bxl:iwyu
     buck2 bxl //bzl/lint.bxl:format
     buck2 bxl //bzl/lint.bxl:format -- --targets //some/package/...
 
-Both default to every target in the repo and cache results per file, so a rerun checks only what
+All default to every target in the repo and cache results per file, so a rerun checks only what
 changed. `format` checks and does not rewrite; to format in bulk, from the repo root:
 
     buck2 run 'toolchains//:llvm[clang-format]' -- -i \\
@@ -58,6 +59,40 @@ tidy = bxl_main(
   impl = _tidy_impl,
   cli_args = {"targets": _TARGETS},
   doc = "Run clang-tidy on every source and header of the targets.",
+)
+
+def _iwyu_impl(ctx: bxl.Context):
+  llvm = ctx.analysis(ctx.configured_targets("toolchains//:llvm", modifiers = ctx.modifiers))
+  iwyu = llvm.providers()[DefaultInfo].sub_targets["include-what-you-use"][RunInfo]
+
+  targets = ctx.configured_targets(ctx.cli_args.targets, modifiers = ctx.modifiers)
+  compiles = {}
+  for result in ctx.analysis(targets).values():
+    db = result.providers().get(CxxCompilationDbInfo)
+    if db:
+      for cc in db.info.values():
+        compiles.setdefault(ctx.fs.project_rel_path(cc.src), cc)
+
+  actions = ctx.bxl_actions().actions
+  checked = []
+  for path, cc in compiles.items():
+    ok = actions.declare_output(path + ".iwyu")
+    actions.run(
+      cmd_args(
+        "/bin/sh", "-c", 'out="$1"; shift; "$@" && : >"$out"', "include-what-you-use",
+        ok.as_output(), iwyu, "-Xiwyu", "--error", cc.cxx_compile_cmd.argsfile.cmd_form, cc.args,
+      ),
+      category = "iwyu",
+      identifier = path,
+      allow_cache_upload = True,
+    )
+    checked.append(ok)
+  ctx.output.ensure_multiple(checked)
+
+iwyu = bxl_main(
+  impl = _iwyu_impl,
+  cli_args = {"targets": _TARGETS},
+  doc = "Fail on any source or header of the targets that include-what-you-use would change.",
 )
 
 def _format_impl(ctx: bxl.Context):

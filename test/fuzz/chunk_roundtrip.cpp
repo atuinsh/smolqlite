@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <format>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,8 +15,10 @@
 #include <vector>
 
 #include "fuzz/connection.hpp"
+#include "smolqlite/buffer.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/compressors/zstd.hpp"
+#include "sqlextpp/sql3/storage_class.hpp"
 #include "sqlextpp/sql3/string.hpp"
 
 namespace {

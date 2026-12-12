@@ -2,10 +2,14 @@
 
 #include <sqlite3ext.h>
 
+#include <expected>
 #include <functional>
+#include <memory>
 #include <new>
 #include <stdexcept>
+#include <string>
 #include <string_view>
+#include <tuple>
 
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/memory.hpp"

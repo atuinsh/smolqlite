@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <memory>
 #include <span>
-#include <stdexcept>
 
 #include "compressors.hpp"
 
@@ -33,6 +32,7 @@ struct ZstdCompressor {
       -> std::span<std::byte>;
 
  private:
+  // IWYU pragma: no_forward_declare smolqlite::ZstdCompressor::Free
   struct Free {
     void operator()(ZSTD_CCtx_s* ctx) const noexcept;
     void operator()(ZSTD_DCtx_s* ctx) const noexcept;

@@ -2,6 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <memory>
+#include <string_view>
 
 #include "fuzz/connection.hpp"
 #include "fuzz/memfs.hpp"

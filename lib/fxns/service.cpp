@@ -2,14 +2,25 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
+#include <ratio>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
-#include "../packer.hpp"
-#include "../tables/tables.hpp"
 #include "column.hpp"
+#include "smolqlite/packer.hpp"
+#include "smolqlite/tables/checkpoints.hpp"
+#include "smolqlite/tables/chunks.hpp"
+#include "smolqlite/tables/config.hpp"
+#include "smolqlite/tables/merged.hpp"
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/sql3/context.hpp"
 #include "sqlextpp/sql3/db_config.hpp"
 #include "sqlextpp/sql3/db_config_override_scope.hpp"
+#include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/sql3/transaction.hpp"
 

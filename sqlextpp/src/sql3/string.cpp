@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
-#include <initializer_list>
+#include <iterator>
 #include <numeric>
 #include <ranges>
 #include <span>

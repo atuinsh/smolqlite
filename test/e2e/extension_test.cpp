@@ -1,5 +1,8 @@
 #include <catch2/catch_amalgamated.hpp>
 
+#include <string>
+#include <string_view>
+
 #include "sqlutils/db.hpp"
 
 TEST_CASE("loading registers every function with its arity") {

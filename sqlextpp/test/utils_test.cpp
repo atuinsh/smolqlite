@@ -1,6 +1,7 @@
 #include <catch2/catch_amalgamated.hpp>
 
 #include <string_view>
+#include <tuple>
 
 #include "sqlextpp/utils.hpp"
 

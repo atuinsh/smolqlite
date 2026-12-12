@@ -1,5 +1,8 @@
 #include "smolqlite.hpp"
-#include "sqlextpp/sqlextpp.hpp"
+
+#include <sqlite3ext.h>
+
+#include "sqlextpp/macros.hpp"
 
 SQLITE_EXTENSION_INIT1
 

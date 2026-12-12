@@ -1,6 +1,8 @@
 #include <catch2/catch_amalgamated.hpp>
 
+#include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 #include "sqlextpp/sql3/sqlite3.hpp"

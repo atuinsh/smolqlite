@@ -12,7 +12,9 @@
 
 #include "smolqlite/fxns/column.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
+#include "sqlextpp/testing/db.hpp"
 #include "sqlutils/zstd.hpp"
 
 namespace smolqlite::sqlutils {

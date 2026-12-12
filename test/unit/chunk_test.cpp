@@ -4,7 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <span>
+#include <string>
 #include <variant>
 
 #include "smolqlite/buffer.hpp"

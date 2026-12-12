@@ -1,0 +1,25 @@
+name: include-what-you-use
+description: Build include-what-you-use at the version the workflow's env names, against its LLVM.
+
+runs:
+  using: composite
+  steps:
+    - name: Build include-what-you-use
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" != Linux ]; then
+          echo "no include-what-you-use build for $RUNNER_OS" >&2
+          exit 1
+        fi
+        sudo apt-get install -y --no-install-recommends \
+          cmake ninja-build "llvm-$LLVM_VERSION-dev" "libclang-$LLVM_VERSION-dev"
+        cd "$RUNNER_TEMP"
+        curl -fsSL -o iwyu.tar.gz \
+          "https://include-what-you-use.org/downloads/include-what-you-use-$IWYU_VERSION.src.tar.gz"
+        echo "f6871eeea7dc9741cd00aae546d7514abe84b91ca3d1f096f15095e6ac14875f  iwyu.tar.gz" |
+          sha256sum --check --strict
+        tar xzf iwyu.tar.gz
+        cmake -S include-what-you-use -B iwyu-build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="/usr/lib/llvm-$LLVM_VERSION"
+        cmake --build iwyu-build
+        sudo cmake --install iwyu-build

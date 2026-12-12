@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-#include "../chunk.hpp"
+#include "smolqlite/chunk.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"

@@ -3,11 +3,15 @@
 #include <sqlite3ext.h>
 
 #include <cstdint>
+#include <memory>
+#include <string>
 #include <string_view>
 
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/macros.hpp"
+#include "sqlextpp/sql3/client_data.hpp"
 #include "sqlextpp/sql3/memory.hpp"
+#include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/testing/db.hpp"
 

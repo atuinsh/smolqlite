@@ -2,6 +2,7 @@
 #define SQLEXTPP_UTILS_HPP
 
 #include <algorithm>
+#include <functional>
 #include <string_view>
 
 namespace sqlextpp {

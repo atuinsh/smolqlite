@@ -13,7 +13,10 @@
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
-#include "sqlextpp/sql3/storage_class.hpp"
+
+namespace sqlextpp {
+enum class StorageClass : std::uint8_t;
+}  // namespace sqlextpp
 
 namespace smolqlite::tables {
 

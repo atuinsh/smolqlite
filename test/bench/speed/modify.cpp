@@ -6,10 +6,14 @@
 #include <format>
 #include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "dataset.hpp"
+#include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/transaction.hpp"
 #include "tiers/tiers.hpp"
 

@@ -16,12 +16,16 @@
 #include <variant>
 #include <vector>
 
-#include "../../algos.hpp"
-#include "../../chunk.hpp"
-#include "../../compressors/zstd.hpp"
-#include "../../lru_cache.hpp"
-#include "../../tables/tables.hpp"
-#include "../column.hpp"
+#include "smolqlite/algos.hpp"
+#include "smolqlite/chunk.hpp"
+#include "smolqlite/compressors/zstd.hpp"
+#include "smolqlite/fxns/column.hpp"
+#include "smolqlite/lru_cache.hpp"
+#include "smolqlite/tables/chunks.hpp"
+#include "smolqlite/tables/config.hpp"
+#include "sqlextpp/sql3/client_data.hpp"
+#include "sqlextpp/sql3/context.hpp"
+#include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
 

@@ -14,6 +14,11 @@ llvm(
   name = "llvm",
   clang_format_config = "root//:.clang-format",
   clang_tidy_config = "root//:.clang-tidy",
+  iwyu_mapping_file = "root//:.iwyu.imp",
+  iwyu_root = read_root_config("iwyu", "root") or select({
+    "config//os:linux": "/usr/local",
+    "config//os:macos": "/opt/homebrew/opt/include-what-you-use",
+  }),
   root = read_root_config("llvm", "root") or select({
     "config//os:linux": "/usr/lib/llvm-" + _LLVM_VERSION,
     "config//os:macos": "/opt/homebrew/opt/llvm@" + _LLVM_VERSION,
@@ -32,7 +37,11 @@ llvm(
   for name, cmplog in [("afl", False), ("afl_cmplog", True)]
 ]
 
+export_file(name = "check_iwyu_version.sh")
+
 export_file(name = "check_llvm_version.sh")
+
+export_file(name = "iwyu.py")
 
 _WARNINGS = [
   "-Wall",

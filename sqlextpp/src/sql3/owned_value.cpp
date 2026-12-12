@@ -1,6 +1,5 @@
 #include "sqlextpp/sql3/owned_value.hpp"
 
-#include <concepts>
 #include <cstddef>
 #include <ranges>
 #include <span>

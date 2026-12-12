@@ -16,12 +16,14 @@
 #include <type_traits>
 #include <utility>
 
-#include "sqlextpp/sql3/storage_class.hpp"
 #include "sqlextpp/sql3/string.hpp"
+
+SQLITE_EXTENSION_INIT3
 
 namespace sqlextpp {
 
 struct Statement;
+enum class StorageClass : std::uint8_t;
 
 namespace exception {
 

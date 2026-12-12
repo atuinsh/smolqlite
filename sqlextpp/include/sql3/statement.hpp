@@ -2,8 +2,8 @@
 #define SQLEXTPP_SQL3_STATEMENT_HPP
 
 #include <sqlite3ext.h>
+
 #include <cstddef>
-#include <iterator>
 #include <ranges>
 #include <string_view>
 
