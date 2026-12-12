@@ -277,11 +277,6 @@ enum class Orders : std::uint8_t {
 }
 
 /// Whether smolqlite refused a mistyped row that the plain table skipped.
-///
-/// Once a table has a generated column, sqlite type-checks a STRICT row before
-/// it looks for conflicts, so an OR IGNORE or DO NOTHING write of a mistyped
-/// value at a taken key fails on the merged table and is skipped on the plain
-/// one.
 [[nodiscard]] auto IsEarlyTypeCheck(const Outcome& smol, const Outcome& plain)
     -> bool {
   return smol.Code == SQLITE_CONSTRAINT_DATATYPE && plain.Ok() &&
