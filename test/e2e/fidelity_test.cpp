@@ -18,6 +18,7 @@ constexpr smolqlite::sqlutils::Db::Tier kPackAll = {
 };
 
 constexpr int kRepeats = 64;
+constexpr std::string_view kPacked = "printf('%.64c', 'p')";
 
 }  // namespace
 
@@ -25,12 +26,13 @@ TEST_CASE(
     "smolqlite refuses an x'' write that would read back a packed value") {
   const auto [setup, write,
               body] = GENERATE(table<std::string, std::string, std::string>({
-      {"", "UPDATE t SET body_inline = x'' WHERE ord = 1", "'packed'"},
-      {"", "UPDATE t SET body_inline = body_inline", "'packed'"},
+      {"", "UPDATE t SET body_inline = x'' WHERE ord = 1",
+       std::string{kPacked}},
+      {"", "UPDATE t SET body_inline = body_inline", std::string{kPacked}},
       {"",
        "INSERT OR REPLACE INTO t (grp, ord, body_inline) "
        "VALUES ('g', 1, x'')",
-       "'packed'"},
+       std::string{kPacked}},
       {"UPDATE t SET body_inline = 'new' WHERE ord = 1",
        "UPDATE t SET body_inline = x'' WHERE ord = 1", "'new'"},
       {"DELETE FROM t WHERE ord = 1",
@@ -42,7 +44,9 @@ TEST_CASE(
   CAPTURE(setup, write);
   const smolqlite::sqlutils::Db db;
   db.CreateTable("t");
-  db.Exec("INSERT INTO t (grp, ord, body) VALUES ('g', 1, 'packed')");
+  db.Exec(
+      std::format("INSERT INTO t (grp, ord, body) VALUES ('g', 1, {})", kPacked)
+          .c_str());
   db.Merge("t", {kPackAll});
   db.Service();
   REQUIRE(db.Eval("(SELECT body_inline FROM t)") == "X''");
@@ -52,7 +56,8 @@ TEST_CASE(
 
   CHECK_THROWS_WITH(db.Exec(write.c_str()),
                     "smolqlite: cannot write x'' over a packed value");
-  CHECK(db.Eval("(SELECT body FROM t WHERE ord = 1)") == body);
+  CHECK(db.Eval(std::format("(SELECT body FROM t WHERE ord = 1) IS {}",
+                            body)) == "1");
 }
 
 TEST_CASE("smolqlite refuses moving x'' onto a packed rowid order") {
@@ -63,7 +68,9 @@ TEST_CASE("smolqlite refuses moving x'' onto a packed rowid order") {
   db.Exec(
       "CREATE TABLE t (grp TEXT NOT NULL, ord INTEGER PRIMARY KEY, body, "
       "UNIQUE (grp, ord))");
-  db.Exec("INSERT INTO t (grp, ord, body) VALUES ('g', 1, 'packed')");
+  db.Exec(
+      std::format("INSERT INTO t (grp, ord, body) VALUES ('g', 1, {})", kPacked)
+          .c_str());
   db.Merge("t", {kPackAll});
   db.Service();
   db.Exec("DELETE FROM t WHERE ord = 1");
@@ -78,8 +85,8 @@ TEST_CASE("x'' reads back as x'' at a key no chunk holds") {
   const smolqlite::sqlutils::Db db;
   db.CreateTable("t");
   db.Exec(
-      "INSERT INTO t (grp, ord, body) VALUES ('g', 1, 'a'), ('g', 2, NULL), "
-      "('g', 3, 'c')");
+      "INSERT INTO t (grp, ord, body) VALUES ('g', 1, printf('%.64c', 'a')), "
+      "('g', 2, NULL), ('g', 3, printf('%.64c', 'c'))");
   db.Merge("t", {kPackAll});
   db.Service();
   REQUIRE(db.Eval("(SELECT group_concat(first_ord || '-' || last_ord) FROM "
@@ -112,13 +119,15 @@ TEST_CASE("a packed row keeps its value through an update that keeps its key") {
   CAPTURE(write);
   const smolqlite::sqlutils::Db db;
   db.CreateTable("t");
-  db.Exec("INSERT INTO t (grp, ord, body) VALUES ('g', 1, 'packed')");
+  db.Exec(
+      std::format("INSERT INTO t (grp, ord, body) VALUES ('g', 1, {})", kPacked)
+          .c_str());
   db.Merge("t", {kPackAll});
   db.Service();
   REQUIRE(db.Eval("(SELECT body_inline FROM t)") == "X''");
 
   db.Exec(write.c_str());
-  CHECK(db.Eval("(SELECT body FROM t)") == "'packed'");
+  CHECK(db.Eval(std::format("(SELECT body FROM t) IS {}", kPacked)) == "1");
 }
 
 TEST_CASE("a merged body keeps the bytes of ill-formed UTF-16 text") {

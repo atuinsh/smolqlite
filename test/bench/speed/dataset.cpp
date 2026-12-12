@@ -84,8 +84,8 @@ auto Dataset::Packed(const Source& source, const sqlutils::Db::Tier& tier)
 
   dataset = std::make_unique<const Dataset>(source, tier);
   dataset->Pack();
-  if (dataset->Unpacked() != 0) {
-    throw std::logic_error{"smolqlite_service left rows unpacked"};
+  if (dataset->PackAgain() != 0) {
+    throw std::logic_error{"smolqlite_service left rows a second pass packed"};
   }
   if (const auto mismatch = dataset->Mismatches()) {
     throw std::logic_error{*mismatch};
@@ -117,6 +117,12 @@ auto Dataset::Rows(std::int64_t grp) const -> std::vector<Row> {
 
 auto Dataset::Unpacked() const -> std::int64_t {
   return db_.Int("SELECT count(*) FROM smolqlite WHERE body_inline IS NOT x''");
+}
+
+auto Dataset::PackAgain() const -> std::int64_t {
+  const std::int64_t unpacked = Unpacked();
+  Pack();
+  return unpacked - Unpacked();
 }
 
 auto Dataset::Mismatches() const -> std::optional<std::string> {

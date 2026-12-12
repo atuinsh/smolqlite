@@ -59,8 +59,8 @@ void ServiceNewGroup(benchmark::State& state, const Source& source) {
     serviced = true;
   }
 
-  if (dataset->Unpacked() != 0) {
-    throw std::logic_error{"smolqlite_service left rows unpacked"};
+  if (dataset->PackAgain() != 0) {
+    throw std::logic_error{"smolqlite_service left rows a second pass packed"};
   }
 }
 
