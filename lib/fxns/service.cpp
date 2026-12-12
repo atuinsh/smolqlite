@@ -6,16 +6,20 @@
 #include <ratio>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "column.hpp"
 #include "smolqlite/packer.hpp"
+#include "smolqlite/seen_writes.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/config.hpp"
 #include "smolqlite/tables/merged.hpp"
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/sql3/client_data.hpp"
 #include "sqlextpp/sql3/context.hpp"
 #include "sqlextpp/sql3/db_config.hpp"
 #include "sqlextpp/sql3/db_config_override_scope.hpp"
@@ -26,12 +30,23 @@
 
 namespace smolqlite::fxns {
 
+namespace {
+
+constexpr auto kSettledTables = "smolqlite_settled_tables";
+
+struct SettledTables {
+  std::optional<SeenWrites> At;
+  std::unordered_map<std::int64_t, sqlextpp::OwnedValue> PackedThrough;
+};
+
+}  // namespace
+
 void Service::operator()(sqlextpp::Context& ctx,
                          std::uint16_t timeoutMs) const {
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::milliseconds{timeoutMs};
 
-  const auto db = ctx.Db();
+  auto db = ctx.Db();
   if (const auto writer = db.ActiveWriter()) {
     throw sqlextpp::exception::WriteInProgress{kName, *writer};
   }
@@ -49,18 +64,30 @@ void Service::operator()(sqlextpp::Context& ctx,
       db, sqlextpp::db_config::kEnableTrigger, false};
   sqlextpp::Transaction transaction{db};
 
-  for (const auto& entry : config.All()) {
+  const auto entries = config.All();
+  auto& settled =
+      db.ClientData().TryEmplace<SettledTables>(kSettledTables).first;
+  const bool unchanged = settled.At == SeenWrites::Of(db);
+  std::unordered_map<std::int64_t, sqlextpp::OwnedValue> packed_through;
+  for (const auto& entry : entries) {
     auto inline_column = tables::Merged::InlineColumn(entry.Column);
     if (!db.HasColumn(entry.Table, inline_column)) {
       continue;
     }
 
     const auto options = MergeColumn::Options::FromJson(entry.Options);
+    const auto& tier = options.Tiers.front();
     tables::Checkpoints checkpoints{db, entry.Id};
+    if (const auto packed = settled.PackedThrough.find(entry.Id);
+        unchanged && packed != settled.PackedThrough.end() &&
+        checkpoints.CounterAt(now - tier.IdleTime) == packed->second) {
+      packed_through.insert(*packed);
+      continue;
+    }
+
     checkpoints.Record(now, entry.Table, options.Counter);
     checkpoints.Prune(now - options.Tiers.back().IdleTime);
 
-    const auto& tier = options.Tiers.front();
     const auto idle_counter = checkpoints.CounterAt(now - tier.IdleTime);
     if (!idle_counter) {
       continue;
@@ -86,10 +113,19 @@ void Service::operator()(sqlextpp::Context& ctx,
             .Encoding = encoding,
         },
     };
-    packer.PackIdleGroups(idle_counter->View());
+    if (packer.PackIdleGroups(idle_counter->View()) ==
+        Packer::Pass::kFinished) {
+      packed_through.emplace(entry.Id, *idle_counter);
+    }
   }
 
   std::move(transaction).Commit();
+  if (db.IsAutocommit()) {
+    settled = {
+        .At = SeenWrites::Of(db),
+        .PackedThrough = std::move(packed_through),
+    };
+  }
 }
 
 }  // namespace smolqlite::fxns

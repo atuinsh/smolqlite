@@ -129,12 +129,11 @@ Packer::Packer(tables::Merged merged, tables::Chunks chunks,
       encoding_(options.Encoding),
       zstd_(options.Level) {}
 
-void Packer::PackIdleGroups(const sqlextpp::AnyValue& counter) {
-  for (const auto& group : merged_.IdleGroups(counter)) {
-    if (!PackGroup(group)) {
-      return;
-    }
-  }
+auto Packer::PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass {
+  return std::ranges::all_of(merged_.IdleGroups(counter),
+                             std::bind_front(&Packer::PackGroup, this))
+             ? Pass::kFinished
+             : Pass::kOutOfTime;
 }
 
 auto Packer::PackGroup(const sqlextpp::AnyValue& group) -> bool {

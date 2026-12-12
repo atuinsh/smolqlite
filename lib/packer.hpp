@@ -20,6 +20,8 @@ namespace smolqlite {
 
 class Packer {
  public:
+  enum class Pass : std::uint8_t { kFinished, kOutOfTime };
+
   struct Options {
     std::size_t ChunkSizeBytes;
     int Level;
@@ -29,7 +31,7 @@ class Packer {
 
   Packer(tables::Merged merged, tables::Chunks chunks, const Options& options);
 
-  void PackIdleGroups(const sqlextpp::AnyValue& counter);
+  [[nodiscard]] auto PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass;
 
  private:
   [[nodiscard]] auto PackGroup(const sqlextpp::AnyValue& group) -> bool;
