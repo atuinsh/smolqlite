@@ -1,10 +1,12 @@
 #include "config.hpp"
 
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "sqlextpp/sql3/identifier.hpp"
@@ -39,8 +41,53 @@ INSERT INTO main._smolqlite_config(tbl, col, options, format)
 VALUES (?1, ?2, ?3, 1)
 RETURNING id)";
 
-constexpr std::string_view kAllSql =
-    "SELECT id, tbl, col, options FROM main._smolqlite_config";
+constexpr std::string_view kLiveSql = R"(
+SELECT config.id, merged.name, merged.sql, config.options
+  FROM main._smolqlite_config AS config
+  JOIN main.sqlite_schema AS inline_index
+    ON inline_index.type = 'index'
+   AND inline_index.name = format('_smolqlite_%d_inline', config.id)
+  JOIN main.sqlite_schema AS merged
+    ON merged.type = 'table' AND merged.name = inline_index.tbl_name)";
+
+constexpr std::string_view kEscapedQuote = R"("")";
+
+class ReadArguments {
+ public:
+  ReadArguments(std::string_view sql, std::int64_t configId) {
+    const auto call = std::format("_smolqlite_read({}, ", configId);
+    if (const auto found = sql.find(call); found != std::string_view::npos) {
+      rest_ = sql.substr(found + call.size());
+    }
+  }
+
+  [[nodiscard]] auto Next(std::string_view delimiter)
+      -> std::optional<sqlextpp::Identifier> {
+    const auto sql = std::exchange(rest_, std::string_view{});
+    if (!sql.starts_with('"')) {
+      return std::nullopt;
+    }
+
+    auto close = sql.find('"', 1);
+    while (close != std::string_view::npos &&
+           sql.substr(close + 1).starts_with('"')) {
+      close = sql.find('"', close + 2);
+    }
+
+    if (close == std::string_view::npos ||
+        !sql.substr(close + 1).starts_with(delimiter)) {
+      return std::nullopt;
+    }
+
+    rest_ = sql.substr(close + 1 + delimiter.size());
+    return sqlextpp::Identifier{
+        sql.substr(1, close - 1) | std::views::split(kEscapedQuote) |
+        std::views::join_with('"') | std::ranges::to<std::string>()};
+  }
+
+ private:
+  std::string_view rest_;
+};
 
 }  // namespace
 
@@ -90,20 +137,29 @@ auto Config::Insert(std::string_view table, std::string_view column,
   return inserted.Int(0);
 }
 
-auto Config::All() const -> std::vector<Entry> {
-  auto all = db_.Prepare(kAllSql);
-  return all.Open() |
-         std::views::transform([](const sqlextpp::Cursor& row) -> Entry {
-           return {
-               .Id = row.Int(0),
-               .Table =
-                   sqlextpp::Identifier{std::string{row.Text(1).value_or("")}},
-               .Column =
-                   sqlextpp::Identifier{std::string{row.Text(2).value_or("")}},
-               .Options = std::string{row.Text(3).value_or("")},
-           };
-         }) |
-         std::ranges::to<std::vector>();
+auto Config::Live() const -> std::vector<Entry> {
+  auto live = db_.Prepare(kLiveSql);
+  std::vector<Entry> entries;
+  for (const sqlextpp::Cursor& row : live.Open()) {
+    ReadArguments arguments{row.Text(2).value_or(""), row.Int(0)};
+    auto inline_column = arguments.Next(", ");
+    auto group = arguments.Next(", ");
+    auto order = arguments.Next(")");
+    if (!inline_column || !group || !order) {
+      continue;
+    }
+
+    entries.push_back({
+        .Id = row.Int(0),
+        .Table = sqlextpp::Identifier{std::string{row.Text(1).value_or("")}},
+        .Inline = *std::move(inline_column),
+        .Group = *std::move(group),
+        .Order = *std::move(order),
+        .Options = std::string{row.Text(3).value_or("")},
+    });
+  }
+
+  return entries;
 }
 
 }  // namespace smolqlite::tables

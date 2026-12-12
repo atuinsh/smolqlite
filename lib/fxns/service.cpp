@@ -28,6 +28,7 @@
 #include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/sql3/transaction.hpp"
+#include "sqlextpp/utils.hpp"
 
 namespace smolqlite::fxns {
 
@@ -39,6 +40,20 @@ struct SettledTables {
   std::optional<SeenWrites> At;
   std::unordered_map<std::int64_t, sqlextpp::OwnedValue> PackedThrough;
 };
+
+[[nodiscard]] auto CounterColumn(const tables::Config::Entry& entry,
+                                 const MergeColumn::Options& options)
+    -> const sqlextpp::Identifier& {
+  if (sqlextpp::EqualsNoCase(options.Counter, options.Group)) {
+    return entry.Group;
+  }
+
+  if (sqlextpp::EqualsNoCase(options.Counter, options.Order)) {
+    return entry.Order;
+  }
+
+  return options.Counter;
+}
 
 }  // namespace
 
@@ -65,18 +80,18 @@ void Service::operator()(sqlextpp::Context& ctx,
       db, sqlextpp::db_config::kEnableTrigger, false};
   sqlextpp::Transaction transaction{db};
 
-  const auto entries = config.All();
+  const auto entries = config.Live();
   auto& settled =
       db.ClientData().TryEmplace<SettledTables>(kSettledTables).first;
   const bool unchanged = settled.At == SeenWrites::Of(db);
   std::unordered_map<std::int64_t, sqlextpp::OwnedValue> packed_through;
   for (const auto& entry : entries) {
-    auto inline_column = tables::Merged::InlineColumn(entry.Column);
-    if (!db.HasColumn(entry.Table, inline_column)) {
+    const auto options = MergeColumn::Options::FromJson(entry.Options);
+    const auto& counter = CounterColumn(entry, options);
+    if (!db.HasColumn(entry.Table, counter)) {
       continue;
     }
 
-    const auto options = MergeColumn::Options::FromJson(entry.Options);
     const auto& tier = options.Tiers.front();
     tables::Checkpoints checkpoints{db, entry.Id};
     if (const auto packed = settled.PackedThrough.find(entry.Id);
@@ -86,7 +101,7 @@ void Service::operator()(sqlextpp::Context& ctx,
       continue;
     }
 
-    checkpoints.Record(now, entry.Table, options.Counter);
+    checkpoints.Record(now, entry.Table, counter);
     checkpoints.Prune(now - options.Tiers.back().IdleTime);
 
     const auto idle_counter = checkpoints.CounterAt(now - tier.IdleTime);
@@ -100,10 +115,10 @@ void Service::operator()(sqlextpp::Context& ctx,
             entry.Id,
             entry.Table,
             {
-                .Inline = std::move(inline_column),
-                .Group = options.Group,
-                .Order = options.Order,
-                .Counter = options.Counter,
+                .Inline = entry.Inline,
+                .Group = entry.Group,
+                .Order = entry.Order,
+                .Counter = counter,
             },
         },
         tables::Chunks{db, entry.Id},

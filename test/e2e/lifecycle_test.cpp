@@ -5,8 +5,11 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
+#include <vector>
 
+#include "sqlextpp/sql3/identifier.hpp"
 #include "sqlutils/db.hpp"
 
 namespace {
@@ -22,6 +25,8 @@ constexpr smolqlite::sqlutils::Db::Tier kPackAll = {
     .ChunkSizeBytes = 4096,
     .Level = 1,
 };
+
+constexpr std::string_view kPacked = "printf('%.64c', 'p')";
 
 class Messages final {
  public:
@@ -135,4 +140,97 @@ TEST_CASE("smolqlite_service packs past a merged table that was dropped") {
   if (recreated) {
     CHECK(db.Eval("(SELECT body FROM dropped)") == "'plain'");
   }
+}
+
+TEST_CASE("smolqlite_service packs a merged table after a rename") {
+  const std::string counter = GENERATE("rowid", "ord");
+  const auto [rename, merged, columns, inline_column] =
+      GENERATE(table<std::string, std::string, std::string, std::string>({
+          {R"(ALTER TABLE t RENAME TO "t 2")", R"("t 2")",
+           "grp, ord, body_inline", "body_inline"},
+          {"ALTER TABLE t RENAME COLUMN body_inline TO raw", "t",
+           "grp, ord, raw", "raw"},
+          {R"(ALTER TABLE t RENAME COLUMN grp TO "g""x")", "t",
+           R"("g""x", ord, body_inline)", "body_inline"},
+          {"ALTER TABLE t RENAME COLUMN ord TO [o r]", "t",
+           R"(grp, "o r", body_inline)", "body_inline"},
+      }));
+  CAPTURE(counter, rename);
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.CreateTable("kept");
+  db.Merge("t", {
+                    .Group = sqlextpp::Identifier{"grp"},
+                    .Order = sqlextpp::Identifier{"ord"},
+                    .Counter = sqlextpp::Identifier{counter},
+                    .Tiers = {kPackAll},
+                });
+  db.Merge("kept", {kPackAll});
+  db.Exec(rename.c_str());
+  db.Exec(std::format("INSERT INTO {} ({}) VALUES ('g', 1, {})", merged,
+                      columns, kPacked)
+              .c_str());
+  db.Exec(std::format(
+              "INSERT INTO kept (grp, ord, body_inline) VALUES ('g', 1, {})",
+              kPacked)
+              .c_str());
+
+  db.Service();
+  CHECK(db.Eval(std::format("(SELECT {} FROM {})", inline_column, merged)) ==
+        "X''");
+  CHECK(db.Eval(std::format("(SELECT body = {} FROM {})", kPacked, merged)) ==
+        "1");
+  CHECK(db.Eval("(SELECT body_inline FROM kept)") == "X''");
+}
+
+TEST_CASE(
+    "smolqlite_service packs past a merged table whose counter was "
+    "renamed") {
+  const smolqlite::sqlutils::Db db;
+  db.Exec(
+      "CREATE TABLE t (grp NOT NULL, ord INTEGER NOT NULL, seq INTEGER, body, "
+      "UNIQUE (grp, ord))");
+  db.CreateTable("kept");
+  db.Merge("t", {
+                    .Group = sqlextpp::Identifier{"grp"},
+                    .Order = sqlextpp::Identifier{"ord"},
+                    .Counter = sqlextpp::Identifier{"seq"},
+                    .Tiers = {kPackAll},
+                });
+  db.Merge("kept", {kPackAll});
+  db.Exec("ALTER TABLE t RENAME COLUMN seq TO renamed");
+  db.Exec(std::format("INSERT INTO t (grp, ord, renamed, body_inline) "
+                      "VALUES ('g', 1, 1, {})",
+                      kPacked)
+              .c_str());
+  db.Exec(std::format(
+              "INSERT INTO kept (grp, ord, body_inline) VALUES ('g', 1, {})",
+              kPacked)
+              .c_str());
+
+  db.Service();
+  CHECK(db.Eval("(SELECT body_inline FROM kept)") == "X''");
+  CHECK(db.Eval(std::format("(SELECT body = {} FROM t)", kPacked)) == "1");
+}
+
+TEST_CASE("smolqlite_service packs a merged table, not a copy of its schema") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.Merge("t", {kPackAll});
+  db.Exec(R"(
+    CREATE TABLE copy (grp NOT NULL, ord INTEGER NOT NULL, body_inline,
+                       body GENERATED ALWAYS AS
+                         (_smolqlite_read(1, "body_inline", "grp", "ord")),
+                       UNIQUE (grp, ord)))");
+  for (const auto* const table : {"t", "copy"}) {
+    db.Exec(std::format(
+                "INSERT INTO {} (grp, ord, body_inline) VALUES ('g', 1, {})",
+                table, kPacked)
+                .c_str());
+  }
+
+  db.Service();
+  CHECK(db.Eval("(SELECT body_inline FROM t)") == "X''");
+  CHECK(db.Eval(std::format("(SELECT body_inline = {} FROM copy)", kPacked)) ==
+        "1");
 }
