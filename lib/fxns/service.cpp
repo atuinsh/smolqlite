@@ -42,8 +42,8 @@ struct SettledTables {
 
 }  // namespace
 
-void Service::operator()(sqlextpp::Context& ctx,
-                         std::uint16_t timeoutMs) const {
+void Service::operator()(sqlextpp::Context& ctx, std::uint16_t timeoutMs) const
+    try {
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::milliseconds{timeoutMs};
 
@@ -63,6 +63,7 @@ void Service::operator()(sqlextpp::Context& ctx,
 
   const sqlextpp::DbConfigOverrideScope triggers{
       db, sqlextpp::db_config::kEnableTrigger, false};
+  ChunkCache::BeginPass(db);
   sqlextpp::Transaction transaction{db};
 
   const auto entries = config.All();
@@ -122,12 +123,16 @@ void Service::operator()(sqlextpp::Context& ctx,
   }
 
   std::move(transaction).Commit();
+  ChunkCache::EndPass(db);
   if (db.IsAutocommit()) {
     settled = {
         .At = SeenWrites::Of(db),
         .PackedThrough = std::move(packed_through),
     };
   }
+} catch (...) {
+  ChunkCache::EndPass(ctx.Db());
+  throw;
 }
 
 }  // namespace smolqlite::fxns

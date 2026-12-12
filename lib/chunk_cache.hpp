@@ -25,6 +25,10 @@ class ChunkCache {
   [[nodiscard]] static auto Of(sqlextpp::Sqlite3 db, std::int64_t configId)
       -> ChunkCache&;
 
+  static void BeginPass(sqlextpp::Sqlite3 db);
+
+  static void EndPass(sqlextpp::Sqlite3 db);
+
   [[nodiscard]] auto Find(const sqlextpp::AnyValue& group, std::int64_t ord)
       -> std::optional<Chunk::Row>;
 
@@ -68,7 +72,11 @@ class ChunkCache {
   [[nodiscard]] ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
                            std::int64_t configId);
 
+  static void Invalidate(sqlextpp::Sqlite3 db, bool uncommitted);
+
   void Refresh();
+
+  void Clear() noexcept;
 
   [[nodiscard]] auto Decoded(std::int64_t chunkId) -> const Chunk&;
 
