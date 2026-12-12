@@ -101,14 +101,12 @@ You can keep reading from `body` as before.
 > SELECT body FROM messages WHERE session = 'a' AND idx = 1;
 > ```
 
-> [!NOTE]
->
-> On a `STRICT` table, a write that ignores conflicts (`INSERT OR IGNORE`,
-> `UPDATE OR IGNORE`, `ON CONFLICT DO NOTHING`) fails with
-> `SQLITE_CONSTRAINT_DATATYPE` if a value has the wrong type, even at a key
-> that is already taken, where a plain table would skip the row. A multi-row
-> statement then writes none of its rows. Once a table has a generated column,
-> SQLite checks a `STRICT` row's types before it looks for conflicts.
+## Caveats
+
+- When you have a `STRICT` table, writes that ignore conflicts (`INSERT/UPDATE
+  OR IGNORE` etc.) may fail with `SQLITE_CONSTRAINT_DATATYPE`. This happens if
+  a value you're inserting has the wrong type. Regular SQLite silently skips
+  the value.
 
 From here on, every connection that uses `messages` needs to load smolqlite.
 
