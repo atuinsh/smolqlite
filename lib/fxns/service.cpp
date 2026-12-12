@@ -18,6 +18,7 @@
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/config.hpp"
+#include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tables/merged.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/client_data.hpp"
@@ -107,6 +108,7 @@ void Service::operator()(sqlextpp::Context& ctx,
             },
         },
         tables::Chunks{db, entry.Id},
+        tables::Dead{db, entry.Id},
         ChunkCache::Of(db, entry.Id),
         {
             .ChunkSizeBytes = tier.ChunkSizeBytes,

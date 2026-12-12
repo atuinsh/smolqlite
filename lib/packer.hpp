@@ -10,6 +10,7 @@
 #include "compressors/zstd.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "tables/chunks.hpp"
+#include "tables/dead.hpp"
 #include "tables/merged.hpp"
 
 namespace sqlextpp {
@@ -31,8 +32,8 @@ class Packer {
     sqlextpp::TextEncoding Encoding;
   };
 
-  Packer(tables::Merged merged, tables::Chunks chunks, ChunkCache& cache,
-         const Options& options);
+  Packer(tables::Merged merged, tables::Chunks chunks, tables::Dead dead,
+         ChunkCache& cache, const Options& options);
 
   [[nodiscard]] auto PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass;
 
@@ -44,6 +45,7 @@ class Packer {
 
   tables::Merged merged_;
   tables::Chunks chunks_;
+  tables::Dead dead_;
   ChunkCache& cache_;
   std::size_t chunk_size_bytes_;
   std::chrono::steady_clock::time_point deadline_;

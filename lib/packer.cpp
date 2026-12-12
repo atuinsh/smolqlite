@@ -18,6 +18,7 @@
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "tables/chunks.hpp"
+#include "tables/dead.hpp"
 #include "tables/merged.hpp"
 
 namespace sqlextpp {
@@ -121,10 +122,11 @@ class PendingChunk {
 
 }  // namespace
 
-Packer::Packer(tables::Merged merged, tables::Chunks chunks, ChunkCache& cache,
-               const Options& options)
+Packer::Packer(tables::Merged merged, tables::Chunks chunks, tables::Dead dead,
+               ChunkCache& cache, const Options& options)
     : merged_(std::move(merged)),
       chunks_(chunks),
+      dead_(dead),
       cache_(cache),
       chunk_size_bytes_(options.ChunkSizeBytes),
       deadline_(options.Deadline),
@@ -167,6 +169,7 @@ void Packer::Write(const sqlextpp::AnyValue& group,
   });
   cache_.Remember(chunk_id, std::move(chunk));
   merged_.MarkPacked(group, orders);
+  dead_.Forget(group, orders);
 }
 
 }  // namespace smolqlite
