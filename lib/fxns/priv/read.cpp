@@ -39,12 +39,12 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
     return inlineColumn;
   }
 
-  const auto row = ChunkCache::Of(ctx.Db(), configId).Find(*group, *order);
-  if (!row) {
-    return inlineColumn;
-  }
-
-  return Result{*row};
+  return ChunkCache::Of(ctx.Db(), configId)
+      .and_then([&](ChunkCache& cache) -> std::optional<Chunk::Row> {
+        return cache.Find(*group, *order);
+      })
+      .transform([](const Chunk::Row& row) -> Result { return Result{row}; })
+      .value_or(inlineColumn);
 }
 
 }  // namespace smolqlite::fxns::priv

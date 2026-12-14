@@ -31,6 +31,9 @@ CREATE TABLE main.{0}(
 CREATE INDEX main.{0}_grp
   ON {0}(grp, first_ord);)";
 
+constexpr std::string_view kExistsSql =
+    "SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = ?1";
+
 constexpr std::string_view kDataSql = "SELECT data FROM main.{0} WHERE id = ?1";
 
 constexpr std::string_view kExtentsSql = R"(
@@ -55,6 +58,12 @@ auto Chunks::Create(sqlextpp::Sqlite3 db, std::int64_t configId) -> Chunks {
   const Chunks table{db, configId};
   db.Exec(std::format(kCreateSql, table.Name()).c_str());
   return table;
+}
+
+auto Chunks::Exists() const -> bool {
+  const auto name = Name();
+  auto exists = db_.Prepare(kExistsSql);
+  return exists.Open(name).Step();
 }
 
 auto Chunks::Data(std::int64_t chunkId) const
