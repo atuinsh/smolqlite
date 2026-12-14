@@ -221,7 +221,8 @@ class Twin final {
   [[nodiscard]] auto OptionsJson(std::string_view body) const -> std::string;
   /// Run the same schema change on both tables.
   [[nodiscard]] auto Alter(const Connection& db) -> bool;
-  [[nodiscard]] auto Open(const char* path) const -> std::unique_ptr<Connection>;
+  [[nodiscard]] auto Open(const char* path) const
+      -> std::unique_ptr<Connection>;
   [[nodiscard]] auto DecoyStatements() const -> std::vector<std::string>;
   /// Create and pack the attached decoy database, when the schema has one.
   void CreateDecoy() const;

@@ -25,7 +25,8 @@ using Options = smolqlite::fxns::MergeColumn::Options;
 using Tier = Options::Tier;
 
 constexpr std::uint64_t kMaxU64 = std::numeric_limits<std::uint64_t>::max();
-constexpr std::uint64_t kMaxIdleTimeMs = std::numeric_limits<std::int64_t>::max();
+constexpr std::uint64_t kMaxIdleTimeMs =
+    std::numeric_limits<std::int64_t>::max();
 
 /// What `Options::FromJson` must do with a generated document, worst last.
 enum class Verdict : std::uint8_t { kAccept, kUnsure, kReject };
@@ -115,7 +116,7 @@ template <typename T, std::size_t N>
       // Arbitrary bytes may not be UTF-8, which is the parser's to judge.
       return {.Text = {.Json = Escaped(name),
                        .Expect = name.contains('\0') ? Verdict::kReject
-                                                      : Verdict::kUnsure},
+                                                     : Verdict::kUnsure},
               .Value = std::nullopt};
     }
     case 1:
@@ -123,9 +124,9 @@ template <typename T, std::size_t N>
     case 3: {
       std::string name = fdp.ConsumeRandomLengthString(kMaxNameBytes);
       for (char& byte : name) {
-        byte = static_cast<char>(
-            kFirstPrintable + (static_cast<unsigned char>(byte) %
-                               (kLastPrintable - kFirstPrintable + 1)));
+        byte = static_cast<char>(kFirstPrintable +
+                                 (static_cast<unsigned char>(byte) %
+                                  (kLastPrintable - kFirstPrintable + 1)));
       }
 
       return {.Text = {.Json = Escaped(name), .Expect = Verdict::kAccept},
@@ -138,9 +139,10 @@ template <typename T, std::size_t N>
   const Name& name = Pick(fdp, kNames);
   return {
       .Text = {.Json = std::string{name.Json}, .Expect = name.Expect},
-      .Value = name.Expect == Verdict::kAccept
-                   ? std::optional{sqlextpp::Identifier{std::string{name.Value}}}
-                   : std::nullopt,
+      .Value =
+          name.Expect == Verdict::kAccept
+              ? std::optional{sqlextpp::Identifier{std::string{name.Value}}}
+              : std::nullopt,
   };
 }
 
@@ -150,9 +152,9 @@ template <typename T, std::size_t N>
                            std::uint64_t max, std::uint64_t floor)
     -> Field<std::uint64_t> {
   const auto accepted = [](std::uint64_t value) -> Field<std::uint64_t> {
-    return {.Text = {.Json = std::format("{}", value),
-                     .Expect = Verdict::kAccept},
-            .Value = value};
+    return {
+        .Text = {.Json = std::format("{}", value), .Expect = Verdict::kAccept},
+        .Value = value};
   };
   const auto refused = [](std::string json) -> Field<std::uint64_t> {
     return {.Text = {.Json = std::move(json), .Expect = Verdict::kReject},
@@ -186,8 +188,8 @@ template <typename T, std::size_t N>
       return {.Text = {.Json = "-0", .Expect = Verdict::kUnsure},
               .Value = std::nullopt};
     default:
-      return accepted(fdp.ConsumeIntegralInRange(std::clamp(floor, min, max),
-                                                 max));
+      return accepted(
+          fdp.ConsumeIntegralInRange(std::clamp(floor, min, max), max));
   }
 }
 
@@ -209,15 +211,15 @@ template <typename T, std::size_t N>
   }
 
   for (std::size_t index = 0; index < members.size(); ++index) {
-    std::swap(members.at(index),
-              members.at(fdp.ConsumeIntegralInRange(index, members.size() - 1)));
+    std::swap(members.at(index), members.at(fdp.ConsumeIntegralInRange(
+                                     index, members.size() - 1)));
   }
 
   std::string json = "{";
   for (const auto& [index, member] : std::views::enumerate(members)) {
     const auto& [key, value] = member;
-    json += std::format("{}{}{}:{}{}{}", index == 0 ? "" : ",", Space(fdp),
-                        key, Space(fdp), value.Json, Space(fdp));
+    json += std::format("{}{}{}:{}{}{}", index == 0 ? "" : ",", Space(fdp), key,
+                        Space(fdp), value.Json, Space(fdp));
     expect = Worse(expect, value.Expect);
   }
 
@@ -269,14 +271,14 @@ template <typename T, std::size_t N>
     return {.Text = std::move(object), .Value = std::nullopt};
   }
 
-  return {
-      .Text = std::move(object),
-      .Value = Tier{
-          .IdleTime = std::chrono::milliseconds{
-              static_cast<std::chrono::milliseconds::rep>(*idle.Value)},
-          .ChunkSizeBytes = static_cast<std::size_t>(*chunk.Value),
-          .Level = static_cast<std::int8_t>(*level.Value),
-      }};
+  return {.Text = std::move(object),
+          .Value = Tier{
+              .IdleTime =
+                  std::chrono::milliseconds{
+                      static_cast<std::chrono::milliseconds::rep>(*idle.Value)},
+              .ChunkSizeBytes = static_cast<std::size_t>(*chunk.Value),
+              .Level = static_cast<std::int8_t>(*level.Value),
+          }};
 }
 
 [[nodiscard]] auto Tiers(FuzzedDataProvider& fdp) -> Field<std::vector<Tier>> {
@@ -292,9 +294,8 @@ template <typename T, std::size_t N>
   Verdict expect = count == 0 || count > Options::kMaxTiers ? Verdict::kReject
                                                             : Verdict::kAccept;
   for (std::size_t index = 0; index < count; ++index) {
-    const auto tier =
-        TierObject(fdp, tiers.empty() || tiers.size() != index ? nullptr
-                                                               : &tiers.back());
+    const auto tier = TierObject(
+        fdp, tiers.empty() || tiers.size() != index ? nullptr : &tiers.back());
     json += std::format("{}{}{}", index == 0 ? "" : ",", Space(fdp),
                         tier.Text.Json);
     expect = Worse(expect, tier.Text.Expect);
@@ -413,9 +414,8 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
   switch (document.Expect) {
     case Verdict::kAccept:
       if (!parsed) {
-        smolqlite::fuzz::Violation(
-            "the parser accepts valid options",
-            std::format("{}\n{}", document.Json, error));
+        smolqlite::fuzz::Violation("the parser accepts valid options",
+                                   std::format("{}\n{}", document.Json, error));
       }
 
       if (*parsed != *expected) {

@@ -11,8 +11,8 @@
 #include <format>
 #include <iterator>
 #include <map>
-#include <optional>
 #include <memory>
+#include <optional>
 #include <print>
 #include <random>
 #include <span>
@@ -85,9 +85,10 @@ struct Settings {
   return {};
 }
 
-[[nodiscard]] auto Open(const Settings& settings) -> std::unique_ptr<Connection> {
-  auto db = std::make_unique<Connection>(
-      (settings.Directory / "soak.db").c_str());
+[[nodiscard]] auto Open(const Settings& settings)
+    -> std::unique_ptr<Connection> {
+  auto db =
+      std::make_unique<Connection>((settings.Directory / "soak.db").c_str());
   db->Exec(std::format("PRAGMA busy_timeout = {}; PRAGMA synchronous = NORMAL",
                        kBusyTimeoutMs));
   return db;
@@ -107,7 +108,8 @@ void Require(const Outcome& outcome, std::string_view what) {
 /// that names its own row.
 void RequireOwnBodies(std::span<const Row> rows) {
   for (const Row& row : rows) {
-    const std::string prefix = Prefix(row.at(0), std::get<std::int64_t>(row.at(1)));
+    const std::string prefix =
+        Prefix(row.at(0), std::get<std::int64_t>(row.at(1)));
     if (!BodyBytes(row.at(2)).starts_with(prefix)) {
       Violation("every row reads back its own body",
                 Literal(std::span{&row, 1}));
@@ -122,9 +124,10 @@ class Worker final {
       : settings_(&settings),
         rng_(settings.Seed * 1'000 + static_cast<std::uint64_t>(index)) {
     for (int group = 0; group < kGroupsPerWorker; ++group) {
-      groups_.push_back(group % 2 == 0
-                            ? Value{std::int64_t{(index * kGroupsPerWorker) + group}}
-                            : Value{Text{std::format("w{}-{}", index, group)}});
+      groups_.push_back(
+          group % 2 == 0
+              ? Value{std::int64_t{(index * kGroupsPerWorker) + group}}
+              : Value{Text{std::format("w{}-{}", index, group)}});
     }
   }
 
@@ -192,8 +195,7 @@ class Worker final {
   [[nodiscard]] auto Body(const Value& group, std::int64_t ord) -> Value {
     constexpr std::size_t kLargeBytes = 64UZ * 1024;
     constexpr std::size_t kSmallBytes = 2048;
-    std::string bytes =
-        std::format("{}{}#", Prefix(group, ord), ++version_);
+    std::string bytes = std::format("{}{}#", Prefix(group, ord), ++version_);
     const bool large = std::uniform_int_distribution{0, 31}(rng_) == 0;
     const auto size = std::uniform_int_distribution<std::size_t>{
         0, large ? kLargeBytes : kSmallBytes}(rng_);
@@ -203,7 +205,8 @@ class Worker final {
                       : static_cast<char>('a' + (index % 7));
     }
 
-    return random ? Value{Blob{std::move(bytes)}} : Value{Text{std::move(bytes)}};
+    return random ? Value{Blob{std::move(bytes)}}
+                  : Value{Text{std::move(bytes)}};
   }
 
   /// Run `change` in a write transaction and keep what it did once it
@@ -292,8 +295,8 @@ class Worker final {
       return row.first.first == key->first && row.first.second >= key->second &&
              row.first.second <= key->second + span;
     });
-    return db_->Run(
-        "DELETE FROM soak WHERE grp = ?1 AND ord BETWEEN ?2 AND ?3", params);
+    return db_->Run("DELETE FROM soak WHERE grp = ?1 AND ord BETWEEN ?2 AND ?3",
+                    params);
   }
 
   void ReadOne() {
@@ -306,7 +309,8 @@ class Worker final {
     const Outcome read =
         db_->Run("SELECT body FROM soak WHERE grp = ?1 AND ord = ?2", params);
     Require(read, "a point read succeeds");
-    if (read.Rows.size() != 1 || read.Rows.front().front() != committed_.at(*key)) {
+    if (read.Rows.size() != 1 ||
+        read.Rows.front().front() != committed_.at(*key)) {
       Violation("a point read returns the row as committed",
                 std::format("{} {}\ngot {}", Spelled(key->first), key->second,
                             Literal(read.Rows)));
@@ -360,8 +364,8 @@ class Worker final {
   }
 
   void Service() {
-    const Outcome service =
-        db_->Run(std::format("SELECT smolqlite_service({})", kServiceTimeoutMs));
+    const Outcome service = db_->Run(
+        std::format("SELECT smolqlite_service({})", kServiceTimeoutMs));
     if (!service.Ok() && !IsBusy(service)) {
       Violation("a service pass succeeds", service.Message);
     }
@@ -394,10 +398,12 @@ void Observe(const Settings& settings,
   const auto db = Open(settings);
   while (std::chrono::steady_clock::now() < deadline) {
     Require(db->Run("BEGIN"), "a read transaction begins");
-    const Outcome first = db->Run("SELECT grp, ord, body FROM soak ORDER BY grp, ord");
+    const Outcome first =
+        db->Run("SELECT grp, ord, body FROM soak ORDER BY grp, ord");
     Require(first, "a snapshot read succeeds");
     RequireOwnBodies(first.Rows);
-    const Outcome again = db->Run("SELECT grp, ord, body FROM soak ORDER BY grp, ord");
+    const Outcome again =
+        db->Run("SELECT grp, ord, body FROM soak ORDER BY grp, ord");
     Require(again, "a second snapshot read succeeds");
     if (again.Rows != first.Rows) {
       Violation("a read transaction reads the same rows twice",
@@ -410,13 +416,15 @@ void Observe(const Settings& settings,
   }
 }
 
-void Verify(const Connection& db, std::span<const std::unique_ptr<Worker>> workers) {
+void Verify(const Connection& db,
+            std::span<const std::unique_ptr<Worker>> workers) {
   Rows expected;
   for (const auto& worker : workers) {
     expected.insert(worker->Expected().begin(), worker->Expected().end());
   }
 
-  const Outcome read = db.Run("SELECT grp, ord, body FROM soak ORDER BY grp, ord");
+  const Outcome read =
+      db.Run("SELECT grp, ord, body FROM soak ORDER BY grp, ord");
   Require(read, "the final read succeeds");
   RequireOwnBodies(read.Rows);
   std::vector<Row> rows;
@@ -425,8 +433,9 @@ void Verify(const Connection& db, std::span<const std::unique_ptr<Worker>> worke
   }
 
   if (read.Rows != rows) {
-    Violation("the table ends with every committed row",
-              std::format("{} rows, expected {}", read.Rows.size(), rows.size()));
+    Violation(
+        "the table ends with every committed row",
+        std::format("{} rows, expected {}", read.Rows.size(), rows.size()));
   }
 
   const Outcome integrity = db.Run("PRAGMA integrity_check");
@@ -498,8 +507,7 @@ auto main(int argc, char** argv) -> int {
       threads.emplace_back([&worker, deadline] { worker->Run(deadline); });
     }
 
-    threads.emplace_back(
-        [&] { Observe(settings, deadline, snapshots); });
+    threads.emplace_back([&] { Observe(settings, deadline, snapshots); });
   }
 
   const auto db = Open(settings);

@@ -394,8 +394,7 @@ auto Connection::BackupTo(const Connection& destination) const -> Outcome {
 }
 
 void Connection::Configure(int option, bool enabled) const {
-  if (const int code =
-          sqlite3_db_config(db_, option, enabled ? 1 : 0, nullptr);
+  if (const int code = sqlite3_db_config(db_, option, enabled ? 1 : 0, nullptr);
       code != SQLITE_OK) {
     Violation("sqlite takes a db config option", sqlite3_errstr(code));
   }

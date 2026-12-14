@@ -46,7 +46,6 @@ struct Faults {
   return faults;
 }
 
-
 [[nodiscard]] auto Allocate(std::size_t bytes) -> void* {
   if (IsStepping() && State().Fails()) {
     throw std::bad_alloc{};
@@ -66,8 +65,8 @@ struct Faults {
   }
 
   const auto alignment = static_cast<std::size_t>(align);
-  const std::size_t rounded = (std::max(bytes, 1UZ) + alignment - 1) &
-                              ~(alignment - 1);
+  const std::size_t rounded =
+      (std::max(bytes, 1UZ) + alignment - 1) & ~(alignment - 1);
   if (void* allocation = std::aligned_alloc(alignment, rounded)) {
     return allocation;
   }
