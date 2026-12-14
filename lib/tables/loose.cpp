@@ -15,7 +15,7 @@ namespace {
 
 constexpr std::string_view kCreateSql =
     "CREATE TABLE IF NOT EXISTS main.{0}("
-    "grp PRIMARY KEY, next_ord INTEGER, counter)";
+    "grp PRIMARY KEY, next_ord INTEGER, counter) WITHOUT ROWID";
 
 constexpr std::string_view kExistsSql =
     "SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = ?1";
