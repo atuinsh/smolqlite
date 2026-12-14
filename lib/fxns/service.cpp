@@ -1,7 +1,10 @@
 #include "service.hpp"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <ratio>
 #include <string>
@@ -40,6 +43,28 @@ struct SettledTables {
   std::optional<SeenWrites> At;
   std::unordered_map<std::int64_t, sqlextpp::OwnedValue> PackedThrough;
 };
+
+[[nodiscard]] auto RestoreObjects(sqlextpp::Sqlite3 db,
+                                  const tables::Config::Entry& entry,
+                                  const tables::Merged::Columns& columns)
+    -> bool {
+  const std::array<std::reference_wrapper<const sqlextpp::Identifier>, 4> used =
+      {entry.Column, columns.Group, columns.Order, columns.Counter};
+  const auto has_column = [&](const sqlextpp::Identifier& column) -> bool {
+    return db.HasColumn(entry.Table, column);
+  };
+  if (!std::ranges::all_of(used, has_column)) {
+    return false;
+  }
+
+  if (tables::Merged::HasObjects(db, entry.Id, entry.Table)) {
+    return true;
+  }
+
+  tables::Merged::CreateObjects(db, entry.Id, entry.Table, entry.Column,
+                                columns);
+  return tables::Merged::HasObjects(db, entry.Id, entry.Table);
+}
 
 }  // namespace
 
@@ -92,6 +117,16 @@ void Service::operator()(sqlextpp::Context& ctx,
       continue;
     }
 
+    const tables::Merged::Columns columns{
+        .Inline = std::move(inline_column),
+        .Group = options.Group,
+        .Order = options.Order,
+        .Counter = options.Counter,
+    };
+    if (!RestoreObjects(db, entry, columns)) {
+      continue;
+    }
+
     checkpoints.Record(now, entry.Table, options.Counter);
     checkpoints.Prune(now - options.Tiers.back().IdleTime);
 
@@ -101,17 +136,7 @@ void Service::operator()(sqlextpp::Context& ctx,
     }
 
     Packer packer{
-        tables::Merged{
-            db,
-            entry.Id,
-            entry.Table,
-            {
-                .Inline = std::move(inline_column),
-                .Group = options.Group,
-                .Order = options.Order,
-                .Counter = options.Counter,
-            },
-        },
+        tables::Merged{db, entry.Id, entry.Table, columns},
         tables::Chunks{db, entry.Id},
         tables::Dead{db, entry.Id},
         cache.value(),
