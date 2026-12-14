@@ -76,6 +76,11 @@ void Service::operator()(sqlextpp::Context& ctx,
       continue;
     }
 
+    const auto cache = ChunkCache::Of(db, entry.Id);
+    if (!cache) {
+      continue;
+    }
+
     const auto options = MergeColumn::Options::FromJson(entry.Options);
     const auto& tier = options.Tiers.front();
     tables::Checkpoints checkpoints{db, entry.Id};
@@ -107,7 +112,7 @@ void Service::operator()(sqlextpp::Context& ctx,
             },
         },
         tables::Chunks{db, entry.Id},
-        ChunkCache::Of(db, entry.Id),
+        cache.value(),
         {
             .ChunkSizeBytes = tier.ChunkSizeBytes,
             .Level = tier.Level,
