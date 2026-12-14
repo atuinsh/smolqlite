@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -18,6 +19,17 @@
 namespace {
 
 using Options = smolqlite::fxns::MergeColumn::Options;
+
+constexpr int kBodyRepeats = 64;
+
+[[nodiscard]] auto Body(std::string_view name) -> std::string {
+  return std::views::repeat(name, kBodyRepeats) | std::views::join |
+         std::ranges::to<std::string>();
+}
+
+[[nodiscard]] auto Quoted(std::string_view name) -> std::string {
+  return std::format("'{}'", Body(name));
+}
 
 }  // namespace
 
@@ -86,7 +98,9 @@ TEST_CASE("a statement alternating between groups reads each row's own chunk") {
 TEST_CASE("a statement paused across a rollback reads a reused chunk id anew") {
   const smolqlite::sqlutils::Db db;
   db.CreateTable("merged");
-  db.Exec("INSERT INTO merged (grp, ord, body) VALUES ('a', 1, 'a1')");
+  db.Exec(std::format("INSERT INTO merged (grp, ord, body) VALUES ('a', 1, {})",
+                      Quoted("a1"))
+              .c_str());
   db.Merge("merged", {
                          {
                              .IdleTime = std::chrono::milliseconds{0},
@@ -103,22 +117,27 @@ TEST_CASE("a statement paused across a rollback reads a reused chunk id anew") {
       "ON m.grp = keys.grp AND m.ord = 1");
   auto read = query.Open();
   REQUIRE(read.Step());
-  REQUIRE(read.Text(0) == "a1");
+  REQUIRE(read.Text(0) == Body("a1"));
   db.Exec("ROLLBACK");
 
   db.Exec("DELETE FROM merged");
-  db.Exec("INSERT INTO merged (grp, ord, body_inline) VALUES ('b', 1, 'b1')");
+  db.Exec(std::format(
+              "INSERT INTO merged (grp, ord, body_inline) VALUES ('b', 1, {})",
+              Quoted("b1"))
+              .c_str());
   db.Service();
   REQUIRE(db.Int("SELECT id FROM _smolqlite_1_chunks WHERE grp = 'b'") == 1);
 
   REQUIRE(read.Step());
-  CHECK(read.Text(0) == "b1");
+  CHECK(read.Text(0) == Body("b1"));
 }
 
 TEST_CASE("a statement paused across a pack pass reads the rows it packed") {
   const smolqlite::sqlutils::Db db;
   db.CreateTable("merged");
-  db.Exec("INSERT INTO merged (grp, ord, body) VALUES ('a', 1, 'a1')");
+  db.Exec(std::format("INSERT INTO merged (grp, ord, body) VALUES ('a', 1, {})",
+                      Quoted("a1"))
+              .c_str());
   db.Merge("merged", {
                          {
                              .IdleTime = std::chrono::milliseconds{0},
@@ -127,7 +146,10 @@ TEST_CASE("a statement paused across a pack pass reads the rows it packed") {
                          },
                      });
   db.Service();
-  db.Exec("INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 2, 'a2')");
+  db.Exec(std::format(
+              "INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 2, {})",
+              Quoted("a2"))
+              .c_str());
   db.Exec("CREATE TABLE keys (ord); INSERT INTO keys VALUES (1), (2)");
 
   auto query = sqlextpp::Sqlite3{db.Get()}.Prepare(
@@ -135,13 +157,13 @@ TEST_CASE("a statement paused across a pack pass reads the rows it packed") {
       "ON m.grp = 'a' AND m.ord = keys.ord");
   auto read = query.Open();
   REQUIRE(read.Step());
-  REQUIRE(read.Text(0) == "a1");
+  REQUIRE(read.Text(0) == Body("a1"));
 
   db.Service();
   REQUIRE(db.Int("SELECT count(*) FROM merged WHERE body_inline IS x''") == 2);
 
   REQUIRE(read.Step());
-  CHECK(read.Text(0) == "a2");
+  CHECK(read.Text(0) == Body("a2"));
 }
 
 TEST_CASE("a read sees chunks another connection packed since its last read") {
@@ -156,17 +178,24 @@ TEST_CASE("a read sees chunks another connection packed since its last read") {
                              },
                          });
   reader.Exec(
-      "INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 1, 'a1')");
+      std::format(
+          "INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 1, {})",
+          Quoted("a1"))
+          .c_str());
   reader.Service();
-  REQUIRE(reader.Eval("(SELECT body FROM merged WHERE ord = 1)") == "'a1'");
+  REQUIRE(reader.Eval("(SELECT body FROM merged WHERE ord = 1)") ==
+          Quoted("a1"));
 
   writer.Exec(
-      "INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 2, 'a2')");
+      std::format(
+          "INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 2, {})",
+          Quoted("a2"))
+          .c_str());
   writer.Service();
   REQUIRE(reader.Int("SELECT count(*) FROM merged WHERE body_inline IS x''") ==
           2);
 
-  CHECK(reader.Eval("(SELECT body FROM merged WHERE ord = 2)") == "'a2'");
+  CHECK(reader.Eval("(SELECT body FROM merged WHERE ord = 2)") == Quoted("a2"));
 }
 
 TEST_CASE("a read sees chunks its own transaction packed since its last read") {
@@ -179,15 +208,21 @@ TEST_CASE("a read sees chunks its own transaction packed since its last read") {
                              .Level = 1,
                          },
                      });
-  db.Exec("INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 1, 'a1')");
+  db.Exec(std::format(
+              "INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 1, {})",
+              Quoted("a1"))
+              .c_str());
   db.Service();
 
   db.Exec("BEGIN");
-  REQUIRE(db.Eval("(SELECT body FROM merged WHERE ord = 1)") == "'a1'");
-  db.Exec("INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 2, 'a2')");
+  REQUIRE(db.Eval("(SELECT body FROM merged WHERE ord = 1)") == Quoted("a1"));
+  db.Exec(std::format(
+              "INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 2, {})",
+              Quoted("a2"))
+              .c_str());
   db.Service();
   REQUIRE(db.Int("SELECT count(*) FROM merged WHERE body_inline IS x''") == 2);
 
-  CHECK(db.Eval("(SELECT body FROM merged WHERE ord = 2)") == "'a2'");
+  CHECK(db.Eval("(SELECT body FROM merged WHERE ord = 2)") == Quoted("a2"));
   db.Exec("COMMIT");
 }

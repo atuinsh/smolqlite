@@ -67,6 +67,8 @@ class Dataset final {
 
   [[nodiscard]] auto Unpacked() const -> std::int64_t;
 
+  [[nodiscard]] auto PackAgain() const -> std::int64_t;
+
   [[nodiscard]] auto Mismatches() const -> std::optional<std::string>;
 
   [[nodiscard]] auto MiddleGroup() const noexcept -> std::int64_t;

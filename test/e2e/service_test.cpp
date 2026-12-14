@@ -38,11 +38,14 @@ TEST_CASE(
   const smolqlite::sqlutils::Db db{"file:/service_settled_test?vfs=memdb"};
   db.CreateTable("t");
   db.Merge("t", {kPackAll});
-  db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, 'first')");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, printf('%.64c', "
+      "'f'))");
   db.Service();
   const smolqlite::sqlutils::Db writer{"file:/service_settled_test?vfs=memdb"};
   writer.Exec(
-      "INSERT INTO t (grp, ord, body_inline) VALUES ('h', 1, 'second')");
+      "INSERT INTO t (grp, ord, body_inline) VALUES ('h', 1, printf('%.64c', "
+      "'s'))");
 
   db.Service();
   CHECK(db.Eval("(SELECT count(*) FROM t WHERE body_inline IS NOT x'')") ==
@@ -53,11 +56,17 @@ TEST_CASE("smolqlite_service packs again after its pass is rolled back") {
   const smolqlite::sqlutils::Db db;
   db.CreateTable("t");
   db.Merge("t", {kPackAll});
-  db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, 'kept')");
-  db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES ('h', 1, 'deleted')");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, printf('%.64c', "
+      "'k'))");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body_inline) VALUES ('h', 1, printf('%.64c', "
+      "'d'))");
   db.Service();
   db.Exec("DELETE FROM t WHERE grp = 'h'");
-  db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES ('k', 1, 'loose')");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body_inline) VALUES ('k', 1, printf('%.64c', "
+      "'l'))");
   db.Exec("BEGIN");
   db.Service();
   db.Exec("ROLLBACK");
