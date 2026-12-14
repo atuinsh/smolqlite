@@ -91,7 +91,8 @@ HAVING count(*) > 0)";
 constexpr std::string_view kForgetTriedSql = R"(
 CREATE TRIGGER main.{0}_update AFTER UPDATE OF {2}, {3}, {4} ON {1}
 BEGIN
-  DELETE FROM {0} WHERE grp IN (OLD.{2}, NEW.{2});
+  DELETE FROM {0} WHERE grp = OLD.{2};
+  DELETE FROM {0} WHERE grp = NEW.{2};
 END;
 CREATE TRIGGER main.{0}_delete AFTER DELETE ON {1}
 BEGIN
