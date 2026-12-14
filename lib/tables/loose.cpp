@@ -13,7 +13,8 @@ namespace smolqlite::tables {
 namespace {
 
 constexpr std::string_view kCreateSql =
-    "CREATE TABLE main.{0}(grp PRIMARY KEY, next_ord INTEGER, counter)";
+    "CREATE TABLE main.{0}(grp PRIMARY KEY, next_ord INTEGER, counter) "
+    "WITHOUT ROWID";
 
 }  // namespace
 
