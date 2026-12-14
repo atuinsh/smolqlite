@@ -4,15 +4,18 @@
 #include <cstdint>
 #include <format>
 #include <iterator>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "dead.hpp"
 #include "smolqlite/chunk.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
+#include "sqlextpp/sql3/schema.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
@@ -57,6 +60,8 @@ UPDATE main.{1} INDEXED BY _smolqlite_{0}_inline SET {4} = {6}
    AND {5})";
 
 constexpr std::string_view kCreateObjectsSql = R"(
+CREATE INDEX IF NOT EXISTS main._smolqlite_{0}_names ON {1}({9}, {4}, {2}, {3}{10})
+WHERE 0;
 CREATE INDEX IF NOT EXISTS main._smolqlite_{0}_inline ON {1}({2}, {3})
 WHERE {8};
 CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_delete AFTER DELETE ON {1}
@@ -116,24 +121,52 @@ SELECT count(*) FROM main.sqlite_schema
  WHERE type IN ('index', 'trigger') AND tbl_name = ?1 COLLATE NOCASE
    AND name GLOB '_smolqlite_{0}_*')";
 
+constexpr std::string_view kCurrentNamesSql = R"(
+SELECT tbl_name,
+       (SELECT name FROM pragma_index_info(?1, 'main') WHERE seqno = 0),
+       (SELECT name FROM pragma_index_info(?1, 'main') WHERE seqno = 1),
+       (SELECT name FROM pragma_index_info(?1, 'main') WHERE seqno = 2),
+       (SELECT name FROM pragma_index_info(?1, 'main') WHERE seqno = 3),
+       (SELECT name FROM pragma_index_info(?1, 'main') WHERE seqno = 4)
+  FROM main.sqlite_schema
+ WHERE type = 'index' AND name = ?1)";
+
+enum class NameColumn : std::uint8_t {
+  kTable,
+  kColumn,
+  kInline,
+  kGroup,
+  kOrder,
+  kCounter,
+};
+
+[[nodiscard]] auto IsColumn(sqlextpp::Sqlite3 db,
+                            const sqlextpp::Identifier& table,
+                            const sqlextpp::Identifier& column) -> bool {
+  return sqlextpp::TableSchema::FromDb(db, "main", table)
+      .transform([&column](const sqlextpp::TableSchema& schema) -> bool {
+        return schema.Column(column).has_value();
+      })
+      .value_or(false);
+}
+
 }  // namespace
 
-Merged::Merged(sqlextpp::Sqlite3 db, std::int64_t configId,
-               const sqlextpp::Identifier& table, const Columns& columns)
+Merged::Merged(sqlextpp::Sqlite3 db, std::int64_t configId, const Names& names)
     : db_(db),
       idle_groups_sql_(std::format(
-          kIdleGroupsSql, configId, table.Quoted(), columns.Group.Quoted(),
-          columns.Order.Quoted(), columns.Counter.Quoted(),
-          columns.Inline.Quoted(), PackablePredicate(columns.Inline),
-          Chunks{db, configId}.Name(), Chunk::kMaxDecodedBytes)),
+          kIdleGroupsSql, configId, names.Table.Quoted(), names.Group.Quoted(),
+          names.Order.Quoted(), names.Counter.Quoted(), names.Inline.Quoted(),
+          PackablePredicate(names.Inline), Chunks{db, configId}.Name(),
+          Chunk::kMaxDecodedBytes)),
       inline_rows_sql_(std::format(
-          kInlineRowsSql, configId, table.Quoted(), columns.Group.Quoted(),
-          columns.Order.Quoted(), columns.Inline.Quoted(),
-          PackablePredicate(columns.Inline), Chunk::kMaxDecodedBytes)),
+          kInlineRowsSql, configId, names.Table.Quoted(), names.Group.Quoted(),
+          names.Order.Quoted(), names.Inline.Quoted(),
+          PackablePredicate(names.Inline), Chunk::kMaxDecodedBytes)),
       mark_packed_sql_(std::format(
-          kMarkPackedSql, configId, table.Quoted(), columns.Group.Quoted(),
-          columns.Order.Quoted(), columns.Inline.Quoted(),
-          PackablePredicate(columns.Inline), kPackedMarker)) {}
+          kMarkPackedSql, configId, names.Table.Quoted(), names.Group.Quoted(),
+          names.Order.Quoted(), names.Inline.Quoted(),
+          PackablePredicate(names.Inline), kPackedMarker)) {}
 
 auto Merged::InlineColumn(std::string_view column) -> sqlextpp::Identifier {
   return sqlextpp::Identifier{std::format("{}_inline", column)};
@@ -145,14 +178,16 @@ auto Merged::PackablePredicate(const sqlextpp::Identifier& inlineColumn)
 }
 
 void Merged::CreateObjects(sqlextpp::Sqlite3 db, std::int64_t configId,
-                           const sqlextpp::Identifier& table,
-                           const sqlextpp::Identifier& column,
-                           const Columns& columns) {
-  db.Exec(std::format(kCreateObjectsSql, configId, table.Quoted(),
-                      columns.Group.Quoted(), columns.Order.Quoted(),
-                      columns.Inline.Quoted(), kPackedMarker,
+                           const Names& names) {
+  const std::string counter = IsColumn(db, names.Table, names.Counter)
+                                  ? std::format(", {}", names.Counter.Quoted())
+                                  : std::string{};
+  db.Exec(std::format(kCreateObjectsSql, configId, names.Table.Quoted(),
+                      names.Group.Quoted(), names.Order.Quoted(),
+                      names.Inline.Quoted(), kPackedMarker,
                       Dead{db, configId}.Name(), Chunks{db, configId}.Name(),
-                      PackablePredicate(columns.Inline), column.Quoted())
+                      PackablePredicate(names.Inline), names.Column.Quoted(),
+                      counter)
               .c_str());
 }
 
@@ -161,6 +196,35 @@ auto Merged::HasObjects(sqlextpp::Sqlite3 db, std::int64_t configId,
   auto objects = db.Prepare(std::format(kObjectsSql, configId));
   auto found = objects.Open(table);
   return found.Step() && found.Int(0) >= kObjects;
+}
+
+auto Merged::CurrentNames(sqlextpp::Sqlite3 db, std::int64_t configId,
+                          Names stored) -> Names {
+  const auto index = std::format("_smolqlite_{}_names", configId);
+  auto current = db.Prepare(kCurrentNamesSql);
+  auto found = current.Open(index);
+  if (!found.Step()) {
+    return stored;
+  }
+
+  const auto name =
+      [&found](NameColumn column,
+               sqlextpp::Identifier& fallback) -> sqlextpp::Identifier {
+    return found.Text(std::to_underlying(column))
+        .transform([](std::string_view text) -> sqlextpp::Identifier {
+          return sqlextpp::Identifier{std::string{text}};
+        })
+        .value_or(std::move(fallback));
+  };
+
+  return {
+      .Table = name(NameColumn::kTable, stored.Table),
+      .Column = name(NameColumn::kColumn, stored.Column),
+      .Inline = name(NameColumn::kInline, stored.Inline),
+      .Group = name(NameColumn::kGroup, stored.Group),
+      .Order = name(NameColumn::kOrder, stored.Order),
+      .Counter = name(NameColumn::kCounter, stored.Counter),
+  };
 }
 
 auto Merged::IdleGroups(const sqlextpp::AnyValue& counter) const
