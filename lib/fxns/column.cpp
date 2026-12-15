@@ -11,6 +11,7 @@
 #include <iterator>
 #include <optional>
 #include <ranges>
+#include <ratio>
 #include <span>
 #include <string>
 #include <string_view>
@@ -25,6 +26,7 @@
 #include "smolqlite/tables/config.hpp"
 #include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tables/merged.hpp"
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/context.hpp"
 #include "sqlextpp/sql3/db_config.hpp"
@@ -53,8 +55,17 @@ constexpr std::string_view kChunkSizeBytes = "chunk_size_bytes";
 constexpr std::string_view kLevel = "level";
 constexpr std::array kTierKeys = {kIdleTimeMs, kChunkSizeBytes, kLevel};
 
-constexpr auto kMaxIdleTimeMs =
-    static_cast<std::uint64_t>(std::chrono::milliseconds::max().count());
+[[nodiscard]] constexpr auto TierKey(Tier::Field field) -> std::string_view {
+  switch (field) {
+    case Tier::Field::kIdleTime:
+      return kIdleTimeMs;
+    case Tier::Field::kChunkSizeBytes:
+      return kChunkSizeBytes;
+    case Tier::Field::kLevel:
+      return kLevel;
+  }
+  std::unreachable();
+}
 
 constexpr std::string_view kRowid = "rowid";
 
@@ -247,18 +258,16 @@ struct Target {
 auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
   const auto read_tier = [](const json::Object& object) -> Tier {
     object.RequireKeys(kTierKeys);
-    return {
-        .IdleTime =
-            std::chrono::milliseconds{
-                static_cast<std::chrono::milliseconds::rep>(
-                    object.BoundedField<std::uint64_t>(kIdleTimeMs, 0,
-                                                       kMaxIdleTimeMs))},
-        .ChunkSizeBytes =
-            static_cast<std::size_t>(object.BoundedField<std::uint64_t>(
-                kChunkSizeBytes, Tier::kMinSizeBytes, Tier::kMaxSizeBytes)),
-        .Level = static_cast<std::int8_t>(object.BoundedField<std::uint64_t>(
-            kLevel, Tier::kMinLevel, Tier::kMaxLevel)),
-    };
+    try {
+      return {
+          std::chrono::duration<std::uint64_t, std::milli>{
+              object.Field<std::uint64_t>(kIdleTimeMs)},
+          object.Field<std::uint64_t>(kChunkSizeBytes),
+          object.Field<std::uint64_t>(kLevel),
+      };
+    } catch (const Tier::OutOfRange& err) {
+      throw json::Error{object.Path(TierKey(err.Which)), "{}", err.what()};
+    }
   };
 
   const auto reject_unordered_tiers = [](const json::Array& array,
@@ -271,23 +280,23 @@ auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
       const auto& [previous_object, previous_tier] = previous;
       const auto& [object, tier] = current;
 
-      if (tier.IdleTime <= previous_tier.IdleTime) {
+      if (tier.IdleTime() <= previous_tier.IdleTime()) {
         throw json::Error{
             object.Path(kIdleTimeMs),
             "expected more than {} ({}), got {}",
             previous_object.Path(kIdleTimeMs),
-            previous_tier.IdleTime.count(),
-            tier.IdleTime.count(),
+            previous_tier.IdleTime().count(),
+            tier.IdleTime().count(),
         };
       }
 
-      if (tier.ChunkSizeBytes < previous_tier.ChunkSizeBytes) {
+      if (tier.ChunkSizeBytes() < previous_tier.ChunkSizeBytes()) {
         throw json::Error{
             object.Path(kChunkSizeBytes),
             "expected at least {} ({}), got {}",
             previous_object.Path(kChunkSizeBytes),
-            previous_tier.ChunkSizeBytes,
-            tier.ChunkSizeBytes,
+            previous_tier.ChunkSizeBytes(),
+            tier.ChunkSizeBytes(),
         };
       }
     }
@@ -338,11 +347,12 @@ auto MergeColumn::Options::ToJson() const -> std::string {
   json::Writer writer;
 
   const auto write_tier = [&writer](const Tier& tier) -> json::Writer::Value {
-    const auto idle_time_ms = static_cast<std::uint64_t>(tier.IdleTime.count());
+    const auto idle_time_ms =
+        static_cast<std::uint64_t>(tier.IdleTime().count());
     return writer.Object({
         {kIdleTimeMs, writer.Number(idle_time_ms)},
-        {kChunkSizeBytes, writer.Number(tier.ChunkSizeBytes)},
-        {kLevel, writer.Number(static_cast<std::uint64_t>(tier.Level))},
+        {kChunkSizeBytes, writer.Number(tier.ChunkSizeBytes())},
+        {kLevel, writer.Number(static_cast<std::uint64_t>(tier.Level()))},
     });
   };
 

@@ -5,17 +5,14 @@
 #include <string>
 #include <string_view>
 
+#include "smolqlite/tier.hpp"
 #include "sqlutils/db.hpp"
 
 namespace {
 
 using smolqlite::sqlutils::Db;
 
-constexpr Db::Tier kPackAll = {
-    .IdleTime = std::chrono::milliseconds{0},
-    .ChunkSizeBytes = 4096,
-    .Level = 1,
-};
+constexpr Db::Tier kPackAll = {std::chrono::milliseconds{0}, 4096, 1};
 
 constexpr std::string_view kRowsSql = R"(
 INSERT INTO {0} (grp, ord, body)

@@ -107,19 +107,6 @@ struct Object {
     }
   }
 
-  template <typename T>
-  [[nodiscard]] auto BoundedField(std::string_view key, T min, T max) const
-      -> T {
-    const auto value = Field<T>(key);
-    if (value < min || value > max) {
-      throw Error{
-          Path(key), "expected between {} and {}, got {}", min, max, value,
-      };
-    }
-
-    return value;
-  }
-
   void RequireKeys(std::span<const std::string_view> known) const;
 
   [[nodiscard]] auto Path() const noexcept -> const std::string&;

@@ -7,15 +7,13 @@
 #include <string_view>
 #include <tuple>
 
+#include "smolqlite/tier.hpp"
 #include "sqlutils/db.hpp"
 
 namespace {
 
 constexpr smolqlite::sqlutils::Db::Tier kPackAll = {
-    .IdleTime = std::chrono::milliseconds{0},
-    .ChunkSizeBytes = 4096,
-    .Level = 1,
-};
+    std::chrono::milliseconds{0}, 4096, 1};
 
 constexpr int kRepeats = 64;
 constexpr int kOverflowRepeats = 4096;

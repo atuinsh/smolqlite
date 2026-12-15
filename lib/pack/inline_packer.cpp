@@ -1,4 +1,4 @@
-#include "packer.hpp"
+#include "inline_packer.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -12,20 +12,20 @@
 #include <utility>
 #include <vector>
 
-#include "algos.hpp"
-#include "chunk.hpp"
-#include "chunk_cache.hpp"
+#include "smolqlite/algos.hpp"
+#include "smolqlite/chunk.hpp"
+#include "smolqlite/chunk_cache.hpp"
+#include "smolqlite/tables/chunks.hpp"
+#include "smolqlite/tables/dead.hpp"
+#include "smolqlite/tables/merged.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/select.hpp"
-#include "tables/chunks.hpp"
-#include "tables/dead.hpp"
-#include "tables/merged.hpp"
 
 namespace sqlextpp {
 enum class StorageClass : std::uint8_t;
 }  // namespace sqlextpp
 
-namespace smolqlite {
+namespace smolqlite::pack {
 
 namespace {
 
@@ -122,25 +122,14 @@ class PendingChunk {
 
 }  // namespace
 
-Packer::Packer(tables::Merged merged, tables::Chunks chunks, tables::Dead dead,
-               ChunkCache& cache, const Options& options)
-    : merged_(std::move(merged)),
-      chunks_(chunks),
-      dead_(dead),
-      cache_(cache),
-      chunk_size_bytes_(options.ChunkSizeBytes),
-      deadline_(options.Deadline),
-      encoding_(options.Encoding),
-      zstd_(options.Level) {}
-
-auto Packer::PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass {
+auto InlinePacker::PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass {
   return std::ranges::all_of(merged_.IdleGroups(counter),
-                             std::bind_front(&Packer::PackGroup, this))
+                             std::bind_front(&InlinePacker::PackGroup, this))
              ? Pass::kFinished
              : Pass::kOutOfTime;
 }
 
-auto Packer::PackGroup(const sqlextpp::AnyValue& group) -> bool {
+auto InlinePacker::PackGroup(const sqlextpp::AnyValue& group) -> bool {
   const auto packed = chunks_.Ranges(group);
   auto rows = merged_.InlineRows(group);
   auto candidates = rows | std::views::transform(std::bind_front(
@@ -154,8 +143,8 @@ auto Packer::PackGroup(const sqlextpp::AnyValue& group) -> bool {
       });
 }
 
-void Packer::Write(const sqlextpp::AnyValue& group,
-                   std::span<const Chunk::OrderedRow> rows) {
+void InlinePacker::Write(const sqlextpp::AnyValue& group,
+                         std::span<const Chunk::OrderedRow> rows) {
   const tables::Chunks::Range orders = {
       .First = rows.front().Order,
       .Last = rows.back().Order,
@@ -172,4 +161,4 @@ void Packer::Write(const sqlextpp::AnyValue& group,
   dead_.Forget(group, orders);
 }
 
-}  // namespace smolqlite
+}  // namespace smolqlite::pack

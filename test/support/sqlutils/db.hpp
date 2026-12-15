@@ -8,13 +8,14 @@
 #include <vector>
 
 #include "smolqlite/fxns/column.hpp"
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/testing/db.hpp"
 
 namespace smolqlite::sqlutils {
 
 class Db final : public sqlextpp::testing::Db {
  public:
-  using Tier = fxns::MergeColumn::Options::Tier;
+  using Tier = smolqlite::Tier;
 
   static constexpr std::string_view kSameBody =
       "typeof(actual.body) = typeof(expected.body) "

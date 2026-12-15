@@ -80,6 +80,15 @@ TEST_CASE("smolqlite_column reports invalid options to SQL") {
                     R"(missing key "group")");
 }
 
+TEST_CASE("smolqlite_column rejects the merged column as the idle counter") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  CHECK_THROWS_WITH(
+      db.Eval(R"(smolqlite_column('t', 'body',)"
+              R"('{"group":"grp","order":"ord","counter":"body"}'))"),
+      "cannot merge a column of t: counter cannot be body, the merged column");
+}
+
 TEST_CASE(
     "smolqlite_column refuses a body under a UNIQUE or REFERENCES "
     "constraint") {

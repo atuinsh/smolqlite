@@ -11,18 +11,20 @@
 #include <vector>
 
 #include "smolqlite/fxns/column.hpp"
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 
 using Options = smolqlite::fxns::MergeColumn::Options;
-using Tier = Options::Tier;
+using smolqlite::Tier;
 using sqlextpp::Identifier;
 
 template <>
 struct Catch::StringMaker<Tier> {
   static auto convert(const Tier& tier) -> std::string {
     return std::format("{{idle_time_ms: {}, chunk_size_bytes: {}, level: {}}}",
-                       tier.IdleTime.count(), tier.ChunkSizeBytes, tier.Level);
+                       tier.IdleTime().count(), tier.ChunkSizeBytes(),
+                       tier.Level());
   }
 };
 
@@ -58,11 +60,7 @@ auto UniformTiersJson(std::int64_t count) -> std::string {
 
 auto UniformTiers(std::int64_t count) -> std::vector<Tier> {
   const auto tier = [](std::int64_t idle) -> Tier {
-    return {
-        .IdleTime = std::chrono::milliseconds{idle},
-        .ChunkSizeBytes = kUniformChunkSizeBytes,
-        .Level = 1,
-    };
+    return {std::chrono::milliseconds{idle}, kUniformChunkSizeBytes, 1};
   };
   return std::views::iota(std::int64_t{0}, count) |
          std::views::transform(tier) | std::ranges::to<std::vector>();
@@ -89,38 +87,22 @@ TEST_CASE("FromJson reads options, defaulting counter, tiers and cache size") {
            .Order = Identifier{"o"},
            .Tiers =
                {
-                   {
-                       .IdleTime = std::chrono::milliseconds{1000},
-                       .ChunkSizeBytes = 4096,
-                       .Level = 3,
-                   },
-                   {
-                       .IdleTime = std::chrono::milliseconds{2000},
-                       .ChunkSizeBytes = 8192,
-                       .Level = 9,
-                   },
+                   {std::chrono::milliseconds{1000}, 4096, 3},
+                   {std::chrono::milliseconds{2000}, 8192, 9},
                },
        }},
       {WithTiers(R"({"idle_time_ms":0,"chunk_size_bytes":4096,"level":1})"),
        {
            .Group = Identifier{"g"},
            .Order = Identifier{"o"},
-           .Tiers = {{
-               .IdleTime = std::chrono::milliseconds{0},
-               .ChunkSizeBytes = 4096,
-               .Level = 1,
-           }},
+           .Tiers = {{std::chrono::milliseconds{0}, 4096, 1}},
        }},
       {WithTiers(R"({"idle_time_ms":9223372036854775807,)"
                  R"("chunk_size_bytes":67108864,"level":22})"),
        {
            .Group = Identifier{"g"},
            .Order = Identifier{"o"},
-           .Tiers = {{
-               .IdleTime = std::chrono::milliseconds::max(),
-               .ChunkSizeBytes = 67108864,
-               .Level = 22,
-           }},
+           .Tiers = {{std::chrono::milliseconds::max(), 67108864, 22}},
        }},
       {UniformTiersJson(8),
        {.Group = Identifier{"g"},
@@ -167,6 +149,9 @@ TEST_CASE("FromJson rejects invalid options, naming the offending field") {
        "tiers[0].level: expected between 1 and 22, got 0"},
       {WithTiers(R"({"idle_time_ms":0,"chunk_size_bytes":4096,"level":23})"),
        "tiers[0].level: expected between 1 and 22, got 23"},
+      {WithTiers(R"({"idle_time_ms":0,"chunk_size_bytes":4096,"level":1},)"
+                 R"({"idle_time_ms":1,"chunk_size_bytes":4096,"level":257})"),
+       "tiers[1].level: expected between 1 and 22, got 257"},
       {WithTiers(R"({"idle_time_ms":-1,"chunk_size_bytes":4096,"level":1})"),
        "tiers[0].idle_time_ms: expected a non-negative integer, got -1"},
       {WithTiers(R"({"idle_time_ms":1.5,"chunk_size_bytes":4096,"level":1})"),

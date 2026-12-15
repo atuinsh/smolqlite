@@ -15,6 +15,7 @@
 #include <variant>
 #include <vector>
 
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -77,7 +78,7 @@ auto Dataset::Packed(const Source& source, const sqlutils::Db::Tier& tier)
   using Key = std::tuple<std::string_view, std::size_t, std::int8_t>;
   static std::map<Key, std::unique_ptr<const Dataset>> datasets;
 
-  auto& dataset = datasets[{source.Name, tier.ChunkSizeBytes, tier.Level}];
+  auto& dataset = datasets[{source.Name, tier.ChunkSizeBytes(), tier.Level()}];
   if (dataset) {
     return *dataset;
   }
