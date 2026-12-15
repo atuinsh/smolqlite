@@ -316,11 +316,14 @@ auto Merged::PackedOrders(const sqlextpp::AnyValue& group,
   };
 }
 
-auto Merged::InlineRows(const sqlextpp::AnyValue& group) const
-    -> sqlextpp::Select<InlineRow> {
-  return {
-      db_,
-      inline_rows_sql_,
+Merged::Writer::Writer(const Merged& table)
+    : inline_rows_(table.db_.Prepare(table.inline_rows_sql_)),
+      mark_packed_(table.db_.Prepare(table.mark_packed_sql_)) {}
+
+auto Merged::Writer::InlineRows(const sqlextpp::AnyValue& group)
+    -> sqlextpp::Select<InlineRow>::Rows {
+  return sqlextpp::Select<InlineRow>::Rows{
+      inline_rows_.Open(group),
       [](const sqlextpp::Cursor& row) -> InlineRow {
         return {
             .Order = row.Int(0),
@@ -329,13 +332,12 @@ auto Merged::InlineRows(const sqlextpp::AnyValue& group) const
             .Bytes = row.Blob(1),
         };
       },
-      group,
   };
 }
 
-void Merged::MarkPacked(const sqlextpp::AnyValue& group, Chunks::Range orders) {
-  auto mark = db_.Prepare(mark_packed_sql_);
-  mark.Open(group, orders.First, orders.Last).Exec();
+void Merged::Writer::MarkPacked(const sqlextpp::AnyValue& group,
+                                Chunks::Range orders) {
+  mark_packed_.Open(group, orders.First, orders.Last).Exec();
 }
 
 }  // namespace smolqlite::tables

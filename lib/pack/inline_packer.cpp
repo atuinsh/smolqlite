@@ -15,11 +15,9 @@
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/chunks.hpp"
-#include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tables/merged.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/owned_value.hpp"
-#include "sqlextpp/sql3/select.hpp"
 
 namespace smolqlite::pack {
 
@@ -49,11 +47,12 @@ auto InlinePacker::PackIdleGroups(const tables::Checkpoints::Checkpoint& cutoff)
 auto InlinePacker::PackGroup(const sqlextpp::AnyValue& group,
                              const tables::Checkpoints::Checkpoint& cutoff)
     -> bool {
-  const auto packed = pass_.Chunks.Ranges(group);
-  auto rows = pass_.Merged.InlineRows(group);
+  const auto packed = pass_.ChunkQueries().Ranges(group);
+  auto& merged = pass_.MergedQueries();
   auto candidates =
-      rows | std::views::transform([&](const tables::Merged::InlineRow& row)
-                                       -> std::optional<ChunkBuilder::Row> {
+      merged.InlineRows(group) |
+      std::views::transform([&](const tables::Merged::InlineRow& row)
+                                -> std::optional<ChunkBuilder::Row> {
         const auto gap = GapAt(packed, row.Order);
         if (!gap || !row.Bytes) {
           return std::nullopt;
@@ -72,8 +71,9 @@ auto InlinePacker::PackGroup(const sqlextpp::AnyValue& group,
   return std::ranges::all_of(Batched(candidates, writer_.NewChunk()),
                              [&](const ChunkBuilder& chunk) -> bool {
                                writer_.Write(group, chunk);
-                               pass_.Merged.MarkPacked(group, chunk.Orders());
-                               pass_.Dead.Forget(group, chunk.Orders());
+                               merged.MarkPacked(group, chunk.Orders());
+                               pass_.DeadQueries().Forget(group,
+                                                          chunk.Orders());
                                return !pass_.Expired();
                              });
 }

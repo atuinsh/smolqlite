@@ -79,6 +79,7 @@ struct Query {
   sqlite3* db_;
   sqlite3_stmt* inner_ = nullptr;
   bool open_ = false;
+  bool borrowed_ = false;
 };
 
 class Cursor : public std::ranges::view_interface<Cursor> {

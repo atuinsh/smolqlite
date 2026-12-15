@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -93,6 +94,20 @@ TEST_CASE("Query::Open throws unless it gets one value per parameter") {
   auto rows = query.Open(std::int64_t{1}, std::int64_t{2});
   REQUIRE(rows.Step());
   CHECK(rows.Int(0) == 3);
+}
+
+TEST_CASE("closing a cursor releases its borrowed text and blob bindings") {
+  const sqlextpp::testing::Db db;
+  auto query = sqlextpp::Sqlite3{db.Get()}.Prepare("SELECT ?1, ?2");
+  const std::string text{"borrowed"};
+  REQUIRE(query.Open(text, kBlob).Step());
+
+  auto* const statement = sqlite3_next_stmt(db.Get(), nullptr);
+  REQUIRE(statement != nullptr);
+  const std::unique_ptr<char, decltype(sqlite3_free)> sql{
+      sqlite3_expanded_sql(statement), sqlite3_free};
+  REQUIRE(sql != nullptr);
+  CHECK(std::string_view{sql.get()} == "SELECT NULL, NULL");
 }
 
 TEST_CASE("Query::Open throws while a cursor of the query is open") {
