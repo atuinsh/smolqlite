@@ -54,15 +54,21 @@ inline constexpr DbConfigKey<bool> kStmtScanstatus{
 inline constexpr DbConfigKey<bool> kReverseScanorder{
     SQLITE_DBCONFIG_REVERSE_SCANORDER,
 };
+#ifdef SQLITE_DBCONFIG_ENABLE_ATTACH_CREATE
 inline constexpr DbConfigKey<bool> kEnableAttachCreate{
     SQLITE_DBCONFIG_ENABLE_ATTACH_CREATE,
 };
+#endif
+#ifdef SQLITE_DBCONFIG_ENABLE_ATTACH_WRITE
 inline constexpr DbConfigKey<bool> kEnableAttachWrite{
     SQLITE_DBCONFIG_ENABLE_ATTACH_WRITE,
 };
+#endif
+#ifdef SQLITE_DBCONFIG_ENABLE_COMMENTS
 inline constexpr DbConfigKey<bool> kEnableComments{
     SQLITE_DBCONFIG_ENABLE_COMMENTS,
 };
+#endif
 #ifdef SQLITE_DBCONFIG_FP_DIGITS
 inline constexpr DbConfigKey<int> kFpDigits{SQLITE_DBCONFIG_FP_DIGITS};
 #endif
