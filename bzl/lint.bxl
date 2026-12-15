@@ -19,7 +19,13 @@ _SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".h", ".hpp")
 _TARGETS = cli_args.list(cli_args.string(), default = ["//..."], doc = "Target patterns to lint.")
 
 def _tidy_impl(ctx: bxl.Context):
-  targets = ctx.configured_targets(ctx.cli_args.targets, modifiers = ctx.modifiers)
+  if ctx.cli_args.shard not in range(ctx.cli_args.shards):
+    fail("--shard {} is not below --shards {}".format(ctx.cli_args.shard, ctx.cli_args.shards))
+  targets = [
+    target
+    for target in ctx.configured_targets(ctx.cli_args.targets, modifiers = ctx.modifiers)
+    if hash(str(target.label.raw_target())) % ctx.cli_args.shards == ctx.cli_args.shard
+  ]
   headers = {}
   for result in ctx.analysis(targets).values():
     providers = result.providers()
@@ -57,7 +63,11 @@ def _tidy_impl(ctx: bxl.Context):
 
 tidy = bxl_main(
   impl = _tidy_impl,
-  cli_args = {"targets": _TARGETS},
+  cli_args = {
+    "targets": _TARGETS,
+    "shard": cli_args.int(default = 0, doc = "Which of the --shards target subsets to lint."),
+    "shards": cli_args.int(default = 1, doc = "How many subsets to split the targets into."),
+  },
   doc = "Run clang-tidy on every source and header of the targets.",
 )
 
