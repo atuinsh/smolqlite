@@ -2,7 +2,6 @@
 #define SMOLQLITE_FXNS_PRIV_READ_HPP
 
 #include <cstdint>
-#include <optional>
 #include <variant>
 
 #include "smolqlite/chunk.hpp"
@@ -33,9 +32,8 @@ struct Read {
   };
 
   auto operator()(sqlextpp::Context& ctx, std::int64_t configId,
-                  sqlextpp::Value inlineColumn,
-                  std::optional<sqlextpp::AnyValue> group,
-                  std::optional<sqlextpp::AnyValue> ord) const -> Result;
+                  sqlextpp::Value inlineColumn, sqlextpp::Value group,
+                  sqlextpp::Value ord) const -> Result;
 };
 
 }  // namespace smolqlite::fxns::priv

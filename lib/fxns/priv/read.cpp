@@ -50,10 +50,10 @@ Read::Result::Result(const Chunk::Row& row)
           row)) {}
 
 auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
-                      sqlextpp::Value inlineColumn,
-                      std::optional<sqlextpp::AnyValue> group,
-                      std::optional<sqlextpp::AnyValue> ord) const -> Result {
-  if (inlineColumn.Class() == sqlextpp::StorageClass::kText &&
+                      sqlextpp::Value inlineColumn, sqlextpp::Value group,
+                      sqlextpp::Value ord) const -> Result {
+  const auto type = inlineColumn.Class();
+  if (type == sqlextpp::StorageClass::kText &&
       inlineColumn.Encoding() != sqlextpp::TextEncoding::kUtf8) {
     auto text = inlineColumn.As<sqlextpp::EncodedTextView>();
     text.Encoding = ctx.AuxData()
@@ -62,13 +62,13 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
     return text;
   }
 
-  if (inlineColumn.Class() != sqlextpp::StorageClass::kBlob ||
+  if (type != sqlextpp::StorageClass::kBlob ||
       !inlineColumn.As<std::span<const std::byte>>().empty()) {
     return inlineColumn;
   }
 
-  const auto* const order = ord ? std::get_if<std::int64_t>(&*ord) : nullptr;
-  if (!group || order == nullptr) {
+  if (group.Class() == sqlextpp::StorageClass::kNull ||
+      ord.Class() != sqlextpp::StorageClass::kInteger) {
     return inlineColumn;
   }
 
@@ -79,7 +79,8 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
 
   return ChunkCache::Of(db, ConfigId{configId})
       .and_then([&](ChunkCache& cache) -> std::optional<Chunk::Row> {
-        return cache.Find(*group, *order);
+        return cache.Find(group.As<sqlextpp::AnyValue>(),
+                          ord.As<std::int64_t>());
       })
       .transform([](const Chunk::Row& row) -> Result { return Result{row}; })
       .value_or(inlineColumn);
