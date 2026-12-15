@@ -1,10 +1,13 @@
 #include "promoter.hpp"
 
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <format>
 #include <optional>
 #include <ranges>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "chunk_builder.hpp"
@@ -12,6 +15,8 @@
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/chunks.hpp"
+#include "smolqlite/tables/dead.hpp"
+#include "smolqlite/tables/merged.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/select.hpp"

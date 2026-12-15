@@ -1,10 +1,9 @@
 #include "inline_packer.hpp"
 
 #include <algorithm>
-#include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
+#include <functional>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -15,8 +14,10 @@
 #include "smolqlite/algos.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/chunks.hpp"
+#include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tables/merged.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/select.hpp"
 
 namespace smolqlite::pack {

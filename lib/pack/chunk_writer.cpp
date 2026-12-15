@@ -1,10 +1,13 @@
 #include "chunk_writer.hpp"
 
+#include <span>
 #include <utility>
 
 #include "chunk_builder.hpp"
 #include "column_pass.hpp"
+#include "smolqlite/chunk.hpp"
 #include "smolqlite/chunk_cache.hpp"
+#include "smolqlite/tables/chunks.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 
 namespace smolqlite::pack {

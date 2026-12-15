@@ -11,11 +11,14 @@
 #include "checkpoints.hpp"
 #include "config.hpp"
 #include "smolqlite/chunk.hpp"
-#include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
+
+namespace smolqlite {
+struct ZstdCompressor;
+}  // namespace smolqlite
 
 namespace smolqlite::tables {
 

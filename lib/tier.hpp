@@ -2,7 +2,6 @@
 #define SMOLQLITE_TIER_HPP
 
 #include <chrono>
-#include <compare>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>

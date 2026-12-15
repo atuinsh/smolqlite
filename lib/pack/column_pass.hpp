@@ -2,6 +2,7 @@
 #define SMOLQLITE_PACK_COLUMN_PASS_HPP
 
 #include <chrono>
+#include <compare>
 #include <cstdint>
 
 #include "smolqlite/tables/chunks.hpp"

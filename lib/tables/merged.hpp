@@ -10,7 +10,6 @@
 
 #include "checkpoints.hpp"
 #include "chunks.hpp"
-#include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/select.hpp"
@@ -18,6 +17,7 @@
 
 namespace smolqlite {
 class ConfigId;
+struct TierId;
 }  // namespace smolqlite
 
 namespace sqlextpp {
