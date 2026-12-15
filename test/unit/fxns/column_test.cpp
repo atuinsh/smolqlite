@@ -11,11 +11,12 @@
 #include <vector>
 
 #include "smolqlite/fxns/column.hpp"
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 
 using Options = smolqlite::fxns::MergeColumn::Options;
-using Tier = Options::Tier;
+using smolqlite::Tier;
 using sqlextpp::Identifier;
 
 template <>

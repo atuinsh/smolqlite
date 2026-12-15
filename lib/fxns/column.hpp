@@ -4,7 +4,6 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <format>
 #include <ranges>
 #include <string>
@@ -12,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/functions.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
@@ -55,24 +55,6 @@ struct MergeColumn {
   };
 
   struct Options {
-    struct Tier {
-      static constexpr std::size_t kMinSizeBytes = 4UZ * 1024;
-      static constexpr std::size_t kMaxSizeBytes = 64UZ * 1024 * 1024;
-      static constexpr int kMinLevel = 1;
-      static constexpr int kMaxLevel = 22;
-
-      /// Time since the group's newest row.
-      ///
-      /// The layer will store data that has been idle for at least this much
-      /// time.
-      std::chrono::milliseconds IdleTime;
-      std::size_t ChunkSizeBytes; /*!< The target size of the merged chunk. */
-      std::int8_t Level;          /*!< Compression level. */
-
-      [[nodiscard]] friend constexpr auto operator==(const Tier&, const Tier&)
-          -> bool = default;
-    };
-
     static constexpr std::size_t kMaxTiers = 8;
 
     static constexpr std::string_view kDefaultCounter = "rowid";

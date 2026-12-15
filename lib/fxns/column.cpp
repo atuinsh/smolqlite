@@ -25,6 +25,7 @@
 #include "smolqlite/tables/config.hpp"
 #include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tables/merged.hpp"
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/context.hpp"
 #include "sqlextpp/sql3/db_config.hpp"

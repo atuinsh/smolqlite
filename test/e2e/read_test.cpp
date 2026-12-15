@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "smolqlite/fxns/column.hpp"
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -68,7 +69,7 @@ TEST_CASE("a statement alternating between groups reads each row's own chunk") {
                    {
                        {
                            .IdleTime = std::chrono::milliseconds{0},
-                           .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                           .ChunkSizeBytes = smolqlite::Tier::kMinSizeBytes,
                            .Level = 1,
                        },
                    },
@@ -90,7 +91,7 @@ TEST_CASE("a statement paused across a rollback reads a reused chunk id anew") {
   db.Merge("merged", {
                          {
                              .IdleTime = std::chrono::milliseconds{0},
-                             .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                             .ChunkSizeBytes = smolqlite::Tier::kMinSizeBytes,
                              .Level = 1,
                          },
                      });
@@ -122,7 +123,7 @@ TEST_CASE("a statement paused across a pack pass reads the rows it packed") {
   db.Merge("merged", {
                          {
                              .IdleTime = std::chrono::milliseconds{0},
-                             .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                             .ChunkSizeBytes = smolqlite::Tier::kMinSizeBytes,
                              .Level = 1,
                          },
                      });
@@ -148,13 +149,14 @@ TEST_CASE("a read sees chunks another connection packed since its last read") {
   const smolqlite::sqlutils::Db reader{"file:/read_test?vfs=memdb"};
   const smolqlite::sqlutils::Db writer{"file:/read_test?vfs=memdb"};
   reader.CreateTable("merged");
-  reader.Merge("merged", {
-                             {
-                                 .IdleTime = std::chrono::milliseconds{0},
-                                 .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
-                                 .Level = 1,
-                             },
-                         });
+  reader.Merge("merged",
+               {
+                   {
+                       .IdleTime = std::chrono::milliseconds{0},
+                       .ChunkSizeBytes = smolqlite::Tier::kMinSizeBytes,
+                       .Level = 1,
+                   },
+               });
   reader.Exec(
       "INSERT INTO merged (grp, ord, body_inline) VALUES ('a', 1, 'a1')");
   reader.Service();
@@ -175,7 +177,7 @@ TEST_CASE("a read sees chunks its own transaction packed since its last read") {
   db.Merge("merged", {
                          {
                              .IdleTime = std::chrono::milliseconds{0},
-                             .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                             .ChunkSizeBytes = smolqlite::Tier::kMinSizeBytes,
                              .Level = 1,
                          },
                      });
@@ -203,7 +205,7 @@ TEST_CASE("a read after a rollback misses the chunks the rollback removed") {
   db.Merge("merged", {
                          {
                              .IdleTime = std::chrono::milliseconds{0},
-                             .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                             .ChunkSizeBytes = smolqlite::Tier::kMinSizeBytes,
                              .Level = 1,
                          },
                      });
@@ -227,7 +229,7 @@ TEST_CASE(
   db.Merge("merged", {
                          {
                              .IdleTime = std::chrono::milliseconds{0},
-                             .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                             .ChunkSizeBytes = smolqlite::Tier::kMinSizeBytes,
                              .Level = 1,
                          },
                      });
@@ -277,7 +279,7 @@ TEST_CASE("a transaction that ran a pack pass reads back every packed row") {
                    {
                        {
                            .IdleTime = std::chrono::milliseconds{0},
-                           .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                           .ChunkSizeBytes = smolqlite::Tier::kMinSizeBytes,
                            .Level = 1,
                        },
                    },
@@ -306,7 +308,7 @@ TEST_CASE("a read decodes a chunk again when a rollback restores its bytes") {
     db.Merge(table, {
                         {
                             .IdleTime = std::chrono::milliseconds{0},
-                            .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                            .ChunkSizeBytes = smolqlite::Tier::kMinSizeBytes,
                             .Level = 1,
                         },
                     });

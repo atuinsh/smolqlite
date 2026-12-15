@@ -18,13 +18,14 @@
 
 #include "fuzz/connection.hpp"
 #include "smolqlite/fxns/column.hpp"
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 
 namespace {
 
 using Options = smolqlite::fxns::MergeColumn::Options;
-using Tier = Options::Tier;
+using smolqlite::Tier;
 
 constexpr std::uint64_t kMaxU64 = std::numeric_limits<std::uint64_t>::max();
 constexpr std::uint64_t kMaxIdleTimeMs =
