@@ -94,13 +94,13 @@ struct ChunkCache::Caches {
   }
 };
 
-ChunkCache::PassScope::PassScope(sqlextpp::Sqlite3 db)
+ChunkCache::ChunkWriteScope::ChunkWriteScope(sqlextpp::Sqlite3 db)
     : db_(db), caches_(db.ClientData().TryEmplace<Caches>(kChunkCaches).first) {
   caches_.Clear();
   caches_.RollbackCanChangeChunks = false;
 }
 
-ChunkCache::PassScope::~PassScope() {
+ChunkCache::ChunkWriteScope::~ChunkWriteScope() {
   caches_.Clear();
   caches_.RollbackCanChangeChunks = !db_.IsAutocommit();
 }

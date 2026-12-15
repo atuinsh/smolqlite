@@ -24,16 +24,16 @@ class ChunkCache {
   struct Caches;
 
  public:
-  class PassScope {
+  class ChunkWriteScope {
    public:
-    [[nodiscard]] explicit PassScope(sqlextpp::Sqlite3 db);
+    [[nodiscard]] explicit ChunkWriteScope(sqlextpp::Sqlite3 db);
 
-    PassScope(const PassScope&) = delete;
-    PassScope(PassScope&&) = delete;
-    auto operator=(const PassScope&) -> PassScope& = delete;
-    auto operator=(PassScope&&) -> PassScope& = delete;
+    ChunkWriteScope(const ChunkWriteScope&) = delete;
+    ChunkWriteScope(ChunkWriteScope&&) = delete;
+    auto operator=(const ChunkWriteScope&) -> ChunkWriteScope& = delete;
+    auto operator=(ChunkWriteScope&&) -> ChunkWriteScope& = delete;
 
-    ~PassScope();
+    ~ChunkWriteScope();
 
    private:
     sqlextpp::Sqlite3 db_;
