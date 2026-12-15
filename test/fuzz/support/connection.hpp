@@ -151,7 +151,9 @@ class Connection final {
 /// smolqlite reports an allocation failure as `SQLITE_NOMEM`.
 [[nodiscard]] auto IsStepping() noexcept -> bool;
 
-/// Register smolqlite with every connection opened afterwards.
+/// Register smolqlite with every connection opened afterwards, along with
+/// `fuzz_replace_bom(value)`: in a UTF-16 database, `value` with a leading
+/// byte order mark replaced by U+FFFD, and otherwise `value` unchanged.
 ///
 /// Initializes sqlite, so allocator hooks must be installed first.
 void RegisterExtension();

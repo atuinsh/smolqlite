@@ -160,6 +160,77 @@ class Statement final {
   int code_;
 };
 
+// sqlite fixes the signature of a function's callback.
+// NOLINTBEGIN(misc-const-correctness)
+void PassThrough(sqlite3_context* context, int /*argc*/, sqlite3_value** argv) {
+  sqlite3_result_value(context, argv[0]);
+}
+
+/// `value` with a leading byte order mark of either order replaced by U+FFFD.
+///
+/// sqlite 3.54.1 reads UTF-16 text over 4000 bytes that starts with a mark by
+/// dropping the mark, and the other order's mark also makes
+/// `sqlite3_column_text16` swap every unit after it. An index over such a
+/// value fails `PRAGMA integrity_check`.
+void ReplaceBom(sqlite3_context* context, int /*argc*/, sqlite3_value** argv) {
+  constexpr char16_t kMark = 0xfeff;
+  constexpr char16_t kSwappedMark = 0xfffe;
+  constexpr char16_t kReplacement = 0xfffd;
+  sqlite3_value* const value = argv[0];
+  if (sqlite3_value_type(value) != SQLITE_TEXT) {
+    sqlite3_result_value(context, value);
+    return;
+  }
+
+  const auto* const text =
+      static_cast<const char16_t*>(sqlite3_value_text16(value));
+  if (text == nullptr) {
+    sqlite3_result_error_nomem(context);
+    return;
+  }
+
+  const int bytes = sqlite3_value_bytes16(value);
+  const std::u16string_view units{
+      text, static_cast<std::size_t>(bytes) / sizeof(char16_t)};
+  if (units.empty() ||
+      (units.front() != kMark && units.front() != kSwappedMark)) {
+    sqlite3_result_value(context, value);
+    return;
+  }
+
+  // A failed operator new throws, which can't unwind through sqlite; a failed
+  // sqlite3_malloc64 fails the statement with SQLITE_NOMEM.
+  auto* const replaced =
+      static_cast<char16_t*>(sqlite3_malloc64(static_cast<std::size_t>(bytes)));
+  if (replaced == nullptr) {
+    sqlite3_result_error_nomem(context);
+    return;
+  }
+
+  std::ranges::copy(units, replaced);
+  *replaced = kReplacement;
+  sqlite3_result_text16(context, replaced, bytes, sqlite3_free);
+}
+// NOLINTEND(misc-const-correctness)
+
+auto RegisterReplaceBom(sqlite3* db, char** /*error*/,
+                        const sqlite3_api_routines* /*api*/) -> int {
+  constexpr const char* kName = "fuzz_replace_bom";
+  constexpr int kFlags = SQLITE_DETERMINISTIC | SQLITE_INNOCUOUS;
+  // sqlite calls the implementation whose encoding is closest to the
+  // database's, so a UTF-8 database passes every value through.
+  const int code =
+      sqlite3_create_function_v2(db, kName, 1, SQLITE_UTF8 | kFlags, nullptr,
+                                 &PassThrough, nullptr, nullptr, nullptr);
+  if (code != SQLITE_OK) {
+    return code;
+  }
+
+  return sqlite3_create_function_v2(db, kName, 1, SQLITE_UTF16 | kFlags,
+                                    nullptr, &ReplaceBom, nullptr, nullptr,
+                                    nullptr);
+}
+
 }  // namespace
 
 void Violation(std::string_view invariant, std::string_view detail) {
@@ -412,6 +483,7 @@ auto Connection::TriggersEnabled() const noexcept -> bool {
 
 void RegisterExtension() {
   sqlite3_auto_extension(reinterpret_cast<void (*)()>(&sqlite3_smolqlite_init));
+  sqlite3_auto_extension(reinterpret_cast<void (*)()>(&RegisterReplaceBom));
 }
 
 }  // namespace smolqlite::fuzz
