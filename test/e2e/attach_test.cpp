@@ -78,3 +78,20 @@ TEST_CASE("a packed read works again once the other database is detached") {
 
   CHECK(Bodies(db, "t") == "'a 1,a 2'");
 }
+
+TEST_CASE(
+    "smolqlite_column and smolqlite_service fail when another database "
+    "is attached") {
+  const std::string function =
+      GENERATE("smolqlite_column", "smolqlite_service");
+  CAPTURE(function);
+  const Db db;
+  db.CreateTable("t");
+  db.Exec("ATTACH ':memory:' AS b");
+
+  CHECK_THROWS_WITH(
+      function == "smolqlite_column" ? db.Merge("t", {kPackAll}) : db.Service(),
+      std::format("cannot invoke {} when another database is attached; "
+                  "detach every attached database first",
+                  function));
+}

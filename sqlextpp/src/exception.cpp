@@ -45,6 +45,11 @@ WriteInProgress::WriteInProgress(std::string_view function,
                        "call it from its own SELECT",
                        function, writer.Sql())) {}
 
+AttachedDb::AttachedDb(std::string_view function)
+    : Base(std::format("cannot invoke {} when another database is attached; "
+                       "detach every attached database first",
+                       function)) {}
+
 TypeMismatch::TypeMismatch(StorageClass expected, StorageClass actual)
     : TypeMismatch(Name(expected), actual) {}
 
