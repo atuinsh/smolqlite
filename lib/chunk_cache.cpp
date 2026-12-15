@@ -5,7 +5,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <functional>
 #include <optional>
 #include <ranges>
@@ -19,7 +18,6 @@
 #include "algos.hpp"
 #include "chunk.hpp"
 #include "fxns/column.hpp"
-#include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/client_data.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
@@ -34,22 +32,15 @@ namespace {
 
 constexpr auto kChunkCaches = "smolqlite_chunk_caches";
 
-struct UnknownConfig final : public sqlextpp::exception::Base {
-  [[nodiscard]] UnknownConfig(const sqlextpp::Identifier& schema,
-                              ConfigId configId)
-      : sqlextpp::exception::Base(std::format(
-            "{}._smolqlite_config has no id {}", schema.Quoted(), configId)) {}
-};
-
 [[nodiscard]] auto CacheSizeBytes(sqlextpp::Sqlite3 db,
                                   const sqlextpp::Identifier& schema,
                                   ConfigId configId) -> std::size_t {
-  const auto options = tables::Config{db, schema}.Options(configId);
-  if (!options) {
-    throw UnknownConfig{schema, configId};
-  }
-
-  return fxns::MergeColumn::Options::FromJson(*options).CacheSizeBytes;
+  return tables::Config{db, schema}
+      .Options(configId)
+      .transform([](const std::string& json) -> std::size_t {
+        return fxns::MergeColumn::Options::FromJson(json).CacheSizeBytes;
+      })
+      .value_or(fxns::MergeColumn::Options::kDefaultCacheSizeBytes);
 }
 
 }  // namespace
