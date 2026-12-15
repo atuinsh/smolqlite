@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <optional>
+#include <ratio>
 #include <span>
 
 #include "inline_packer.hpp"
@@ -25,13 +26,15 @@ ColumnPacker::ColumnPacker(sqlextpp::Sqlite3 db, ConfigId configId,
       tiers_(tiers),
       encoding_(encoding) {}
 
-auto ColumnPacker::IdleCounter(Time now) const
+auto ColumnPacker::IdleCounter(
+    std::chrono::sys_time<std::chrono::milliseconds> now) const
     -> std::optional<sqlextpp::OwnedValue> {
   return checkpoints_.CounterAt(now - tiers_.front().IdleTime());
 }
 
 auto ColumnPacker::RunPass(const tables::Merged::Names& names,
-                           ChunkCache& cache, Time now,
+                           ChunkCache& cache,
+                           std::chrono::sys_time<std::chrono::milliseconds> now,
                            std::chrono::steady_clock::time_point deadline)
     -> std::optional<sqlextpp::OwnedValue> {
   checkpoints_.Record(now, names.Table, names.Counter);

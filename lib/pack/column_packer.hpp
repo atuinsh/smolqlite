@@ -9,7 +9,6 @@
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/config.hpp"
 #include "smolqlite/tables/merged.hpp"
-#include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
@@ -19,25 +18,26 @@ enum class TextEncoding : std::uint8_t;
 
 namespace smolqlite {
 class ChunkCache;
+class Tier;
 }  // namespace smolqlite
 
 namespace smolqlite::pack {
 
 class ColumnPacker {
  public:
-  using Time = std::chrono::sys_time<std::chrono::milliseconds>;
-
   ColumnPacker(sqlextpp::Sqlite3 db, ConfigId configId,
                std::span<const Tier> tiers, sqlextpp::TextEncoding encoding);
 
-  [[nodiscard]] auto IdleCounter(Time now) const
+  [[nodiscard]] auto IdleCounter(
+      std::chrono::sys_time<std::chrono::milliseconds> now) const
       -> std::optional<sqlextpp::OwnedValue>;
 
   /// Return the counter the column was packed through. A missing checkpoint
   /// or an interrupted pass leaves the column unsettled.
-  [[nodiscard]] auto RunPass(const tables::Merged::Names& names,
-                             ChunkCache& cache, Time now,
-                             std::chrono::steady_clock::time_point deadline)
+  [[nodiscard]] auto RunPass(
+      const tables::Merged::Names& names, ChunkCache& cache,
+      std::chrono::sys_time<std::chrono::milliseconds> now,
+      std::chrono::steady_clock::time_point deadline)
       -> std::optional<sqlextpp::OwnedValue>;
 
  private:

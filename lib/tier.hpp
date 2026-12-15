@@ -7,6 +7,7 @@
 #include <format>
 #include <ratio>
 #include <stdexcept>
+#include <string>
 
 namespace smolqlite {
 
@@ -29,13 +30,10 @@ class Tier {
           Which(field) {}
   };
 
-  // Accept the full input range before converting to signed milliseconds.
-  using Milliseconds = std::chrono::duration<std::uint64_t, std::milli>;
-
   // Chunk sizes and levels have disjoint ranges, so a swap always throws.
-  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-  constexpr Tier(Milliseconds idleTime, std::uint64_t chunkSizeBytes,
-                 std::uint64_t level) {
+  constexpr Tier(std::chrono::duration<std::uint64_t, std::milli> idleTime,
+                 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+                 std::uint64_t chunkSizeBytes, std::uint64_t level) {
     if (idleTime.count() > std::chrono::milliseconds::max().count()) {
       throw OutOfRange{Field::kIdleTime, idleTime.count(), 0,
                        std::chrono::milliseconds::max().count()};

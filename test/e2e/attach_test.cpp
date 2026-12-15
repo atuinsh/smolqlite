@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "smolqlite/tier.hpp"
 #include "sqlutils/db.hpp"
 
 namespace {

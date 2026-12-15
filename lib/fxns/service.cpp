@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
-#include <ratio>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -20,6 +20,7 @@
 #include "smolqlite/seen_writes.hpp"
 #include "smolqlite/tables/config.hpp"
 #include "smolqlite/tables/merged.hpp"
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/client_data.hpp"
 #include "sqlextpp/sql3/context.hpp"

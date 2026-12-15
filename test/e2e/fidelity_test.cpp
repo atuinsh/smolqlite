@@ -7,6 +7,7 @@
 #include <string_view>
 #include <tuple>
 
+#include "smolqlite/tier.hpp"
 #include "sqlutils/db.hpp"
 
 namespace {

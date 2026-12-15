@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "smolqlite/json.hpp"
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlutils/db.hpp"

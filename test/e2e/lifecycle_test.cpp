@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"

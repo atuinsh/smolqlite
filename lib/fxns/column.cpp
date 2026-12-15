@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -10,6 +11,7 @@
 #include <iterator>
 #include <optional>
 #include <ranges>
+#include <ratio>
 #include <span>
 #include <string>
 #include <string_view>
@@ -258,7 +260,8 @@ auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
     object.RequireKeys(kTierKeys);
     try {
       return {
-          Tier::Milliseconds{object.Field<std::uint64_t>(kIdleTimeMs)},
+          std::chrono::duration<std::uint64_t, std::milli>{
+              object.Field<std::uint64_t>(kIdleTimeMs)},
           object.Field<std::uint64_t>(kChunkSizeBytes),
           object.Field<std::uint64_t>(kLevel),
       };

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "smolqlite/tier.hpp"
 #include "sqlutils/db.hpp"
 
 namespace smolqlite::bench {

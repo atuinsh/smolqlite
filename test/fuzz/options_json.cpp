@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -9,6 +10,7 @@
 #include <limits>
 #include <optional>
 #include <ranges>
+#include <ratio>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -323,8 +325,9 @@ template <typename T, std::size_t N>
 
   return {
       .Text = std::move(object),
-      .Value = Tier{Tier::Milliseconds{idle.Value.value()}, chunk.Value.value(),
-                    level.Value.value()},
+      .Value = Tier{std::chrono::duration<std::uint64_t, std::milli>{
+                        idle.Value.value()},
+                    chunk.Value.value(), level.Value.value()},
   };
 }
 
