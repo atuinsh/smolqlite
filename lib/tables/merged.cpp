@@ -121,6 +121,16 @@ SELECT count(*) FROM main.sqlite_schema
  WHERE type IN ('index', 'trigger') AND tbl_name = ?1 COLLATE NOCASE
    AND name GLOB '_smolqlite_{0}_*')";
 
+// This is such a funny hack. The initial implementation of smolqlite had a bug
+// wherein renaming a table would cause all the smolqlite ops to fail, as they
+// relied on the table name.
+//
+// Unfortunately, sqlite doesn't give us a stable identifier for a table, but
+// indices follow the table names---if you have an index on a table, and you
+// rename the table, then the index will follow the rename.
+//
+// What this is doing is using the pragma_index_info pragma to pull out names
+// from this index, which reacts to table renames.
 constexpr std::string_view kCurrentNamesSql = R"(
 SELECT tbl_name,
        (SELECT name FROM pragma_index_info(?1, 'main') WHERE seqno = 0),
