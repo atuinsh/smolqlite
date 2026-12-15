@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -248,6 +249,24 @@ enum class Orders : std::uint8_t {
   }
 }
 
+/// Whether sqlite binds `value` as NULL, as it does a NaN.
+[[nodiscard]] auto BindsNull(const Value& value) -> bool {
+  const auto* const real = std::get_if<Real>(&value);
+  return std::holds_alternative<std::monostate>(value) ||
+         (real != nullptr && std::isnan(real->Value));
+}
+
+/// A value to insert into `body`, which is never NULL for a rowid alias.
+[[nodiscard]] auto InsertedValue(FuzzedDataProvider& fdp,
+                                 const BodyColumn& body) -> Value {
+  Value value = BodyValue(fdp);
+  if (!body.RowidAlias || !BindsNull(value)) {
+    return value;
+  }
+
+  return fdp.ConsumeIntegral<std::int64_t>();
+}
+
 [[nodiscard]] auto Conflict(FuzzedDataProvider& fdp) -> std::string_view {
   constexpr std::array<std::string_view, 6> kConflicts = {
       "", "OR IGNORE ", "OR REPLACE ", "OR ABORT ", "OR FAIL ", "OR ROLLBACK ",
@@ -427,7 +446,8 @@ void ChooseKey(FuzzedDataProvider& fdp, Schema& schema) {
   const auto count = fdp.ConsumeIntegralInRange(1, 2);
   std::vector<BodyColumn> bodies;
   for (const int index : std::views::iota(0, count)) {
-    std::string declaration{BodyType(fdp, schema)};
+    const std::string_view type = BodyType(fdp, schema);
+    std::string declaration{type};
     declaration += Pick(fdp, kCollations);
     if (fdp.ConsumeIntegralInRange(0, kNotNullOdds - 1) == 0) {
       declaration += " NOT NULL";
@@ -439,21 +459,27 @@ void ChooseKey(FuzzedDataProvider& fdp, Schema& schema) {
 
     const std::string name{
         kNames.at((first + static_cast<std::size_t>(index)) % kNames.size())};
+    bool rowid_alias = false;
     if (RollHazard(fdp, schema.Risk)) {
+      constexpr std::string_view kPrimaryKey = " PRIMARY KEY";
       const auto hazards = std::to_array<std::string>({
           std::format(" CHECK({} IS NOT 7)", Quote(name)),
           " GENERATED ALWAYS AS ('g')",
-          " PRIMARY KEY",
+          std::string{kPrimaryKey},
           " UNIQUE",
           " REFERENCES parent(x)",
       });
-      declaration += Pick(fdp, hazards);
+      const std::string& hazard = Pick(fdp, hazards);
+      rowid_alias = hazard == kPrimaryKey && type == "INTEGER" &&
+                    schema.Shape == Schema::Layout::kRowid;
+      declaration += hazard;
     }
 
     bodies.push_back({
         .Name = name,
         .Declaration = std::move(declaration),
         .Merged = index == 0 || fdp.ConsumeBool(),
+        .RowidAlias = rowid_alias,
     });
   }
 
@@ -1582,8 +1608,8 @@ auto Twin::NextInsert() -> Statement {
               : Value{fdp_.ConsumeIntegralInRange<std::int64_t>(0, kUniques)});
     }
 
-    for (std::size_t body = 0; body < schema_.Bodies.size(); ++body) {
-      statement.Params.push_back(BodyValue(fdp_));
+    for (const BodyColumn& body : schema_.Bodies) {
+      statement.Params.push_back(InsertedValue(fdp_, body));
     }
 
     tuples.push_back(std::format("({})", values));
@@ -1790,6 +1816,10 @@ auto Twin::NextWrite() -> Statement {
           .Sorted = false,
       };
     case Kind::kInsertDefault: {
+      if (std::ranges::any_of(schema_.Bodies, &BodyColumn::RowidAlias)) {
+        return NextInsert();
+      }
+
       const bool sequence = schema_.Sequence;
       Statement statement{
           .Sql = sequence ? "INSERT INTO {t}({g}, {o}, seq) VALUES (?1, ?2, ?3)"

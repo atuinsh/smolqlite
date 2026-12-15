@@ -31,6 +31,9 @@ struct BodyColumn {
   std::string Name;
   std::string Declaration;
   bool Merged;
+  /// Whether the column aliases the rowid, which sqlite fills at random when
+  /// a row leaves it NULL and the largest rowid is taken.
+  bool RowidAlias;
 };
 
 /// A table layout, its smolqlite options, and the database settings around it.
