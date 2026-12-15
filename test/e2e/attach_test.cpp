@@ -154,13 +154,49 @@ TEST_CASE(
 }
 
 TEST_CASE("a read whose uid no database holds fails instead of reading main") {
+  const bool attached = GENERATE(false, true);
+  CAPTURE(attached);
   const Db db;
   MergePacked(db, "t", "a");
+  if (attached) {
+    db.Exec("ATTACH ':memory:' AS b");
+  }
+
   const std::int64_t uid = db.Int("SELECT uid FROM _smolqlite_config") + 1;
 
   CHECK_THROWS_WITH(
       db.Eval(std::format("_smolqlite_read(1, x'', 'g', 1, {})", uid)),
       std::format("no database holds _smolqlite_config id 1 with uid {}", uid));
+}
+
+TEST_CASE(
+    "a read with a database attached fails for a config id that no database "
+    "holds") {
+  const Db db;
+  MergePacked(db, "t", "a");
+  db.Exec("ATTACH ':memory:' AS b");
+  const std::int64_t uid = db.Int("SELECT uid FROM _smolqlite_config");
+
+  CHECK_THROWS_WITH(
+      db.Eval(std::format("_smolqlite_read(2, x'', 'g', 1, {})", uid)),
+      std::format("no database holds _smolqlite_config id 2 with uid {}", uid));
+}
+
+TEST_CASE(
+    "a statement that changes the config id under one uid fails instead of "
+    "reading the first id's chunks") {
+  const Db db;
+  MergePacked(db, "t", "a");
+  MergePacked(db, "u", "u");
+  db.Exec("ATTACH ':memory:' AS b");
+  const std::int64_t uid =
+      db.Int("SELECT uid FROM _smolqlite_config WHERE id = 1");
+
+  CHECK_THROWS_WITH(
+      db.Eval(std::format("(SELECT group_concat(_smolqlite_read(column1, x'', "
+                          "'g', 1, {})) FROM (VALUES (1), (2)))",
+                          uid)),
+      std::format("no database holds _smolqlite_config id 2 with uid {}", uid));
 }
 
 TEST_CASE("attached databases that swap names each read their own chunks") {

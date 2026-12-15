@@ -19,3 +19,14 @@ TEST_CASE("Sqlite3::Databases lists each database's name in order") {
             sqlextpp::Sqlite3{db.Get()}.Databases()) ==
         std::vector<std::string>{"main", "temp", "we\"ird", "c"});
 }
+
+TEST_CASE(
+    "Databases::Iterator's postfix increment returns the database it left") {
+  const sqlextpp::testing::Db db;
+  auto database = sqlextpp::Sqlite3{db.Get()}.Databases().begin();
+
+  const auto previous = database++;
+
+  CHECK(*previous == "main");
+  CHECK(*database == "temp");
+}
