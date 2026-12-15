@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "chunk_builder.hpp"
+#include "column_dictionary.hpp"
 #include "column_pass.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
@@ -51,6 +52,12 @@ void ValidateRanges(std::span<const tables::Chunks::Source> sources) {
 
 }  // namespace
 
+Promoter::Promoter(ColumnPass& pass, TierId target, const Tier& tier)
+    : pass_(pass),
+      target_(target),
+      writer_(pass, target, tier),
+      decoder_(pass.Chunks.Decoder()) {}
+
 auto Promoter::PromoteIdleGroups(const tables::Checkpoints::Checkpoint& cutoff)
     -> bool {
   // An equality on tier lets SQLite seek by idle_since_ms in each tier.
@@ -75,8 +82,7 @@ auto Promoter::PromoteGroup(const sqlextpp::AnyValue& group) -> bool {
       return true;
     }
 
-    CopyLiveRows(group, source, gap, pending);
-    pass_.Chunks.Delete(source.Chunk.Id);
+    RepackSource(group, source, gap, pending);
     pass_.Dead.Forget(group, source.Chunk.Orders);
     return !pass_.Expired();
   };
@@ -90,7 +96,7 @@ auto Promoter::PromoteGroup(const sqlextpp::AnyValue& group) -> bool {
   return finished && !pass_.Expired();
 }
 
-void Promoter::CopyLiveRows(const sqlextpp::AnyValue& group,
+void Promoter::RepackSource(const sqlextpp::AnyValue& group,
                             const tables::Chunks::Source& source,
                             std::ptrdiff_t gap, ChunkBuilder& pending) {
   const auto& [id, orders] = source.Chunk;
@@ -100,6 +106,11 @@ void Promoter::CopyLiveRows(const sqlextpp::AnyValue& group,
     throw CorruptChunk{
         std::format("chunk {} does not match its order range", id)};
   }
+
+  // The decoded chunk owns its rows. Retire the source before any flush
+  // so training never counts both the original bytes and their replacement.
+  pass_.Chunks.Delete(id);
+  pass_.Dictionary.Removed(source.StoredBytes);
 
   // The user table is authoritative. Walk both ordered streams once, including
   // across holes where a real empty blob happens to look like a marker.

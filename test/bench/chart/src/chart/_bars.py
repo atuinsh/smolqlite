@@ -54,13 +54,20 @@ class Series:
 
 
 @dataclass(frozen=True)
+class Bar:
+    """A plotted value with its display label."""
+
+    value: float
+    label: str
+
+
+@dataclass(frozen=True)
 class Row:
     """A labeled group of bars, one value per series."""
 
     label: str
-    values: tuple[float, ...]
+    bars: tuple[Bar, ...]
     sublabel: str | None = None
-    counts: tuple[int | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -75,9 +82,7 @@ class Chart:
     scale: Scale
     reference: float
     reference_label: str
-    format_value: Callable[[float], str]
     format_tick: Callable[[float], str]
-    columns: tuple[str, str] | None = None
 
 
 THEMES = {
@@ -106,17 +111,13 @@ THEMES = {
 }
 
 _FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif'
-_WIDTH = 800
+_MIN_WIDTH = 800
 _TITLE_Y = 18
 _SUBTITLE_Y = 38
 _LEGEND_GAP = 28
 _REFERENCE_LABEL_GAP = 36
 _PLOT_TOP_GAP = 10
 _PLOT_RIGHT_PAD = 48
-_COUNT_WIDTH = 80
-_VALUE_WIDTH = 64
-_COUNT_X = _WIDTH - 3
-_VALUE_X = _COUNT_X - _COUNT_WIDTH
 _BAR_HEIGHT = 16
 _BAR_GAP = 2
 _BAR_RADIUS = 4
@@ -145,6 +146,7 @@ class _Axis:
 
 @dataclass(frozen=True)
 class _Frame:
+    width: float
     legend_height: int
     plot_left: float
     plot_right: float
@@ -249,18 +251,27 @@ def _log_axis(values: list[float], reference: float) -> _Axis:
 
 
 def _frame(chart: Chart) -> _Frame:
-    values = [chart.reference, *(value for row in chart.rows for value in row.values)]
+    bars = [bar for row in chart.rows for bar in row.bars]
+    values = [chart.reference, *(bar.value for bar in bars)]
     axis = _log_axis(values, chart.reference) if chart.scale is Scale.LOG else _linear_axis(values)
+
     labels = [row.label for row in chart.rows] + [row.sublabel or "" for row in chart.rows]
     legend_height = _LEGEND_GAP if len(chart.series) > 1 else 0
     if legend_height and any(series.detail for series in chart.series):
         legend_height += _LINE_HEIGHT
+
     group_height = len(chart.series) * _BAR_HEIGHT + (len(chart.series) - 1) * _BAR_GAP
     plot_top = _SUBTITLE_Y + legend_height + _REFERENCE_LABEL_GAP + _PLOT_TOP_GAP
+
+    # Keep the scale wide enough for comparisons, and extend the canvas for long labels.
+    plot_right = _MIN_WIDTH - _PLOT_RIGHT_PAD
+    label_width = max(len(bar.label) for bar in bars) * _LABEL_CHAR_WIDTH + _VALUE_GAP
+
     return _Frame(
+        width=max(_MIN_WIDTH, plot_right + label_width),
         legend_height=legend_height,
         plot_left=max(len(label) for label in labels) * _LABEL_CHAR_WIDTH + _LABEL_PAD,
-        plot_right=_VALUE_X - _VALUE_WIDTH if chart.columns else _WIDTH - _PLOT_RIGHT_PAD,
+        plot_right=plot_right,
         plot_bottom=plot_top + len(chart.rows) * (group_height + _GROUP_GAP),
         group_height=group_height,
         axis=axis,
@@ -268,10 +279,11 @@ def _frame(chart: Chart) -> _Frame:
 
 
 def _header(chart: Chart, frame: _Frame, theme: Theme) -> Iterator[str]:
+    width = _num(frame.width)
     height = _num(frame.height)
     yield (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{_WIDTH}" height="{height}" '
-        f'viewBox="0 0 {_WIDTH} {height}" role="img">'
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}" role="img">'
     )
     yield f"<title>{escape(chart.title)}</title>"
     yield f"<desc>{escape(chart.description)}</desc>"
@@ -291,7 +303,7 @@ def _legend(chart: Chart, frame: _Frame, theme: Theme) -> Iterator[str]:
         return
     y = _SUBTITLE_Y + _LEGEND_GAP
     for index, series in enumerate(chart.series):
-        x = index * _WIDTH / len(chart.series)
+        x = index * frame.width / len(chart.series)
         yield (
             f'<rect x="{_num(x)}" y="{_num(y - _SWATCH / 2)}" width="{_SWATCH}" '
             f'height="{_SWATCH}" rx="2" fill="{theme.hues[series.hue]}"/>'
@@ -303,9 +315,6 @@ def _legend(chart: Chart, frame: _Frame, theme: Theme) -> Iterator[str]:
 
 
 def _axis(chart: Chart, frame: _Frame, theme: Theme) -> Iterator[str]:
-    if chart.columns:
-        yield _text(_VALUE_X, frame.reference_label_y, chart.columns[0], cls="muted", anchor="end")
-        yield _text(_COUNT_X, frame.reference_label_y, chart.columns[1], cls="muted", anchor="end")
     label_y = frame.plot_bottom + _TICK_LABEL_GAP
     for tick in frame.axis.ticks:
         x = frame.x_of(tick)
@@ -325,27 +334,18 @@ def _names(row: Row, middle: float) -> Iterator[str]:
 def _group(chart: Chart, frame: _Frame, theme: Theme, index: int, row: Row) -> Iterator[str]:
     top = frame.plot_top + _GROUP_GAP / 2 + index * (frame.group_height + _GROUP_GAP)
     yield from _names(row, top + frame.group_height / 2)
+
     start = frame.x_of(frame.axis.origin)
-    for position, (series, value) in enumerate(zip(chart.series, row.values, strict=True)):
+    for position, (series, bar) in enumerate(zip(chart.series, row.bars, strict=True)):
         y = top + position * (_BAR_HEIGHT + _BAR_GAP)
-        end = frame.x_of(value)
+        end = frame.x_of(bar.value)
         yield _bar(start, end, y, theme.hues[series.hue])
+
         value_y = y + _BAR_HEIGHT / 2 + _TEXT_HALF_HEIGHT
-        label = chart.format_value(value)
-        if chart.columns:
-            yield _text(_VALUE_X, value_y, label, cls="tick", anchor="end")
-            count = row.counts[position]
-            yield _text(
-                _COUNT_X,
-                value_y,
-                f"{count:,}" if count is not None else "—",
-                cls="muted tick",
-                anchor="end",
-            )
-        elif end >= start:
-            yield _text(end + _VALUE_GAP, value_y, label)
+        if end >= start:
+            yield _text(end + _VALUE_GAP, value_y, bar.label)
         else:
-            yield _text(end - _VALUE_GAP, value_y, label, anchor="end")
+            yield _text(end - _VALUE_GAP, value_y, bar.label, anchor="end")
 
 
 def _reference(chart: Chart, frame: _Frame, theme: Theme) -> Iterator[str]:

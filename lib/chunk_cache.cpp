@@ -81,7 +81,8 @@ ChunkCache::ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
       seen_writes_(SeenWrites::Of(db)),
       extents_(budgetBytes),
       decoded_(budgetBytes),
-      verified_(budgetBytes) {}
+      verified_(budgetBytes),
+      decoder_(chunks_.Decoder()) {}
 
 struct ChunkCache::Caches {
   std::unordered_map<ConfigId, ChunkCache> ByConfig;
@@ -179,6 +180,7 @@ void ChunkCache::Clear() noexcept {
   extents_.Clear();
   decoded_.Clear();
   verified_.Clear();
+  decoder_.ClearDictionary();
 }
 
 auto ChunkCache::Decoded(std::int64_t chunkId) -> const Chunk& {
@@ -187,7 +189,7 @@ auto ChunkCache::Decoded(std::int64_t chunkId) -> const Chunk& {
   }
 
   return decoded_.GetOrInsert(chunkId, [this, chunkId] -> Chunk {
-    return chunks_.Decode(chunkId, zstd_);
+    return chunks_.Decode(chunkId, decoder_);
   });
 }
 
@@ -202,7 +204,7 @@ auto ChunkCache::Verified(std::int64_t chunkId) -> const Chunk& {
   const auto verify = [this, chunkId, stored] -> VerifiedChunk {
     return {
         .Stored = std::ranges::to<ByteBuffer>(stored),
-        .Decoded = chunks_.Decode(chunkId, stored, zstd_),
+        .Decoded = chunks_.Decode(chunkId, stored, decoder_),
     };
   };
   if (const auto& cached = verified_.GetOrInsert(chunkId, verify);

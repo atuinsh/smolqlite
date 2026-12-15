@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from chart._bars import Chart, Hue, Row, Scale, Series
+from chart._bars import Bar, Chart, Hue, Row, Scale, Series
 from chart._errors import ChartError
 
 if TYPE_CHECKING:
@@ -103,6 +103,10 @@ def _times(ratio: float) -> str:
     return f"{ratio:.1f}{_TIMES}" if ratio < _ONE_DECIMAL_BELOW else f"{ratio:.0f}{_TIMES}"
 
 
+def _bar(ratio: float) -> Bar:
+    return Bar(ratio, _times(ratio))
+
+
 def _tick(ratio: float) -> str:
     return f"{ratio:g}{_TIMES}"
 
@@ -111,9 +115,10 @@ def crud_chart(dumps: Path) -> Chart:
     """Chart smolqlite's instructions per operation against plain SQLite's."""
     counts = _instructions(dumps)
     rows = tuple(
-        Row(label=operation.label, values=(_ratio(counts, operation, dumps),))
+        Row(label=operation.label, bars=(_bar(_ratio(counts, operation, dumps)),))
         for operation in _OPERATIONS
     )
+
     return Chart(
         title="Instructions per operation, relative to plain SQLite",
         subtitle=(
@@ -121,7 +126,7 @@ def crud_chart(dumps: Path) -> Chart:
             "Lower is better."
         ),
         description=" ".join(
-            f"{row.label}: smolqlite runs {_times(row.values[0])} the instructions of plain SQLite."
+            f"{row.label}: smolqlite runs {row.bars[0].label} the instructions of plain SQLite."
             for row in rows
         ),
         series=(Series("smolqlite", Hue.BLUE),),
@@ -129,6 +134,5 @@ def crud_chart(dumps: Path) -> Chart:
         scale=Scale.LOG,
         reference=1.0,
         reference_label=f"plain SQLite, {_tick(1.0)}",
-        format_value=_times,
         format_tick=_tick,
     )

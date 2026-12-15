@@ -1,5 +1,6 @@
 #include "chunks.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include <vector>
 
 #include "checkpoints.hpp"
+#include "dictionaries.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/tier.hpp"
@@ -50,12 +52,23 @@ constexpr std::string_view kExistsSql =
 
 constexpr std::string_view kDataSql = "SELECT data FROM main.{0} WHERE id = ?1";
 
+constexpr std::string_view kNewestSql =
+    "SELECT data FROM main.{0} ORDER BY id DESC";
+
+constexpr std::string_view kStoredBytesSql =
+    "SELECT length(data) FROM main.{0} ORDER BY id DESC";
+
+[[nodiscard]] auto DataBlob(const sqlextpp::Cursor& row)
+    -> std::span<const std::byte> {
+  return row.Blob(0).value_or(std::span<const std::byte>{});
+}
+
 constexpr std::string_view kExtentsSql = R"(
 SELECT id, first_ord, last_ord FROM main.{0}
  WHERE grp = ?1 ORDER BY first_ord, id)";
 
 constexpr std::string_view kSourcesSql = R"(
-SELECT id, first_ord, last_ord, tier, idle_since_ms FROM main.{0}
+SELECT id, first_ord, last_ord, tier, idle_since_ms, length(data) FROM main.{0}
  WHERE grp = ?1 ORDER BY first_ord, id)";
 
 constexpr std::string_view kInsertSql = R"(
@@ -103,30 +116,45 @@ void Chunks::EnsureTiering(const Checkpoints::Checkpoint& first) {
 
 auto Chunks::Data(std::int64_t chunkId) const
     -> sqlextpp::Select<std::span<const std::byte>> {
-  return {
-      db_,
-      std::format(kDataSql, Name()),
-      [](const sqlextpp::Cursor& row) -> std::span<const std::byte> {
-        return row.Blob(0).value_or(std::span<const std::byte>{});
-      },
-      chunkId,
-  };
+  return {db_, std::format(kDataSql, Name()), DataBlob, chunkId};
 }
 
-auto Chunks::Decode(std::int64_t chunkId, ZstdCompressor& zstd) const -> Chunk {
+auto Chunks::Newest() const -> sqlextpp::Select<std::span<const std::byte>> {
+  return {db_, std::format(kNewestSql, Name()), DataBlob};
+}
+
+auto Chunks::StoredBytesUpTo(std::size_t limit) const -> std::size_t {
+  auto stored = db_.Prepare(std::format(kStoredBytesSql, Name()));
+  std::size_t total = 0;
+
+  const auto count = [&](const sqlextpp::Cursor& row) -> bool {
+    total += std::min(limit - total, static_cast<std::size_t>(row.Int(0)));
+    return total < limit;
+  };
+
+  static_cast<void>(std::ranges::all_of(stored.Open(), count));
+  return total;
+}
+
+auto Chunks::Decoder() const -> ZstdDecoder<Dictionaries> {
+  return ZstdDecoder{Dictionaries{db_, config_id_}};
+}
+
+auto Chunks::Decode(std::int64_t chunkId,
+                    ZstdDecoder<Dictionaries>& decoder) const -> Chunk {
   auto stored = Data(chunkId);
   const auto data = stored.begin();
   if (data == stored.end()) {
     throw MissingChunk{config_id_, chunkId};
   }
 
-  return Decode(chunkId, *data, zstd);
+  return Decode(chunkId, *data, decoder);
 }
 
 auto Chunks::Decode(std::int64_t chunkId, std::span<const std::byte> stored,
-                    ZstdCompressor& zstd) const -> Chunk {
+                    ZstdDecoder<Dictionaries>& decoder) const -> Chunk {
   try {
-    return Chunk::Decode(stored, zstd);
+    return Chunk::Decode(stored, decoder);
   } catch (const CorruptChunk& err) {
     throw CorruptChunk{config_id_, chunkId, err};
   } catch (const OversizedChunk& err) {
@@ -149,19 +177,33 @@ auto Chunks::Extents(const sqlextpp::AnyValue& group) const
 
 auto Chunks::Sources(const sqlextpp::AnyValue& group) const
     -> std::vector<Source> {
+  enum Field : std::uint8_t {
+    kId,
+    kFirst,
+    kLast,
+    kTier,
+    kIdleSince,
+    kStoredBytes,
+  };
+
   auto sources = db_.Prepare(std::format(kSourcesSql, Name()));
   return sources.Open(group) |
          std::views::transform([](const sqlextpp::Cursor& row) -> Source {
            return {
                .Chunk =
                    {
-                       .Id = row.Int(0),
-                       .Orders = {.First = row.Int(1), .Last = row.Int(2)},
+                       .Id = row.Int(kId),
+                       .Orders =
+                           {
+                               .First = row.Int(kFirst),
+                               .Last = row.Int(kLast),
+                           },
                    },
-               .Tier = TierId{row.Int(3)},
+               .Tier = TierId{row.Int(kTier)},
                .IdleSince =
                    std::chrono::sys_time<std::chrono::milliseconds>{
-                       std::chrono::milliseconds{row.Int(4)}},
+                       std::chrono::milliseconds{row.Int(kIdleSince)}},
+               .StoredBytes = static_cast<std::size_t>(row.Int(kStoredBytes)),
            };
          }) |
          std::ranges::to<std::vector>();

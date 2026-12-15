@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="528" viewBox="0 0 800 528" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" width="894.8" height="528" viewBox="0 0 894.8 528" role="img">
 <title>Database size, relative to plain SQLite</title>
-<desc>Agent transcripts (256 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 22.1% in 2,809 chunks, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 20.3% in 2,809 chunks, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 19.5% in 2,809 chunks, zstd per row (Level 3) 42.3%. Transcripts (16/group) (256 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 17.8% in 946 chunks, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 13.9% in 351 chunks, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 12.1% in 176 chunks, zstd per row (Level 3) 42.5%. Chat (104 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 50.7% in 13,854 chunks, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 49.3% in 13,854 chunks, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 48.5% in 13,854 chunks, zstd per row (Level 3) 54.7%. Random blobs (8.7 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 191.7% in 100,000 chunks, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 192.4% in 100,000 chunks, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 193.6% in 100,000 chunks, zstd per row (Level 3) 110.8%.</desc>
+<desc>Agent transcripts (255.96 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 41.81 MiB · 16.34%, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 36.30 MiB · 14.18%, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 34.53 MiB · 13.49%, zstd per row (Level 3) 108.37 MiB · 42.34%. Transcripts (16/group) (256.50 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 40.61 MiB · 15.83%, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 33.55 MiB · 13.08%, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 30.81 MiB · 12.01%, zstd per row (Level 3) 108.96 MiB · 42.48%. Chat (103.73 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 49.46 MiB · 47.68%, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 46.70 MiB · 45.02%, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 45.16 MiB · 43.53%, zstd per row (Level 3) 56.71 MiB · 54.67%. Random blobs (8.69 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 16.20 MiB · 186.47%, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 16.12 MiB · 185.52%, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 16.52 MiB · 190.20%, zstd per row (Level 3) 9.62 MiB · 110.79%.</desc>
 <style>
 text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;font-size:12px;fill:#1f2328}
 .title{font-size:14px;font-weight:600}
@@ -13,83 +13,65 @@ text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Hel
 <rect x="0" y="60" width="12" height="12" rx="2" fill="#006edb"/>
 <text x="18" y="70" class="name">smolqlite tier 0</text>
 <text x="18" y="86" class="muted">Day 1 · 256 KiB · zstd 3</text>
-<rect x="200" y="60" width="12" height="12" rx="2" fill="#008572"/>
-<text x="218" y="70" class="name">smolqlite tier 1</text>
-<text x="218" y="86" class="muted">Day 7 · 1 MiB · zstd 9</text>
-<rect x="400" y="60" width="12" height="12" rx="2" fill="#8250df"/>
-<text x="418" y="70" class="name">smolqlite tier 2 (custom)</text>
-<text x="418" y="86" class="muted">Day 30 · 4 MiB · zstd 19</text>
-<rect x="600" y="60" width="12" height="12" rx="2" fill="#eb670f"/>
-<text x="618" y="70" class="name">zstd per row</text>
-<text x="618" y="86" class="muted">Level 3</text>
-<text x="717" y="118" class="muted" text-anchor="end">Size</text>
-<text x="797" y="118" class="muted" text-anchor="end">Chunks</text>
-<line x1="174.4" y1="128" x2="174.4" y2="504" stroke="#d1d9e0b3" stroke-width="1"/>
-<text x="174.4" y="522" class="muted tick" text-anchor="middle">0%</text>
-<line x1="294.05" y1="128" x2="294.05" y2="504" stroke="#d1d9e0b3" stroke-width="1"/>
-<text x="294.05" y="522" class="muted tick" text-anchor="middle">50%</text>
-<line x1="413.7" y1="128" x2="413.7" y2="504" stroke="#d1d9e0b3" stroke-width="1"/>
-<text x="413.7" y="522" class="muted tick" text-anchor="middle">100%</text>
-<line x1="533.35" y1="128" x2="533.35" y2="504" stroke="#d1d9e0b3" stroke-width="1"/>
-<text x="533.35" y="522" class="muted tick" text-anchor="middle">150%</text>
-<line x1="653" y1="128" x2="653" y2="504" stroke="#d1d9e0b3" stroke-width="1"/>
-<text x="653" y="522" class="muted tick" text-anchor="middle">200%</text>
+<rect x="223.7" y="60" width="12" height="12" rx="2" fill="#008572"/>
+<text x="241.7" y="70" class="name">smolqlite tier 1</text>
+<text x="241.7" y="86" class="muted">Day 7 · 1 MiB · zstd 9</text>
+<rect x="447.4" y="60" width="12" height="12" rx="2" fill="#8250df"/>
+<text x="465.4" y="70" class="name">smolqlite tier 2 (custom)</text>
+<text x="465.4" y="86" class="muted">Day 30 · 4 MiB · zstd 19</text>
+<rect x="671.1" y="60" width="12" height="12" rx="2" fill="#eb670f"/>
+<text x="689.1" y="70" class="name">zstd per row</text>
+<text x="689.1" y="86" class="muted">Level 3</text>
+<line x1="181.6" y1="128" x2="181.6" y2="504" stroke="#d1d9e0b3" stroke-width="1"/>
+<text x="181.6" y="522" class="muted tick" text-anchor="middle">0%</text>
+<line x1="324.2" y1="128" x2="324.2" y2="504" stroke="#d1d9e0b3" stroke-width="1"/>
+<text x="324.2" y="522" class="muted tick" text-anchor="middle">50%</text>
+<line x1="466.8" y1="128" x2="466.8" y2="504" stroke="#d1d9e0b3" stroke-width="1"/>
+<text x="466.8" y="522" class="muted tick" text-anchor="middle">100%</text>
+<line x1="609.4" y1="128" x2="609.4" y2="504" stroke="#d1d9e0b3" stroke-width="1"/>
+<text x="609.4" y="522" class="muted tick" text-anchor="middle">150%</text>
+<line x1="752" y1="128" x2="752" y2="504" stroke="#d1d9e0b3" stroke-width="1"/>
+<text x="752" y="522" class="muted tick" text-anchor="middle">200%</text>
 <text x="0" y="172" class="name">Agent transcripts</text>
-<text x="0" y="188" class="muted">256 MiB uncompressed</text>
-<path d="M174.4,140H223.29A4,4 0 0 1 227.29,144V152A4,4 0 0 1 223.29,156H174.4Z" fill="#006edb"/>
-<text x="717" y="152" class="tick" text-anchor="end">22.1%</text>
-<text x="797" y="152" class="muted tick" text-anchor="end">2,809</text>
-<path d="M174.4,158H218.98A4,4 0 0 1 222.98,162V170A4,4 0 0 1 218.98,174H174.4Z" fill="#008572"/>
-<text x="717" y="170" class="tick" text-anchor="end">20.3%</text>
-<text x="797" y="170" class="muted tick" text-anchor="end">2,809</text>
-<path d="M174.4,176H217.03A4,4 0 0 1 221.03,180V188A4,4 0 0 1 217.03,192H174.4Z" fill="#8250df"/>
-<text x="717" y="188" class="tick" text-anchor="end">19.5%</text>
-<text x="797" y="188" class="muted tick" text-anchor="end">2,809</text>
-<path d="M174.4,194H271.71A4,4 0 0 1 275.71,198V206A4,4 0 0 1 271.71,210H174.4Z" fill="#eb670f"/>
-<text x="717" y="206" class="tick" text-anchor="end">42.3%</text>
-<text x="797" y="206" class="muted tick" text-anchor="end">—</text>
+<text x="0" y="188" class="muted">255.96 MiB uncompressed</text>
+<path d="M181.6,140H224.19A4,4 0 0 1 228.19,144V152A4,4 0 0 1 224.19,156H181.6Z" fill="#006edb"/>
+<text x="234.19" y="152">41.81 MiB · 16.34%</text>
+<path d="M181.6,158H218.04A4,4 0 0 1 222.04,162V170A4,4 0 0 1 218.04,174H181.6Z" fill="#008572"/>
+<text x="228.04" y="170">36.30 MiB · 14.18%</text>
+<path d="M181.6,176H216.07A4,4 0 0 1 220.07,180V188A4,4 0 0 1 216.07,192H181.6Z" fill="#8250df"/>
+<text x="226.07" y="188">34.53 MiB · 13.49%</text>
+<path d="M181.6,194H298.35A4,4 0 0 1 302.35,198V206A4,4 0 0 1 298.35,210H181.6Z" fill="#eb670f"/>
+<text x="308.35" y="206">108.37 MiB · 42.34%</text>
 <text x="0" y="266" class="name">Transcripts (16/group)</text>
-<text x="0" y="282" class="muted">256 MiB uncompressed</text>
-<path d="M174.4,234H212.95A4,4 0 0 1 216.95,238V246A4,4 0 0 1 212.95,250H174.4Z" fill="#006edb"/>
-<text x="717" y="246" class="tick" text-anchor="end">17.8%</text>
-<text x="797" y="246" class="muted tick" text-anchor="end">946</text>
-<path d="M174.4,252H203.68A4,4 0 0 1 207.68,256V264A4,4 0 0 1 203.68,268H174.4Z" fill="#008572"/>
-<text x="717" y="264" class="tick" text-anchor="end">13.9%</text>
-<text x="797" y="264" class="muted tick" text-anchor="end">351</text>
-<path d="M174.4,270H199.31A4,4 0 0 1 203.31,274V282A4,4 0 0 1 199.31,286H174.4Z" fill="#8250df"/>
-<text x="717" y="282" class="tick" text-anchor="end">12.1%</text>
-<text x="797" y="282" class="muted tick" text-anchor="end">176</text>
-<path d="M174.4,288H272.05A4,4 0 0 1 276.05,292V300A4,4 0 0 1 272.05,304H174.4Z" fill="#eb670f"/>
-<text x="717" y="300" class="tick" text-anchor="end">42.5%</text>
-<text x="797" y="300" class="muted tick" text-anchor="end">—</text>
+<text x="0" y="282" class="muted">256.50 MiB uncompressed</text>
+<path d="M181.6,234H222.76A4,4 0 0 1 226.76,238V246A4,4 0 0 1 222.76,250H181.6Z" fill="#006edb"/>
+<text x="232.76" y="246">40.61 MiB · 15.83%</text>
+<path d="M181.6,252H214.91A4,4 0 0 1 218.91,256V264A4,4 0 0 1 214.91,268H181.6Z" fill="#008572"/>
+<text x="224.91" y="264">33.55 MiB · 13.08%</text>
+<path d="M181.6,270H211.86A4,4 0 0 1 215.86,274V282A4,4 0 0 1 211.86,286H181.6Z" fill="#8250df"/>
+<text x="221.86" y="282">30.81 MiB · 12.01%</text>
+<path d="M181.6,288H298.75A4,4 0 0 1 302.75,292V300A4,4 0 0 1 298.75,304H181.6Z" fill="#eb670f"/>
+<text x="308.75" y="300">108.96 MiB · 42.48%</text>
 <text x="0" y="360" class="name">Chat</text>
-<text x="0" y="376" class="muted">104 MiB uncompressed</text>
-<path d="M174.4,328H291.7A4,4 0 0 1 295.7,332V340A4,4 0 0 1 291.7,344H174.4Z" fill="#006edb"/>
-<text x="717" y="340" class="tick" text-anchor="end">50.7%</text>
-<text x="797" y="340" class="muted tick" text-anchor="end">13,854</text>
-<path d="M174.4,346H288.27A4,4 0 0 1 292.27,350V358A4,4 0 0 1 288.27,362H174.4Z" fill="#008572"/>
-<text x="717" y="358" class="tick" text-anchor="end">49.3%</text>
-<text x="797" y="358" class="muted tick" text-anchor="end">13,854</text>
-<path d="M174.4,364H286.39A4,4 0 0 1 290.39,368V376A4,4 0 0 1 286.39,380H174.4Z" fill="#8250df"/>
-<text x="717" y="376" class="tick" text-anchor="end">48.5%</text>
-<text x="797" y="376" class="muted tick" text-anchor="end">13,854</text>
-<path d="M174.4,382H301.22A4,4 0 0 1 305.22,386V394A4,4 0 0 1 301.22,398H174.4Z" fill="#eb670f"/>
-<text x="717" y="394" class="tick" text-anchor="end">54.7%</text>
-<text x="797" y="394" class="muted tick" text-anchor="end">—</text>
+<text x="0" y="376" class="muted">103.73 MiB uncompressed</text>
+<path d="M181.6,328H313.6A4,4 0 0 1 317.6,332V340A4,4 0 0 1 313.6,344H181.6Z" fill="#006edb"/>
+<text x="323.6" y="340">49.46 MiB · 47.68%</text>
+<path d="M181.6,346H305.99A4,4 0 0 1 309.99,350V358A4,4 0 0 1 305.99,362H181.6Z" fill="#008572"/>
+<text x="315.99" y="358">46.70 MiB · 45.02%</text>
+<path d="M181.6,364H301.76A4,4 0 0 1 305.76,368V376A4,4 0 0 1 301.76,380H181.6Z" fill="#8250df"/>
+<text x="311.76" y="376">45.16 MiB · 43.53%</text>
+<path d="M181.6,382H333.52A4,4 0 0 1 337.52,386V394A4,4 0 0 1 333.52,398H181.6Z" fill="#eb670f"/>
+<text x="343.52" y="394">56.71 MiB · 54.67%</text>
 <text x="0" y="454" class="name">Random blobs</text>
-<text x="0" y="470" class="muted">8.7 MiB uncompressed</text>
-<path d="M174.4,422H629.2A4,4 0 0 1 633.2,426V434A4,4 0 0 1 629.2,438H174.4Z" fill="#006edb"/>
-<text x="717" y="434" class="tick" text-anchor="end">191.7%</text>
-<text x="797" y="434" class="muted tick" text-anchor="end">100,000</text>
-<path d="M174.4,440H630.92A4,4 0 0 1 634.92,444V452A4,4 0 0 1 630.92,456H174.4Z" fill="#008572"/>
-<text x="717" y="452" class="tick" text-anchor="end">192.4%</text>
-<text x="797" y="452" class="muted tick" text-anchor="end">100,000</text>
-<path d="M174.4,458H633.61A4,4 0 0 1 637.61,462V470A4,4 0 0 1 633.61,474H174.4Z" fill="#8250df"/>
-<text x="717" y="470" class="tick" text-anchor="end">193.6%</text>
-<text x="797" y="470" class="muted tick" text-anchor="end">100,000</text>
-<path d="M174.4,476H435.52A4,4 0 0 1 439.52,480V488A4,4 0 0 1 435.52,492H174.4Z" fill="#eb670f"/>
-<text x="717" y="488" class="tick" text-anchor="end">110.8%</text>
-<text x="797" y="488" class="muted tick" text-anchor="end">—</text>
-<line x1="413.7" y1="124" x2="413.7" y2="504" stroke="#59636e" stroke-width="1.5" stroke-dasharray="6 4"/>
-<text x="413.7" y="118" class="muted" text-anchor="middle">plain SQLite, 100%</text>
+<text x="0" y="470" class="muted">8.69 MiB uncompressed</text>
+<path d="M181.6,422H709.4A4,4 0 0 1 713.4,426V434A4,4 0 0 1 709.4,438H181.6Z" fill="#006edb"/>
+<text x="719.4" y="434">16.20 MiB · 186.47%</text>
+<path d="M181.6,440H706.71A4,4 0 0 1 710.71,444V452A4,4 0 0 1 706.71,456H181.6Z" fill="#008572"/>
+<text x="716.71" y="452">16.12 MiB · 185.52%</text>
+<path d="M181.6,458H720.04A4,4 0 0 1 724.04,462V470A4,4 0 0 1 720.04,474H181.6Z" fill="#8250df"/>
+<text x="730.04" y="470">16.52 MiB · 190.20%</text>
+<path d="M181.6,476H493.58A4,4 0 0 1 497.58,480V488A4,4 0 0 1 493.58,492H181.6Z" fill="#eb670f"/>
+<text x="503.58" y="488">9.62 MiB · 110.79%</text>
+<line x1="466.8" y1="124" x2="466.8" y2="504" stroke="#59636e" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="466.8" y="118" class="muted" text-anchor="middle">plain SQLite, 100%</text>
 </svg>

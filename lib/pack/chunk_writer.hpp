@@ -25,7 +25,9 @@ class ChunkWriter {
   ColumnPass& pass_;
   TierId tier_id_;
   Tier tier_;
+
   ZstdCompressor zstd_;
+  bool using_dictionary_ = false;
 };
 
 }  // namespace smolqlite::pack

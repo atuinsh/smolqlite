@@ -39,9 +39,9 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
   const smolqlite::ByteBuffer stored =
       framed ? Framed(rest) : smolqlite::ByteBuffer(rest.begin(), rest.end());
 
-  smolqlite::ZstdCompressor zstd;
+  smolqlite::ZstdDecoder decoder;
   try {
-    const auto chunk = smolqlite::Chunk::Decode(stored, zstd);
+    const auto chunk = smolqlite::Chunk::Decode(stored, decoder);
     if (const auto row = chunk.Find(probe)) {
       static_cast<void>(row->Bytes().size());
     }
