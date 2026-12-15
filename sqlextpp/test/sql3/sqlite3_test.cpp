@@ -161,3 +161,16 @@ TEST_CASE("Sqlite3::Encoding reads the database's text encoding") {
   db.Exec(std::format("PRAGMA encoding = '{}'", name).c_str());
   CHECK(sqlextpp::Sqlite3{db.Get()}.Encoding() == encoding);
 }
+
+TEST_CASE("Sqlite3::HasAttachedDbs reports databases besides main and temp") {
+  const sqlextpp::testing::Db db;
+  const sqlextpp::Sqlite3 sqlite{db.Get()};
+  db.Exec("CREATE TEMP TABLE t (x)");
+  CHECK_FALSE(sqlite.HasAttachedDbs());
+
+  db.Exec("ATTACH ':memory:' AS b");
+  CHECK(sqlite.HasAttachedDbs());
+
+  db.Exec("DETACH b");
+  CHECK_FALSE(sqlite.HasAttachedDbs());
+}

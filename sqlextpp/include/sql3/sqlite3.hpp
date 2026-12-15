@@ -55,6 +55,8 @@ struct Sqlite3 {
 
   [[nodiscard]] auto IsAutocommit() const noexcept -> bool;
 
+  [[nodiscard]] auto HasAttachedDbs() const noexcept -> bool;
+
   [[nodiscard]] auto TotalChanges() const noexcept -> std::int64_t;
 
   [[nodiscard]] auto DataVersion() const -> unsigned int;

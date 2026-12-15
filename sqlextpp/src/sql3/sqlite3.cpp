@@ -43,6 +43,11 @@ auto Sqlite3::IsAutocommit() const noexcept -> bool {
   return sqlite3_get_autocommit(inner_) != 0;
 }
 
+auto Sqlite3::HasAttachedDbs() const noexcept -> bool {
+  constexpr int kFirstAttachedDb = 2;
+  return sqlite3_db_name(inner_, kFirstAttachedDb) != nullptr;
+}
+
 auto Sqlite3::TotalChanges() const noexcept -> std::int64_t {
   return sqlite3_total_changes64(inner_);
 }
