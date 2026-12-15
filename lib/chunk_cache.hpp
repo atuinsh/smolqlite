@@ -19,6 +19,10 @@
 #include "tables/chunks.hpp"
 #include "tables/config.hpp"
 
+namespace sqlextpp {
+struct Identifier;
+}  // namespace sqlextpp
+
 namespace smolqlite {
 
 class ChunkCache {
@@ -41,10 +45,16 @@ class ChunkCache {
     Caches& caches_;
   };
 
-  [[nodiscard]] ChunkCache(sqlextpp::Sqlite3 db, ConfigId configId);
+  [[nodiscard]] ChunkCache(sqlextpp::Sqlite3 db,
+                           const sqlextpp::Identifier& schema,
+                           ConfigId configId);
 
   [[nodiscard]] static auto Of(sqlextpp::Sqlite3 db, ConfigId configId)
       -> std::optional<ChunkCache&>;
+
+  [[nodiscard]] auto ConfigUid() const noexcept -> std::optional<std::int64_t> {
+    return config_uid_;
+  }
 
   [[nodiscard]] auto Find(const sqlextpp::AnyValue& group, std::int64_t ord)
       -> std::optional<Chunk::Row>;
@@ -96,6 +106,7 @@ class ChunkCache {
   };
 
   [[nodiscard]] ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
+                           const sqlextpp::Identifier& schema,
                            ConfigId configId);
 
   void Refresh();
@@ -114,6 +125,7 @@ class ChunkCache {
   sqlextpp::Sqlite3 db_;
   tables::Chunks chunks_;
   ConfigId config_id_;
+  std::optional<std::int64_t> config_uid_;
   SeenWrites seen_writes_;
   bool rollback_can_change_chunks_ = false;
   LruCache<GroupKey, GroupExtents, GroupKey::Hash> extents_;

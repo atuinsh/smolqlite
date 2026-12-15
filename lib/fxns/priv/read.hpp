@@ -35,7 +35,8 @@ struct Read {
   auto operator()(sqlextpp::Context& ctx, std::int64_t configId,
                   sqlextpp::Value inlineColumn,
                   std::optional<sqlextpp::AnyValue> group,
-                  std::optional<sqlextpp::AnyValue> ord) const -> Result;
+                  std::optional<sqlextpp::AnyValue> ord, std::int64_t uid) const
+      -> Result;
 };
 
 }  // namespace smolqlite::fxns::priv

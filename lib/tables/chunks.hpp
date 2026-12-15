@@ -12,6 +12,10 @@
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
+namespace sqlextpp {
+struct Identifier;
+}  // namespace sqlextpp
+
 namespace smolqlite::tables {
 
 class Chunks {
@@ -35,6 +39,9 @@ class Chunks {
 
   Chunks(sqlextpp::Sqlite3 db, ConfigId configId);
 
+  Chunks(sqlextpp::Sqlite3 db, const sqlextpp::Identifier& schema,
+         ConfigId configId);
+
   [[nodiscard]] static auto Create(sqlextpp::Sqlite3 db, ConfigId configId)
       -> Chunks;
 
@@ -55,6 +62,7 @@ class Chunks {
 
  private:
   sqlextpp::Sqlite3 db_;
+  std::string schema_;
   ConfigId config_id_;
 };
 

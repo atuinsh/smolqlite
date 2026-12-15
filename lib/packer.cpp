@@ -125,7 +125,7 @@ class PendingChunk {
 Packer::Packer(tables::Merged merged, tables::Chunks chunks, tables::Dead dead,
                ChunkCache& cache, const Options& options)
     : merged_(std::move(merged)),
-      chunks_(chunks),
+      chunks_(std::move(chunks)),
       dead_(dead),
       cache_(cache),
       chunk_size_bytes_(options.ChunkSizeBytes),

@@ -24,7 +24,7 @@ using Options = smolqlite::fxns::MergeColumn::Options;
 TEST_CASE("_smolqlite_read returns the inline value when there is one") {
   const auto quoted = GENERATE(as<std::string_view>{}, "'inline'", "''");
   const smolqlite::sqlutils::Db db;
-  CHECK(db.Eval(std::format("_smolqlite_read(1, {}, 'g', 1)", quoted)) ==
+  CHECK(db.Eval(std::format("_smolqlite_read(1, {}, 'g', 1, 0)", quoted)) ==
         quoted);
 }
 
@@ -33,7 +33,7 @@ TEST_CASE("_smolqlite_read returns x'' for a key it cannot look up") {
                             "'g', 1.5", "'g', '1'");
   CAPTURE(key);
   const smolqlite::sqlutils::Db db;
-  CHECK(db.Eval(std::format("_smolqlite_read(1, x'', {})", key)) == "X''");
+  CHECK(db.Eval(std::format("_smolqlite_read(1, x'', {}, 0)", key)) == "X''");
 }
 
 TEST_CASE("a statement alternating between groups reads each row's own chunk") {

@@ -1,6 +1,7 @@
 #include <catch2/catch_amalgamated.hpp>
 
 #include <chrono>
+#include <cstdint>
 #include <format>
 #include <optional>
 #include <string>
@@ -81,6 +82,8 @@ constexpr std::string_view kPacked = "printf('%.64c', 'p')";
 
 void Rebuild(const smolqlite::sqlutils::Db& db, std::string_view definition,
              std::string_view copy) {
+  const std::int64_t uid =
+      db.Int("SELECT uid FROM _smolqlite_config WHERE id = 1");
   db.Exec(std::format(R"(
     BEGIN;
     CREATE TABLE t_new ({});
@@ -88,7 +91,8 @@ void Rebuild(const smolqlite::sqlutils::Db& db, std::string_view definition,
     DROP TABLE t;
     ALTER TABLE t_new RENAME TO t;
     COMMIT)",
-                      definition, copy)
+                      std::vformat(definition, std::make_format_args(uid)),
+                      copy)
               .c_str());
 }
 
@@ -263,7 +267,7 @@ TEST_CASE(
   const std::string objects = db.Eval(kObjects);
   Rebuild(db,
           "grp NOT NULL, ord INTEGER NOT NULL, extra, body_inline, body "
-          "GENERATED ALWAYS AS (_smolqlite_read(1, body_inline, grp, ord)) "
+          "GENERATED ALWAYS AS (_smolqlite_read(1, body_inline, grp, ord, {})) "
           "VIRTUAL, UNIQUE (grp, ord)",
           "(grp, ord, body_inline) SELECT grp, ord, body_inline FROM t");
   if (!recreated.empty()) {
@@ -292,7 +296,7 @@ TEST_CASE("smolqlite_service skips a rebuilt merged table missing a column") {
       {"grp NOT NULL, ord INTEGER NOT NULL, body_inline, UNIQUE (grp, ord)",
        "(grp, ord, body_inline) SELECT grp, ord, body_inline FROM t"},
       {"session NOT NULL, ord INTEGER NOT NULL, body_inline, body GENERATED "
-       "ALWAYS AS (_smolqlite_read(1, body_inline, session, ord)) VIRTUAL, "
+       "ALWAYS AS (_smolqlite_read(1, body_inline, session, ord, {})) VIRTUAL, "
        "UNIQUE (session, ord)",
        "(session, ord, body_inline) SELECT grp, ord, body_inline FROM t"},
   }));
@@ -387,11 +391,13 @@ TEST_CASE("smolqlite_service packs a merged table, not a copy of its schema") {
   const smolqlite::sqlutils::Db db;
   db.CreateTable("t");
   db.Merge("t", {kPackAll});
-  db.Exec(R"(
+  db.Exec(std::format(R"(
     CREATE TABLE copy (grp NOT NULL, ord INTEGER NOT NULL, body_inline,
                        body GENERATED ALWAYS AS
-                         (_smolqlite_read(1, "body_inline", "grp", "ord")),
-                       UNIQUE (grp, ord)))");
+                         (_smolqlite_read(1, "body_inline", "grp", "ord", {})),
+                       UNIQUE (grp, ord)))",
+                      db.Int("SELECT uid FROM _smolqlite_config"))
+              .c_str());
   for (const auto* const table : {"t", "copy"}) {
     db.Exec(std::format(
                 "INSERT INTO {} (grp, ord, body_inline) VALUES ('g', 1, {})",
@@ -447,7 +453,7 @@ TEST_CASE("smolqlite_service restores a renamed table after a rebuild") {
   Rebuild(
       db,
       "session NOT NULL, ord INTEGER NOT NULL, body_inline, body GENERATED "
-      "ALWAYS AS (_smolqlite_read(1, body_inline, session, ord)) VIRTUAL, "
+      "ALWAYS AS (_smolqlite_read(1, body_inline, session, ord, {})) VIRTUAL, "
       "UNIQUE (session, ord)",
       "(session, ord, body_inline) SELECT session, ord, body_inline FROM t");
   db.Exec(std::format(
