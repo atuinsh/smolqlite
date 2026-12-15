@@ -4,7 +4,6 @@
 #include <string>
 #include <vector>
 
-#include "sqlextpp/sql3/database.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/testing/db.hpp"
 
