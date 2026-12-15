@@ -21,7 +21,7 @@ fn main() -> io::Result<()> {
         "sqlextpp/include",
         "sqlextpp/src",
         "tpac/include",
-        "rust/yyjson/src",
+        "third_party/yyjson",
     ] {
         println!("cargo:rerun-if-changed={}", root.join(dir).display());
     }
@@ -30,14 +30,7 @@ fn main() -> io::Result<()> {
     copy_headers(&root.join("sqlextpp/include"), &headers.join("sqlextpp"))?;
     copy_headers(&root.join("tpac/include"), &headers.join("tpac"))?;
 
-    let yyjson = root.join("rust/yyjson/src");
-    if !yyjson.join("yyjson.c").exists() {
-        panic!(
-            "{} is empty; run `git submodule update --init rust/yyjson`",
-            yyjson.display()
-        );
-    }
-
+    let yyjson = root.join("third_party/yyjson");
     let dep_includes: Vec<PathBuf> = ["DEP_SQLITE3_INCLUDE", "DEP_ZSTD_INCLUDE"]
         .into_iter()
         .filter_map(env::var_os)

@@ -15,11 +15,11 @@ include = [
   "/lib/**/*.hpp",
   "/rust/build.rs",
   "/rust/src/**",
-  "/rust/yyjson/LICENSE",
-  "/rust/yyjson/src/yyjson.c",
-  "/rust/yyjson/src/yyjson.h",
   "/sqlextpp/include/**",
   "/sqlextpp/src/**",
+  "/third_party/yyjson/LICENSE",
+  "/third_party/yyjson/yyjson.c",
+  "/third_party/yyjson/yyjson.h",
   "/tpac/include/**",
 ]
 

@@ -94,7 +94,7 @@ jobs:
               affected -m 'constraints//:coverage[llvm]' //...
           }
           cargo() {
-            grep -qE '^Cargo\.toml$|^\.gitmodules$|^rust/' <<<"$changed" ||
+            grep -qE '^Cargo\.toml$|^rust/' <<<"$changed" ||
               affected //:extension
           }
           bench() {
@@ -214,7 +214,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - *checkout
-      - run: git submodule update --init --depth 1 rust/yyjson
       - *llvm
       - run: cargo fmt --check
       - run: cargo clippy --features libsqlite3-sys/bundled -- -D warnings
