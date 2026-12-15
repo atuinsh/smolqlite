@@ -2,7 +2,6 @@
 #define SMOLQLITE_TABLES_CHECKPOINTS_HPP
 
 #include <chrono>
-#include <cstdint>
 #include <optional>
 #include <string>
 

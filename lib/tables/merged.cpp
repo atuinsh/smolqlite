@@ -10,6 +10,7 @@
 #include <string_view>
 #include <utility>
 
+#include "config.hpp"
 #include "dead.hpp"
 #include "smolqlite/chunk.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
