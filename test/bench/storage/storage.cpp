@@ -1,6 +1,9 @@
 #include <CLI/CLI.hpp>
 
+#include <algorithm>
 #include <array>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
@@ -13,8 +16,10 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
+#include "smolqlite/fxns/column.hpp"
 #include "smolqlite/json.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/query.hpp"
@@ -29,6 +34,13 @@ using smolqlite::sqlutils::Db;
 
 using smolqlite::bench::kBytesPerKib;
 using smolqlite::bench::kTiers;
+
+constexpr auto kDefaults = smolqlite::fxns::MergeColumn::Options::kDefaultTiers;
+constexpr std::array kPromotionTiers{
+    kDefaults.front(),
+    kDefaults.back(),
+    Db::Tier{std::chrono::days{30}, 4UZ * 1024 * 1024, 19},
+};
 
 struct Layout {
   std::string Name;
@@ -78,31 +90,37 @@ void Attach(const Db& db, const std::filesystem::path& dataset) {
       .Exec();
 }
 
-void PackAll(const Db& db) {
-  std::int64_t before = 0;
-  std::int64_t chunks = 0;
-  do {
-    before = chunks;
+void PackThrough(const Db& db, std::size_t tier) {
+  constexpr auto kInline =
+      "SELECT count(*) FROM stored WHERE body_inline IS NOT x'' "
+      "AND typeof(body_inline) IN ('text', 'blob')";
+  constexpr auto kBelowTier =
+      "SELECT count(*) FROM _smolqlite_1_chunks WHERE tier < {}";
+  const auto remaining =
+      tier == 0 ? std::string{kInline} : std::format(kBelowTier, tier);
+  auto pending = db.Int(remaining);
+  while (pending > 0) {
     db.Service();
-    chunks = db.Int("SELECT count(*) FROM _smolqlite_1_chunks");
-  } while (chunks != before);
+    const auto next = db.Int(remaining);
+    if (next >= pending) {
+      throw std::runtime_error{std::format("no progress toward tier {}", tier)};
+    }
+    pending = next;
+  }
 }
 
-auto Measure(const std::filesystem::path& dataset, const Layout& layout)
-    -> Size {
-  const Db db;
+void Load(const Db& db, const std::filesystem::path& dataset,
+          std::string_view stored = "body") {
   Attach(db, dataset);
   db.Exec("CREATE TEMP TABLE entries AS SELECT * FROM dataset.entries");
   db.Exec("DETACH dataset");
   db.CreateTable("stored");
-  db.Exec(std::format("INSERT INTO stored SELECT grp, ord, {} FROM entries",
-                      layout.Stored)
-              .c_str());
-  if (layout.Merged) {
-    db.Merge("stored", {*layout.Merged});
-    PackAll(db);
-  }
+  db.Exec(
+      std::format("INSERT INTO stored SELECT grp, ord, {} FROM entries", stored)
+          .c_str());
+}
 
+auto Measure(const Db& db, const Layout& layout) -> Size {
   const std::int64_t packed = FileBytes(db);
   db.Exec("VACUUM");
   const Size size = {.Packed = packed, .Vacuumed = FileBytes(db)};
@@ -144,6 +162,60 @@ auto LayoutJson(Writer& writer, const Layout& layout, const Size& size)
   });
 }
 
+auto MeasurePromotions(const std::filesystem::path& dataset, Writer& writer)
+    -> Writer::Value {
+  const Db db;
+  Load(db, dataset);
+  db.Merge("stored", std::ranges::to<std::vector>(kPromotionTiers));
+  db.Service();
+
+  std::vector<Writer::Value> stages;
+  std::chrono::milliseconds elapsed{};
+  std::ranges::for_each(
+      std::views::enumerate(kPromotionTiers), [&](const auto& stage) -> void {
+        const auto& [index, tier] = stage;
+        const auto delta = tier.IdleTime() - elapsed;
+        db.Exec(
+            std::format(
+                "UPDATE _smolqlite_1_checkpoints SET time_ms = time_ms - {0};"
+                "UPDATE _smolqlite_1_chunks SET idle_since_ms = idle_since_ms "
+                "- {0}",
+                delta.count())
+                .c_str());
+        elapsed = tier.IdleTime();
+
+        PackThrough(db, static_cast<std::size_t>(index));
+        const auto chunks = db.Int("SELECT count(*) FROM _smolqlite_1_chunks");
+        if (chunks == 0 ||
+            db.Int(std::format(
+                "SELECT count(*) FROM _smolqlite_1_chunks WHERE tier != {}",
+                index)) != 0) {
+          throw std::runtime_error{
+              std::format("expected all chunks in tier {}", index),
+          };
+        }
+        const auto layout = Layout::Smolqlite(tier);
+        const auto size = Measure(db, layout);
+        std::println(
+            "  tier {}: {} KiB, level {}, {} chunks, {:.2f} MiB vacuumed",
+            index, tier.ChunkSizeBytes() / kBytesPerKib, tier.Level(), chunks,
+            Mib(size.Vacuumed));
+        std::fflush(stdout);
+        stages.push_back(writer.Object({
+            {
+                "idle_time_ms",
+                writer.Number(static_cast<std::uint64_t>(elapsed.count())),
+            },
+            {"chunk_size_bytes", writer.Number(tier.ChunkSizeBytes())},
+            {"level", writer.Number(static_cast<std::uint64_t>(tier.Level()))},
+            {"chunks", writer.Number(static_cast<std::uint64_t>(chunks))},
+            {"packed_bytes", Bytes(writer, size.Packed)},
+            {"vacuumed_bytes", Bytes(writer, size.Vacuumed)},
+        }));
+      });
+  return writer.Array(stages);
+}
+
 auto Report(const std::filesystem::path& dataset, Writer& writer)
     -> Writer::Value {
   const Db db;
@@ -157,8 +229,14 @@ auto Report(const std::filesystem::path& dataset, Writer& writer)
 
   std::optional<std::int64_t> plain;
   std::vector<Writer::Value> layouts;
-  for (const Layout& layout : Layouts()) {
-    const Size size = Measure(dataset, layout);
+  std::ranges::for_each(Layouts(), [&](const Layout& layout) -> void {
+    const Db stored;
+    Load(stored, dataset, layout.Stored);
+    if (layout.Merged) {
+      stored.Merge("stored", {*layout.Merged});
+      PackThrough(stored, 0);
+    }
+    const Size size = Measure(stored, layout);
     layouts.push_back(LayoutJson(writer, layout, size));
     plain = plain.value_or(size.Vacuumed);
     std::println(
@@ -166,12 +244,14 @@ auto Report(const std::filesystem::path& dataset, Writer& writer)
         Mib(size.Vacuumed),
         static_cast<double>(*plain) / static_cast<double>(size.Vacuumed));
     std::fflush(stdout);
-  }
+  });
+  const auto tiers = MeasurePromotions(dataset, writer);
   std::println();
 
   return writer.Object({
       {"name", writer.String(dataset.stem().native())},
       {"layouts", writer.Array(layouts)},
+      {"tiers", tiers},
   });
 }
 
@@ -201,9 +281,10 @@ auto main(int argc, const char* const* argv) -> int {
     Writer writer;
     std::vector<Writer::Value> reports;
     reports.reserve(datasets.size());
-    for (const auto& dataset : datasets) {
-      reports.push_back(Report(dataset, writer));
-    }
+    std::ranges::for_each(datasets,
+                          [&](const std::filesystem::path& dataset) -> void {
+                            reports.push_back(Report(dataset, writer));
+                          });
     if (json) {
       WriteJson(*json, writer.Write(writer.Object({
                            {"datasets", writer.Array(reports)},

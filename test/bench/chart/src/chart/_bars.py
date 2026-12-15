@@ -18,6 +18,8 @@ class Hue(Enum):
     """A Primer data-visualization hue, resolved to a color per theme."""
 
     BLUE = "blue"
+    TEAL = "teal"
+    PURPLE = "purple"
     ORANGE = "orange"
 
 
@@ -48,6 +50,7 @@ class Series:
 
     label: str
     hue: Hue
+    detail: str | None = None
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,7 @@ class Row:
     label: str
     values: tuple[float, ...]
     sublabel: str | None = None
+    counts: tuple[int | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -73,6 +77,7 @@ class Chart:
     reference_label: str
     format_value: Callable[[float], str]
     format_tick: Callable[[float], str]
+    columns: tuple[str, str] | None = None
 
 
 THEMES = {
@@ -80,13 +85,23 @@ THEMES = {
         text="#1f2328",
         muted="#59636e",
         grid="#d1d9e0b3",
-        hues={Hue.BLUE: "#006edb", Hue.ORANGE: "#eb670f"},
+        hues={
+            Hue.BLUE: "#006edb",
+            Hue.TEAL: "#008572",
+            Hue.PURPLE: "#8250df",
+            Hue.ORANGE: "#eb670f",
+        },
     ),
     "dark": Theme(
         text="#f0f6fc",
         muted="#9198a1",
         grid="#3d444db3",
-        hues={Hue.BLUE: "#0576ff", Hue.ORANGE: "#984b10"},
+        hues={
+            Hue.BLUE: "#0576ff",
+            Hue.TEAL: "#26b5a0",
+            Hue.PURPLE: "#aa83ff",
+            Hue.ORANGE: "#df792c",
+        },
     ),
 }
 
@@ -98,6 +113,10 @@ _LEGEND_GAP = 28
 _REFERENCE_LABEL_GAP = 36
 _PLOT_TOP_GAP = 10
 _PLOT_RIGHT_PAD = 48
+_COUNT_WIDTH = 80
+_VALUE_WIDTH = 64
+_COUNT_X = _WIDTH - 3
+_VALUE_X = _COUNT_X - _COUNT_WIDTH
 _BAR_HEIGHT = 16
 _BAR_GAP = 2
 _BAR_RADIUS = 4
@@ -106,12 +125,10 @@ _VALUE_GAP = 6
 _TICK_LABEL_GAP = 18
 _BOTTOM_PAD = 6
 _SWATCH = 12
-_LEGEND_ITEM_GAP = 24
 _TEXT_HALF_HEIGHT = 4
 _NAME_RISE = 3
 _LINE_HEIGHT = 16
 _LABEL_CHAR_WIDTH = 7.2
-_LEGEND_CHAR_WIDTH = 6.6
 _LABEL_PAD = 16
 _MAX_LINEAR_INTERVALS = 4
 _LINEAR_MANTISSAS = (1.0, 2.0, 2.5, 5.0)
@@ -128,15 +145,16 @@ class _Axis:
 
 @dataclass(frozen=True)
 class _Frame:
-    has_legend: bool
+    legend_height: int
     plot_left: float
+    plot_right: float
     plot_bottom: float
     group_height: float
     axis: _Axis
 
     @property
     def reference_label_y(self) -> float:
-        return _SUBTITLE_Y + (_LEGEND_GAP if self.has_legend else 0) + _REFERENCE_LABEL_GAP
+        return _SUBTITLE_Y + self.legend_height + _REFERENCE_LABEL_GAP
 
     @property
     def plot_top(self) -> float:
@@ -147,7 +165,7 @@ class _Frame:
         return self.plot_bottom + _TICK_LABEL_GAP + _BOTTOM_PAD
 
     def x_of(self, value: float) -> float:
-        plot_width = _WIDTH - _PLOT_RIGHT_PAD - self.plot_left
+        plot_width = self.plot_right - self.plot_left
         return self.plot_left + self.axis.fraction(value) * plot_width
 
 
@@ -234,14 +252,15 @@ def _frame(chart: Chart) -> _Frame:
     values = [chart.reference, *(value for row in chart.rows for value in row.values)]
     axis = _log_axis(values, chart.reference) if chart.scale is Scale.LOG else _linear_axis(values)
     labels = [row.label for row in chart.rows] + [row.sublabel or "" for row in chart.rows]
-    has_legend = len(chart.series) > 1
+    legend_height = _LEGEND_GAP if len(chart.series) > 1 else 0
+    if legend_height and any(series.detail for series in chart.series):
+        legend_height += _LINE_HEIGHT
     group_height = len(chart.series) * _BAR_HEIGHT + (len(chart.series) - 1) * _BAR_GAP
-    plot_top = (
-        _SUBTITLE_Y + (_LEGEND_GAP if has_legend else 0) + _REFERENCE_LABEL_GAP + _PLOT_TOP_GAP
-    )
+    plot_top = _SUBTITLE_Y + legend_height + _REFERENCE_LABEL_GAP + _PLOT_TOP_GAP
     return _Frame(
-        has_legend=has_legend,
+        legend_height=legend_height,
         plot_left=max(len(label) for label in labels) * _LABEL_CHAR_WIDTH + _LABEL_PAD,
+        plot_right=_VALUE_X - _VALUE_WIDTH if chart.columns else _WIDTH - _PLOT_RIGHT_PAD,
         plot_bottom=plot_top + len(chart.rows) * (group_height + _GROUP_GAP),
         group_height=group_height,
         axis=axis,
@@ -268,21 +287,25 @@ def _header(chart: Chart, frame: _Frame, theme: Theme) -> Iterator[str]:
 
 
 def _legend(chart: Chart, frame: _Frame, theme: Theme) -> Iterator[str]:
-    if not frame.has_legend:
+    if not frame.legend_height:
         return
     y = _SUBTITLE_Y + _LEGEND_GAP
-    x = 0.0
-    for series in chart.series:
+    for index, series in enumerate(chart.series):
+        x = index * _WIDTH / len(chart.series)
         yield (
             f'<rect x="{_num(x)}" y="{_num(y - _SWATCH / 2)}" width="{_SWATCH}" '
             f'height="{_SWATCH}" rx="2" fill="{theme.hues[series.hue]}"/>'
         )
         label_x = x + _SWATCH + _VALUE_GAP
-        yield _text(label_x, y + _TEXT_HALF_HEIGHT, series.label)
-        x = label_x + len(series.label) * _LEGEND_CHAR_WIDTH + _LEGEND_ITEM_GAP
+        yield _text(label_x, y + _TEXT_HALF_HEIGHT, series.label, cls="name")
+        if series.detail:
+            yield _text(label_x, y + _TEXT_HALF_HEIGHT + _LINE_HEIGHT, series.detail, cls="muted")
 
 
 def _axis(chart: Chart, frame: _Frame, theme: Theme) -> Iterator[str]:
+    if chart.columns:
+        yield _text(_VALUE_X, frame.reference_label_y, chart.columns[0], cls="muted", anchor="end")
+        yield _text(_COUNT_X, frame.reference_label_y, chart.columns[1], cls="muted", anchor="end")
     label_y = frame.plot_bottom + _TICK_LABEL_GAP
     for tick in frame.axis.ticks:
         x = frame.x_of(tick)
@@ -309,7 +332,17 @@ def _group(chart: Chart, frame: _Frame, theme: Theme, index: int, row: Row) -> I
         yield _bar(start, end, y, theme.hues[series.hue])
         value_y = y + _BAR_HEIGHT / 2 + _TEXT_HALF_HEIGHT
         label = chart.format_value(value)
-        if end >= start:
+        if chart.columns:
+            yield _text(_VALUE_X, value_y, label, cls="tick", anchor="end")
+            count = row.counts[position]
+            yield _text(
+                _COUNT_X,
+                value_y,
+                f"{count:,}" if count is not None else "—",
+                cls="muted tick",
+                anchor="end",
+            )
+        elif end >= start:
             yield _text(end + _VALUE_GAP, value_y, label)
         else:
             yield _text(end - _VALUE_GAP, value_y, label, anchor="end")
