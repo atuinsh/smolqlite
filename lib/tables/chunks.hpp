@@ -36,9 +36,9 @@ class Chunks {
 
   struct Source {
     Extent Chunk;
-    std::size_t StoredBytes;
     TierId Tier;
     std::chrono::sys_time<std::chrono::milliseconds> IdleSince;
+    std::size_t StoredBytes;
   };
 
   struct Entry {

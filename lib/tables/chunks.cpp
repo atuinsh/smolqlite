@@ -176,20 +176,29 @@ auto Chunks::Extents(const sqlextpp::AnyValue& group) const
 
 auto Chunks::Sources(const sqlextpp::AnyValue& group) const
     -> std::vector<Source> {
+  enum Field : std::uint8_t {
+    kId,
+    kFirst,
+    kLast,
+    kTier,
+    kIdleSince,
+    kStoredBytes,
+  };
   auto sources = db_.Prepare(std::format(kSourcesSql, Name()));
   return sources.Open(group) |
          std::views::transform([](const sqlextpp::Cursor& row) -> Source {
            return {
                .Chunk =
                    {
-                       .Id = row.Int(0),
-                       .Orders = {.First = row.Int(1), .Last = row.Int(2)},
+                       .Id = row.Int(kId),
+                       .Orders = {.First = row.Int(kFirst),
+                                  .Last = row.Int(kLast)},
                    },
-               .StoredBytes = static_cast<std::size_t>(row.Int(5)),
-               .Tier = TierId{row.Int(3)},
+               .Tier = TierId{row.Int(kTier)},
                .IdleSince =
                    std::chrono::sys_time<std::chrono::milliseconds>{
-                       std::chrono::milliseconds{row.Int(4)}},
+                       std::chrono::milliseconds{row.Int(kIdleSince)}},
+               .StoredBytes = static_cast<std::size_t>(row.Int(kStoredBytes)),
            };
          }) |
          std::ranges::to<std::vector>();
