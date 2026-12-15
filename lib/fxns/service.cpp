@@ -90,6 +90,10 @@ void Service::operator()(sqlextpp::Context& ctx,
     throw sqlextpp::exception::WriteInProgress{kName, *writer};
   }
 
+  if (db.HasAttachedDbs()) {
+    throw sqlextpp::exception::AttachedDb{kName};
+  }
+
   tables::Config config{db};
   if (!config.Exists()) {
     return;

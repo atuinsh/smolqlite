@@ -364,6 +364,10 @@ void MergeColumn::operator()(
     throw sqlextpp::exception::WriteInProgress{kName, *writer};
   }
 
+  if (db.HasAttachedDbs()) {
+    throw sqlextpp::exception::AttachedDb{kName};
+  }
+
   if (!db.DbConfig(sqlextpp::db_config::kEnableTrigger)) {
     throw TriggersNotEnabled{};
   }

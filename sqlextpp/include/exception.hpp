@@ -101,6 +101,10 @@ struct WriteInProgress final : public Base {
                                 const Statement& writer);
 };
 
+struct AttachedDb final : public Base {
+  [[nodiscard]] explicit AttachedDb(std::string_view function);
+};
+
 struct ParameterCount final : public Base {
   [[nodiscard]] ParameterCount(int parameters, std::size_t values);
 };
