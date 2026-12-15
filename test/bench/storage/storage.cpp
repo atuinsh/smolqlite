@@ -39,7 +39,7 @@ struct Layout {
   [[nodiscard]] static auto Smolqlite(const Db::Tier& tier) -> Layout {
     return {
         .Name = std::format("smolqlite, {} KiB, level {}",
-                            tier.ChunkSizeBytes / kBytesPerKib, tier.Level),
+                            tier.ChunkSizeBytes() / kBytesPerKib, tier.Level()),
         .Kind = "smolqlite",
         .Merged = tier,
     };
@@ -136,8 +136,8 @@ auto LayoutJson(Writer& writer, const Layout& layout, const Size& size)
   const Db::Tier& tier = *layout.Merged;
   return writer.Object({
       {"kind", writer.String(layout.Kind)},
-      {"chunk_size_bytes", writer.Number(tier.ChunkSizeBytes)},
-      {"level", writer.Number(static_cast<std::uint64_t>(tier.Level))},
+      {"chunk_size_bytes", writer.Number(tier.ChunkSizeBytes())},
+      {"level", writer.Number(static_cast<std::uint64_t>(tier.Level()))},
       {"packed_bytes", Bytes(writer, size.Packed)},
       {"vacuumed_bytes", Bytes(writer, size.Vacuumed)},
   });

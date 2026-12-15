@@ -12,13 +12,10 @@ namespace smolqlite::bench {
 
 inline constexpr std::size_t kBytesPerKib = 1024;
 
-constexpr auto Tier(std::size_t chunkSizeKib, std::int8_t level)
+constexpr auto Tier(std::size_t chunkSizeKib, std::uint8_t level)
     -> sqlutils::Db::Tier {
-  return {
-      .IdleTime = std::chrono::milliseconds::zero(),
-      .ChunkSizeBytes = chunkSizeKib * kBytesPerKib,
-      .Level = level,
-  };
+  return {std::chrono::milliseconds::zero(), chunkSizeKib * kBytesPerKib,
+          level};
 }
 
 inline constexpr std::array kTiers = {

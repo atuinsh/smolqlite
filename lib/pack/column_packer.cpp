@@ -27,7 +27,7 @@ ColumnPacker::ColumnPacker(sqlextpp::Sqlite3 db, ConfigId configId,
 
 auto ColumnPacker::IdleCounter(Time now) const
     -> std::optional<sqlextpp::OwnedValue> {
-  return checkpoints_.CounterAt(now - tiers_.front().IdleTime);
+  return checkpoints_.CounterAt(now - tiers_.front().IdleTime());
 }
 
 auto ColumnPacker::RunPass(const tables::Merged::Names& names,
@@ -35,7 +35,7 @@ auto ColumnPacker::RunPass(const tables::Merged::Names& names,
                            std::chrono::steady_clock::time_point deadline)
     -> std::optional<sqlextpp::OwnedValue> {
   checkpoints_.Record(now, names.Table, names.Counter);
-  checkpoints_.Prune(now - tiers_.back().IdleTime);
+  checkpoints_.Prune(now - tiers_.back().IdleTime());
 
   auto counter = IdleCounter(now);
   if (!counter) {

@@ -131,10 +131,10 @@ InlinePacker::InlinePacker(tables::Merged merged, tables::Chunks chunks,
       chunks_(chunks),
       dead_(dead),
       cache_(cache),
-      chunk_size_bytes_(tier.ChunkSizeBytes),
+      chunk_size_bytes_(tier.ChunkSizeBytes()),
       deadline_(deadline),
       encoding_(encoding),
-      zstd_(tier.Level) {}
+      zstd_(tier.Level()) {}
 
 auto InlinePacker::PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass {
   return std::ranges::all_of(merged_.IdleGroups(counter),

@@ -16,17 +16,10 @@
 
 namespace {
 
-constexpr smolqlite::sqlutils::Db::Tier kTier = {
-    .IdleTime = std::chrono::days{1},
-    .ChunkSizeBytes = 4096,
-    .Level = 3,
-};
+constexpr smolqlite::sqlutils::Db::Tier kTier = {std::chrono::days{1}, 4096, 3};
 
 constexpr smolqlite::sqlutils::Db::Tier kPackAll = {
-    .IdleTime = std::chrono::milliseconds{0},
-    .ChunkSizeBytes = 4096,
-    .Level = 1,
-};
+    std::chrono::milliseconds{0}, 4096, 1};
 
 constexpr std::string_view kDumpTablesSql = R"(
 SELECT name, sql FROM sqlite_schema

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -291,9 +290,9 @@ template <typename T, std::size_t N>
   const std::uint64_t idle_floor =
       previous == nullptr
           ? 0
-          : static_cast<std::uint64_t>(previous->IdleTime.count()) + 1;
+          : static_cast<std::uint64_t>(previous->IdleTime().count()) + 1;
   const std::uint64_t chunk_floor =
-      previous == nullptr ? 0 : previous->ChunkSizeBytes;
+      previous == nullptr ? 0 : previous->ChunkSizeBytes();
   const auto idle = Integer(fdp, 0, kMaxIdleTimeMs, idle_floor);
   const auto chunk =
       Integer(fdp, Tier::kMinSizeBytes, Tier::kMaxSizeBytes, chunk_floor);
@@ -324,15 +323,8 @@ template <typename T, std::size_t N>
 
   return {
       .Text = std::move(object),
-      .Value =
-          Tier{
-              .IdleTime =
-                  std::chrono::milliseconds{
-                      static_cast<std::chrono::milliseconds::rep>(
-                          idle.Value.value())},
-              .ChunkSizeBytes = static_cast<std::size_t>(chunk.Value.value()),
-              .Level = static_cast<std::int8_t>(level.Value.value()),
-          },
+      .Value = Tier{Tier::Milliseconds{idle.Value.value()}, chunk.Value.value(),
+                    level.Value.value()},
   };
 }
 
@@ -371,8 +363,8 @@ template <typename T, std::size_t N>
   const bool ordered = std::ranges::all_of(
       tiers | std::views::pairwise, [](const auto& pair) -> bool {
         const auto& [previous, current] = pair;
-        return current.IdleTime > previous.IdleTime &&
-               current.ChunkSizeBytes >= previous.ChunkSizeBytes;
+        return current.IdleTime() > previous.IdleTime() &&
+               current.ChunkSizeBytes() >= previous.ChunkSizeBytes();
       });
   return {
       .Text =

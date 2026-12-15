@@ -20,7 +20,7 @@ enum class TextEncoding : std::uint8_t;
 namespace smolqlite {
 
 class ChunkCache;
-struct Tier;
+class Tier;
 
 }  // namespace smolqlite
 

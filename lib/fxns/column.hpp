@@ -62,16 +62,8 @@ struct MergeColumn {
     static constexpr std::size_t kDefaultCacheSizeBytes = 4UZ * 1024 * 1024;
 
     static constexpr std::array kDefaultTiers = {
-        Tier{
-            .IdleTime = std::chrono::days{1},
-            .ChunkSizeBytes = 256UZ * 1024,
-            .Level = 3,
-        },
-        Tier{
-            .IdleTime = std::chrono::days{7},
-            .ChunkSizeBytes = 1024UZ * 1024,
-            .Level = 9,
-        },
+        Tier{std::chrono::days{1}, 256UZ * 1024, 3},
+        Tier{std::chrono::days{7}, 1024UZ * 1024, 9},
     };
 
     /// Column name for sharing chunks.
