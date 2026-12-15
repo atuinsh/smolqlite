@@ -1,13 +1,18 @@
 #ifndef SMOLQLITE_TABLES_CHUNKS_HPP
 #define SMOLQLITE_TABLES_CHUNKS_HPP
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <vector>
 
+#include "checkpoints.hpp"
 #include "config.hpp"
+#include "smolqlite/chunk.hpp"
+#include "smolqlite/compressors/zstd.hpp"
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -26,10 +31,17 @@ class Chunks {
     Range Orders;
   };
 
+  struct Source {
+    Extent Chunk;
+    TierId Tier;
+    std::chrono::sys_time<std::chrono::milliseconds> IdleSince;
+  };
+
   struct Entry {
     sqlextpp::AnyValue Group;
     Range Orders;
-    std::int64_t Tier;
+    TierId Tier;
+    std::chrono::sys_time<std::chrono::milliseconds> IdleSince;
     std::span<const std::byte> Data;
   };
 
@@ -42,16 +54,30 @@ class Chunks {
 
   [[nodiscard]] auto Exists() const -> bool;
 
+  void EnsureTiering(const Checkpoints::Checkpoint& first);
+
   [[nodiscard]] auto Data(std::int64_t chunkId) const
       -> sqlextpp::Select<std::span<const std::byte>>;
 
+  [[nodiscard]] auto Decode(std::int64_t chunkId, ZstdCompressor& zstd) const
+      -> Chunk;
+
+  [[nodiscard]] auto Decode(std::int64_t chunkId,
+                            std::span<const std::byte> stored,
+                            ZstdCompressor& zstd) const -> Chunk;
+
   [[nodiscard]] auto Extents(const sqlextpp::AnyValue& group) const
       -> std::vector<Extent>;
+
+  [[nodiscard]] auto Sources(const sqlextpp::AnyValue& group) const
+      -> std::vector<Source>;
 
   [[nodiscard]] auto Ranges(const sqlextpp::AnyValue& group) const
       -> std::vector<Range>;
 
   [[nodiscard]] auto Insert(const Entry& entry) -> std::int64_t;
+
+  void Delete(std::int64_t chunkId);
 
  private:
   sqlextpp::Sqlite3 db_;

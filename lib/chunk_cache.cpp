@@ -186,8 +186,9 @@ auto ChunkCache::Decoded(std::int64_t chunkId) -> const Chunk& {
     return Verified(chunkId);
   }
 
-  return decoded_.GetOrInsert(
-      chunkId, [this, chunkId] -> Chunk { return Load(chunkId); });
+  return decoded_.GetOrInsert(chunkId, [this, chunkId] -> Chunk {
+    return chunks_.Decode(chunkId, zstd_);
+  });
 }
 
 auto ChunkCache::Verified(std::int64_t chunkId) -> const Chunk& {
@@ -201,7 +202,7 @@ auto ChunkCache::Verified(std::int64_t chunkId) -> const Chunk& {
   const auto verify = [this, chunkId, stored] -> VerifiedChunk {
     return {
         .Stored = std::ranges::to<ByteBuffer>(stored),
-        .Decoded = Decode(chunkId, stored),
+        .Decoded = chunks_.Decode(chunkId, stored, zstd_),
     };
   };
   if (const auto& cached = verified_.GetOrInsert(chunkId, verify);
@@ -211,27 +212,6 @@ auto ChunkCache::Verified(std::int64_t chunkId) -> const Chunk& {
 
   verified_.Clear();
   return verified_.GetOrInsert(chunkId, verify).Decoded;
-}
-
-auto ChunkCache::Load(std::int64_t chunkId) -> Chunk {
-  auto stored = chunks_.Data(chunkId);
-  const auto data = stored.begin();
-  if (data == stored.end()) {
-    throw MissingChunk{config_id_, chunkId};
-  }
-
-  return Decode(chunkId, *data);
-}
-
-auto ChunkCache::Decode(std::int64_t chunkId, std::span<const std::byte> stored)
-    -> Chunk {
-  try {
-    return Chunk::Decode(stored, zstd_);
-  } catch (const CorruptChunk& err) {
-    throw CorruptChunk{config_id_, chunkId, err};
-  } catch (const OversizedChunk& err) {
-    throw OversizedChunk{config_id_, chunkId, err};
-  }
 }
 
 }  // namespace smolqlite

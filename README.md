@@ -110,28 +110,45 @@ the merging and compression:
 SELECT smolqlite_service(1000);
 ```
 
-This collects rows into chunks as required, compresses the chunks, and stores
-them in a private `_smolqlite_<id>_chunks` table. It stops roughly after
-`timeout_ms`, which can be at most 65535.
+This collects rows into compressed chunks in a private
+`_smolqlite_<id>_chunks` table. The timeout is a soft limit shared across
+columns and tiers, up to 65535 ms. The service finishes the current chunk
+before stopping. Call it again to resume.
 
-TODO(markovejnovic): how often to call it, and from where (a background
-thread, a cron job).
+### Storage tiers
 
-> [!NOTE]
->
-> smolqlite packs a group once its newest row has been idle for
-> `idle_time_ms`, one day by default. It learns how old rows are from its own
-> `smolqlite_service` calls, so the first call packs nothing. To get it to
-> merge right away, pass a tier with no idle time:
->
-> ```sql
-> SELECT smolqlite_column(
->   'messages',
->   'body',
->   '{"group": "session", "order": "idx",
->     "tiers": [{"idle_time_ms": 0, "chunk_size_bytes": 262144, "level": 3}]}'
-> );
-> ```
+By default, smolqlite packs a group after one day of inactivity into 256 KiB
+chunks at zstd level 3. After seven days of inactivity, it repacks the live
+rows into 1 MiB chunks at level 9. Both times count from the same checkpoint.
+Keep calling `smolqlite_service` even when the database is quiet so groups can
+reach later tiers.
+
+You can set `tiers` when enabling a column. For example, to pack on the
+first service call and recompress after a week, use these options.
+
+```sql
+SELECT smolqlite_column(
+  'messages',
+  'body',
+  '{"group": "session", "order": "idx",
+    "tiers": [
+      {"idle_time_ms": 0, "chunk_size_bytes": 262144, "level": 3},
+      {"idle_time_ms": 604800000, "chunk_size_bytes": 1048576, "level": 9}
+    ]}'
+);
+```
+
+Supply one to eight tiers in increasing order of idle time. Target chunk sizes
+include the decoded header and row entries, range from 4 KiB to 64 MiB, and
+can stay the same or increase. Levels range from 1 to 22. A single tier
+disables promotion.
+
+The service records checkpoints of the table's highest `counter` (by default
+`rowid`). It can only measure idle time from those observations. If a group
+qualifies for several later tiers, its chunks move straight to the coldest
+one. New rows can be packed alongside older chunks without rewriting them.
+Promotion drops deleted and overwritten values from chunks it rewrites.
+Chunks already in the last tier stay there, including any stale data.
 
 Packing alone doesn't shrink disk usage (as a matter of fact it grows it). You
 need to `VACUUM`.

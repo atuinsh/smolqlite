@@ -28,7 +28,6 @@
 #include "sqlextpp/sql3/db_config.hpp"
 #include "sqlextpp/sql3/db_config_override_scope.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
-#include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/sql3/transaction.hpp"
 
@@ -40,7 +39,7 @@ constexpr auto kSettledTables = "smolqlite_settled_tables";
 
 struct SettledTables {
   std::optional<SeenWrites> At;
-  std::unordered_map<ConfigId, sqlextpp::OwnedValue> PackedThrough;
+  std::unordered_map<ConfigId, pack::Schedule> PackedThrough;
 };
 
 [[nodiscard]] auto RestoreObjects(sqlextpp::Sqlite3 db, ConfigId configId,
@@ -110,13 +109,13 @@ void Service::operator()(sqlextpp::Context& ctx,
   auto& settled =
       db.ClientData().TryEmplace<SettledTables>(kSettledTables).first;
   const bool unchanged = settled.At == SeenWrites::Of(db);
-  std::unordered_map<ConfigId, sqlextpp::OwnedValue> packed_through;
+  std::unordered_map<ConfigId, pack::Schedule> packed_through;
   for (const auto& entry : entries) {
     const auto options = MergeColumn::Options::FromJson(entry.Options);
     pack::ColumnPacker packer{db, entry.Id, options.Tiers, encoding};
     if (const auto packed = settled.PackedThrough.find(entry.Id);
         unchanged && packed != settled.PackedThrough.end() &&
-        packer.IdleCounter(now) == packed->second) {
+        packer.ScheduleAt(now) == packed->second) {
       packed_through.insert(*packed);
       continue;
     }
@@ -139,9 +138,11 @@ void Service::operator()(sqlextpp::Context& ctx,
       RecordNames(config, entry.Id, options, names);
     }
 
-    if (auto packed = packer.RunPass(names, cache.value(), now, deadline)) {
-      packed_through.emplace(entry.Id, std::move(*packed));
+    auto packed = packer.RunPass(names, cache.value(), now, deadline);
+    if (!packed) {
+      break;
     }
+    packed_through.emplace(entry.Id, std::move(*packed));
   }
 
   std::move(transaction).Commit();

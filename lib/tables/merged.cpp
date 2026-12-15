@@ -10,9 +10,12 @@
 #include <string_view>
 #include <utility>
 
+#include "checkpoints.hpp"
+#include "chunks.hpp"
 #include "config.hpp"
 #include "dead.hpp"
 #include "smolqlite/chunk.hpp"
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
@@ -48,6 +51,25 @@ HAVING max({4} > ?1) = 0
             AND newer.{2} = packable.{2} COLLATE BINARY
             AND newer.{4} > ?1))";
 
+constexpr std::string_view kIdleGroupsInTierSql = R"(
+SELECT grp FROM main.{0} AS chunk
+ WHERE tier = ?1 AND idle_since_ms <= ?2
+ GROUP BY grp
+HAVING NOT EXISTS (
+         SELECT 1 FROM main.{0} AS newer
+          WHERE newer.grp = chunk.grp AND newer.idle_since_ms > ?2)
+   AND NOT EXISTS (
+         SELECT 1 FROM main.{1} AS newer
+          WHERE newer.{2} = chunk.grp
+            AND newer.{2} = chunk.grp COLLATE BINARY
+            AND newer.{3} > ?3))";
+
+constexpr std::string_view kPackedOrdersSql = R"(
+SELECT {2} FROM main.{0}
+ WHERE {1} = ?1 AND {1} = ?1 COLLATE BINARY AND {3} IS {4}
+   AND {2} BETWEEN ?2 AND ?3
+ ORDER BY {2})";
+
 constexpr std::string_view kInlineRowsSql = R"(
 SELECT {3}, iif(octet_length({4}) <= {6}, CAST({4} AS BLOB), NULL),
        typeof({4}) = 'text'
@@ -71,7 +93,8 @@ WHEN OLD.{4} IS {5}
        WHERE grp = OLD.{2} AND first_ord <= OLD.{3}
        ORDER BY first_ord DESC LIMIT 1) IS TRUE
 BEGIN
-  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
+  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3})
+  ON CONFLICT DO NOTHING;
 END;
 CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_update AFTER UPDATE OF {4} ON {1}
 WHEN OLD.{4} IS {5} AND NEW.{4} IS NOT {5}
@@ -79,7 +102,8 @@ WHEN OLD.{4} IS {5} AND NEW.{4} IS NOT {5}
        WHERE grp = OLD.{2} AND first_ord <= OLD.{3}
        ORDER BY first_ord DESC LIMIT 1) IS TRUE
 BEGIN
-  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
+  INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3})
+  ON CONFLICT DO NOTHING;
 END;
 CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_rekey BEFORE UPDATE OF {2}, {3} ON {1}
 WHEN OLD.{4} IS {5}
@@ -176,6 +200,12 @@ Merged::Merged(sqlextpp::Sqlite3 db, ConfigId configId, const Names& names)
           names.Order.Quoted(), names.Counter.Quoted(), names.Inline.Quoted(),
           PackablePredicate(names.Inline), Chunks{db, configId}.Name(),
           Chunk::kMaxDecodedBytes)),
+      idle_groups_in_tier_sql_(std::format(
+          kIdleGroupsInTierSql, Chunks{db, configId}.Name(),
+          names.Table.Quoted(), names.Group.Quoted(), names.Counter.Quoted())),
+      packed_orders_sql_(std::format(kPackedOrdersSql, names.Table.Quoted(),
+                                     names.Group.Quoted(), names.Order.Quoted(),
+                                     names.Inline.Quoted(), kPackedMarker)),
       inline_rows_sql_(std::format(
           kInlineRowsSql, configId, names.Table.Quoted(), names.Group.Quoted(),
           names.Order.Quoted(), names.Inline.Quoted(),
@@ -253,6 +283,34 @@ auto Merged::IdleGroups(const sqlextpp::AnyValue& counter) const
         return row.Any(0).value();
       },
       counter,
+  };
+}
+
+auto Merged::IdleGroupsInTier(TierId tier,
+                              const Checkpoints::Checkpoint& cutoff) const
+    -> sqlextpp::Select<sqlextpp::AnyValue> {
+  return {
+      db_,
+      idle_groups_in_tier_sql_,
+      [](const sqlextpp::Cursor& row) -> sqlextpp::AnyValue {
+        return row.Any(0).value();
+      },
+      tier.Value,
+      static_cast<std::int64_t>(cutoff.Time.time_since_epoch().count()),
+      cutoff.Counter.View(),
+  };
+}
+
+auto Merged::PackedOrders(const sqlextpp::AnyValue& group,
+                          Chunks::Range orders) const
+    -> sqlextpp::Select<std::int64_t> {
+  return {
+      db_,
+      packed_orders_sql_,
+      [](const sqlextpp::Cursor& row) -> std::int64_t { return row.Int(0); },
+      group,
+      orders.First,
+      orders.Last,
   };
 }
 

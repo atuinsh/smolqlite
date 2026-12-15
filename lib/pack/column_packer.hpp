@@ -5,15 +5,16 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
+#include <vector>
 
-#include "inline_packer.hpp"
+#include "column_pass.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/config.hpp"
 #include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tables/merged.hpp"
 #include "smolqlite/tier.hpp"
-#include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
 namespace sqlextpp {
@@ -26,6 +27,14 @@ class ChunkCache;
 
 namespace smolqlite::pack {
 
+/// Only a prefix of the configured tiers can have reached its idle cutoff.
+struct Schedule {
+  std::vector<tables::Checkpoints::Checkpoint> Cutoffs;
+
+  [[nodiscard]] friend auto operator==(const Schedule&, const Schedule&)
+      -> bool = default;
+};
+
 class ColumnPacker {
  public:
   ColumnPacker(sqlextpp::Sqlite3 db, ConfigId configId,
@@ -37,47 +46,55 @@ class ColumnPacker {
         encoding_(encoding) {}
 
   template <typename Duration>
-  [[nodiscard]] auto IdleCounter(std::chrono::sys_time<Duration> now) const
-      -> std::optional<sqlextpp::OwnedValue> {
-    return checkpoints_.CounterAt(
-        std::chrono::floor<std::chrono::milliseconds>(now) -
-        tiers_.front().IdleTime());
+  [[nodiscard]] auto ScheduleAt(std::chrono::sys_time<Duration> now) const
+      -> Schedule {
+    const auto time = std::chrono::floor<std::chrono::milliseconds>(now);
+    Schedule schedule;
+    for (const auto& tier : tiers_) {
+      auto cutoff = checkpoints_.NewestAt(time - tier.IdleTime());
+      if (!cutoff) {
+        break;
+      }
+      schedule.Cutoffs.push_back(std::move(*cutoff));
+    }
+    return schedule;
   }
 
-  /// Return the counter the column was packed through. A missing checkpoint
-  /// or an interrupted pass leaves the column unsettled.
+  /// An interrupted pass must be retried, even without further writes.
   template <typename Duration, typename DeadlineDuration>
   [[nodiscard]] auto RunPass(
       const tables::Merged::Names& names, ChunkCache& cache,
       std::chrono::sys_time<Duration> now,
       std::chrono::time_point<std::chrono::steady_clock, DeadlineDuration>
-          deadline) -> std::optional<sqlextpp::OwnedValue> {
+          deadline) -> std::optional<Schedule> {
     const auto checkpoint = std::chrono::floor<std::chrono::milliseconds>(now);
     checkpoints_.Record(checkpoint, names.Table, names.Counter);
     checkpoints_.Prune(checkpoint - tiers_.back().IdleTime());
 
-    auto counter = IdleCounter(checkpoint);
-    if (!counter) {
-      return std::nullopt;
+    auto schedule = ScheduleAt(checkpoint);
+    if (schedule.Cutoffs.empty()) {
+      return schedule;
     }
 
-    InlinePacker packer{
-        tables::Merged{db_, config_id_, names},
-        tables::Chunks{db_, config_id_},
-        tables::Dead{db_, config_id_},
-        cache,
-        tiers_.front(),
-        encoding_,
-        deadline,
+    ColumnPass pass{
+        .Merged = tables::Merged{db_, config_id_, names},
+        .Chunks = tables::Chunks{db_, config_id_},
+        .Dead = tables::Dead{db_, config_id_},
+        .Cache = cache,
+        .Encoding = encoding_,
+        .Deadline =
+            std::chrono::ceil<std::chrono::steady_clock::duration>(deadline),
     };
-    if (packer.PackIdleGroups(counter->View()) ==
-        InlinePacker::Pass::kOutOfTime) {
+    if (!Pack(pass, schedule)) {
       return std::nullopt;
     }
-    return counter;
+    return schedule;
   }
 
  private:
+  [[nodiscard]] auto Pack(ColumnPass& pass, const Schedule& schedule) const
+      -> bool;
+
   sqlextpp::Sqlite3 db_;
   ConfigId config_id_;
   tables::Checkpoints checkpoints_;

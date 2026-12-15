@@ -2,6 +2,7 @@
 #define SMOLQLITE_TIER_HPP
 
 #include <chrono>
+#include <compare>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +12,14 @@
 #include <utility>
 
 namespace smolqlite {
+
+/// Zero-based position in a column's configured tiers.
+struct TierId {
+  std::int64_t Value;
+
+  [[nodiscard]] friend constexpr auto operator<=>(TierId,
+                                                  TierId) noexcept = default;
+};
 
 class Tier {
  public:

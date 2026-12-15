@@ -29,8 +29,8 @@ WITH newest(counter) AS MATERIALIZED (SELECT max({2}) FROM main.{1})
 INSERT INTO main.{0}(time_ms, counter)
 SELECT ?1, counter FROM newest WHERE counter IS NOT NULL)";
 
-constexpr std::string_view kNewestCounterSql = R"(
-SELECT counter FROM main.{0} WHERE time_ms <= ?1
+constexpr std::string_view kNewestSql = R"(
+SELECT time_ms, counter FROM main.{0} WHERE time_ms <= ?1
  ORDER BY time_ms DESC, rowid DESC LIMIT 1)";
 
 constexpr std::string_view kPruneSql = R"(
@@ -61,17 +61,19 @@ void Checkpoints::RecordAt(std::chrono::milliseconds sinceEpoch,
   record.Open(static_cast<std::int64_t>(sinceEpoch.count())).Exec();
 }
 
-auto Checkpoints::NewestCounter(std::chrono::milliseconds sinceEpoch) const
-    -> std::optional<sqlextpp::OwnedValue> {
-  auto newest = db_.Prepare(std::format(kNewestCounterSql, Name()));
+auto Checkpoints::Newest(std::chrono::milliseconds sinceEpoch) const
+    -> std::optional<Checkpoint> {
+  auto newest = db_.Prepare(std::format(kNewestSql, Name()));
   auto found = newest.Open(static_cast<std::int64_t>(sinceEpoch.count()));
   if (!found.Step()) {
     return std::nullopt;
   }
 
-  return found.Any(0).transform(
-      [](const sqlextpp::AnyValue& counter) -> sqlextpp::OwnedValue {
-        return sqlextpp::OwnedValue{counter};
+  const std::chrono::sys_time<std::chrono::milliseconds> time{
+      std::chrono::milliseconds{found.Int(0)}};
+  return found.Any(1).transform(
+      [time](const sqlextpp::AnyValue& counter) -> Checkpoint {
+        return {.Time = time, .Counter = sqlextpp::OwnedValue{counter}};
       });
 }
 

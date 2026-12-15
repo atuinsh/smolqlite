@@ -991,10 +991,10 @@ auto Twin::DecoyStatements() const -> std::vector<std::string> {
         SqlString(schema_.Bodies.front().Name)));
     statements.push_back(std::format(
         "CREATE TABLE {}_chunks(id INTEGER PRIMARY KEY, grp, first_ord, "
-        "last_ord, tier, data)",
+        "last_ord, tier, idle_since_ms, data)",
         prefix));
     statements.push_back(
-        std::format("INSERT INTO {}_chunks SELECT NULL, value, {}, {}, 0, "
+        std::format("INSERT INTO {}_chunks SELECT NULL, value, {}, {}, 0, 0, "
                     "x'0100' FROM json_each('[0, 1, -1, \"a\", \"b\", \"\"]')",
                     prefix, std::numeric_limits<std::int64_t>::min(),
                     std::numeric_limits<std::int64_t>::max()));
@@ -2095,21 +2095,28 @@ auto Twin::Elapse(const Connection& db) const -> bool {
 
   const std::array<Value, 1> elapsed = {Pick(fdp_, kElapsedMs)};
   return std::ranges::all_of(*configs, [&](const Row& config) -> bool {
-    const std::string sql =
-        std::format("UPDATE main.{} SET time_ms = time_ms - ?",
-                    Quote(std::format("_smolqlite_{}_checkpoints",
-                                      std::get<std::int64_t>(config.at(0)))));
-    const Outcome outcome = db.Run(sql, elapsed);
-    if (outcome.Ok()) {
-      return true;
-    }
+    const auto config_id = std::get<std::int64_t>(config.at(0));
+    const std::array statements = {
+        std::format(
+            "UPDATE main._smolqlite_{}_checkpoints SET time_ms = time_ms - ?",
+            config_id),
+        std::format("UPDATE main._smolqlite_{}_chunks SET idle_since_ms = "
+                    "idle_since_ms - ?",
+                    config_id),
+    };
+    return std::ranges::all_of(statements, [&](const std::string& sql) -> bool {
+      const Outcome outcome = db.Run(sql, elapsed);
+      if (outcome.Ok()) {
+        return true;
+      }
 
-    if (options_.Tolerated(outcome)) {
-      return false;
-    }
+      if (options_.Tolerated(outcome)) {
+        return false;
+      }
 
-    Violation("a harness statement succeeds",
-              std::format("{}\n{}", sql, outcome.Message));
+      Violation("a harness statement succeeds",
+                std::format("{}\n{}", sql, outcome.Message));
+    });
   });
 }
 
