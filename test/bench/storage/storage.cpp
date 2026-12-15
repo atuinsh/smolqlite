@@ -91,6 +91,8 @@ auto Measure(const std::filesystem::path& dataset, const Layout& layout)
     -> Size {
   const Db db;
   Attach(db, dataset);
+  db.Exec("CREATE TEMP TABLE entries AS SELECT * FROM dataset.entries");
+  db.Exec("DETACH dataset");
   db.CreateTable("stored");
   db.Exec(std::format("INSERT INTO stored SELECT grp, ord, {} FROM entries",
                       layout.Stored)
