@@ -89,6 +89,11 @@ TEST_CASE("dictionary failures leave ordinary frames readable") {
   SECTION("a mismatched dictionary id") {
     db.Exec("UPDATE _smolqlite_1_dictionaries SET id = id + 1");
   }
+  SECTION("a dictionary row without data") {
+    db.Exec(R"(
+      ALTER TABLE _smolqlite_1_dictionaries RENAME TO damaged;
+      CREATE TABLE _smolqlite_1_dictionaries AS SELECT id, NULL AS data FROM damaged)");
+  }
   SECTION("a malformed dictionary") {
     db.Exec("UPDATE _smolqlite_1_dictionaries SET data = x'00'");
   }
@@ -119,6 +124,29 @@ TEST_CASE("rewriting a small column does not count the same bytes twice") {
   InsertGroups(db, kSmallGroups, kSmallGroups);
   db.Service();
   CHECK(db.Int(kDictionaryCount) == 1);
+  CHECK(db.Mismatches("plain", "merged") == std::nullopt);
+}
+
+TEST_CASE("flushing midway through a source counts only surviving bytes") {
+  const Db db;
+  db.CreateTable("plain");
+  db.CreateTable("merged");
+  constexpr Db::Tier kWarm{std::chrono::milliseconds{0}, 512UZ * 1024, 1};
+  constexpr Db::Tier kCool{std::chrono::days{1}, 640UZ * 1024, 3};
+  db.Merge("merged", {kWarm, kCool});
+  // The 920 KiB group packs as 300 | 300 + 160 | 160 and promotes to
+  // 300 + 300 | 160 + 160. The first flush splits the middle source.
+  db.Exec(R"(
+    INSERT INTO plain VALUES
+        (1, 1, randomblob(300 * 1024)), (1, 2, randomblob(300 * 1024)),
+        (1, 3, randomblob(160 * 1024)), (1, 4, randomblob(160 * 1024));
+    INSERT INTO merged (grp, ord, body_inline) SELECT * FROM plain)");
+  db.Service();
+  REQUIRE(db.Int("SELECT count(*) FROM _smolqlite_1_chunks") == 3);
+  REQUIRE(db.Int(kDictionaryCount) == 0);
+  Promote(db);
+  CHECK(db.Int("SELECT count(*) FROM _smolqlite_1_chunks WHERE tier = 1") == 2);
+  CHECK(db.Int(kDictionaryCount) == 0);
   CHECK(db.Mismatches("plain", "merged") == std::nullopt);
 }
 

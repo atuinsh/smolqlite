@@ -25,7 +25,7 @@ class Promoter {
  private:
   [[nodiscard]] auto PromoteGroup(const sqlextpp::AnyValue& group) -> bool;
 
-  void CopyLiveRows(const sqlextpp::AnyValue& group,
+  void RepackSource(const sqlextpp::AnyValue& group,
                     const tables::Chunks::Source& source, std::ptrdiff_t gap,
                     ChunkBuilder& pending);
 
