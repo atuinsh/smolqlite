@@ -13,6 +13,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 env:
   BAZEL_REMOTE_VERSION: "2.6.4"
   BUCK2_VERSION: "2026-12-01"
@@ -29,10 +33,34 @@ jobs:
       bench: ${{ steps.changes.outputs.bench }}
       charts: ${{ steps.changes.outputs.charts }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/buck2
+      - &buck2
+        name: Install buck2
+        run: |
+          case "$RUNNER_OS/$RUNNER_ARCH" in
+            Linux/X64)
+              target=x86_64-unknown-linux-gnu
+              sha256=bee8117b790b6bf39f6c94ae2c4e3a1105db940c2fd4ede2e8624b34acb0d8e8
+              ;;
+            macOS/ARM64)
+              target=aarch64-apple-darwin
+              sha256=4bc5ccbb9bb5362391b5009735e6afb30f59b3b22407ddaf5819b566d678f937
+              ;;
+            *)
+              echo "no pinned buck2 for $RUNNER_OS/$RUNNER_ARCH" >&2
+              exit 1
+              ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/bin"
+          cd "$RUNNER_TEMP/bin"
+          curl -fsSL -o buck2.zst "https://github.com/facebook/buck2/releases/download/$BUCK2_VERSION/buck2-$target.zst"
+          echo "$sha256  buck2.zst" | shasum -a 256 --check --strict
+          zstd -d --rm buck2.zst
+          chmod +x buck2
+          echo "$PWD" >> "$GITHUB_PATH"
       - id: changes
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -46,7 +74,7 @@ jobs:
           fi
           changed=$(git diff --name-only --no-renames FETCH_HEAD HEAD)
           echo "$changed"
-          if grep -qE '^\.github/(workflows|actions)/|^\.buckconfig$|\.bzl$|\.bxl$' <<<"$changed"; then
+          if grep -qE '^\.github/workflows/|^\.buckconfig$|\.bzl$|\.bxl$' <<<"$changed"; then
             everything
           fi
           git worktree add --detach "$RUNNER_TEMP/base" FETCH_HEAD
@@ -90,35 +118,158 @@ jobs:
         sanitizer: [none, asan_ubsan]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      CACHE: test-${{ matrix.sanitizer }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - &llvm
+        id: llvm
+        name: Install LLVM
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              sudo curl -fsSL -o /etc/apt/keyrings/apt.llvm.org.asc https://apt.llvm.org/llvm-snapshot.gpg.key
+              echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$LLVM_VERSION main" |
+                sudo tee /etc/apt/sources.list.d/llvm.list
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends \
+                "clang-$LLVM_VERSION" "lld-$LLVM_VERSION" "llvm-$LLVM_VERSION" \
+                "clang-tidy-$LLVM_VERSION" "clang-format-$LLVM_VERSION" \
+                "libc++-$LLVM_VERSION-dev" "libc++abi-$LLVM_VERSION-dev" "libclang-rt-$LLVM_VERSION-dev"
+              llvm=$(dpkg-query --show --showformat='${Version}' "clang-$LLVM_VERSION")
+              ;;
+            macOS)
+              brew install "llvm@$LLVM_VERSION" zstd
+              llvm=$(brew list --versions "llvm@$LLVM_VERSION" | cut -d' ' -f2)
+              ;;
+          esac
+          echo "build=${ImageVersion:?}-$llvm" >> "$GITHUB_OUTPUT"
+      - *buck2
+      - &restore
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          persist-credentials: false
-      - uses: ./.github/actions/toolchain
-      - uses: ./.github/actions/cache
-        with:
-          key: test-${{ matrix.sanitizer }}
-      - run: buck2 test -m 'constraints//:sanitizer[${{ matrix.sanitizer }}]' //...
+          path: ${{ runner.temp }}/bazel-remote
+          key: buck2-${{ env.CACHE }}-${{ runner.os }}-${{ steps.llvm.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: buck2-${{ env.CACHE }}-${{ runner.os }}-${{ steps.llvm.outputs.build }}-
+      - &bazel-remote
+        name: Start bazel-remote
+        run: |
+          case "$RUNNER_OS/$RUNNER_ARCH" in
+            Linux/X64)
+              target=linux-amd64
+              sha256=6a6b64666c2238ec6b49b7b29f5e41e4149de09417a0028897c9bffe40376876
+              ;;
+            macOS/ARM64)
+              target=darwin-arm64
+              sha256=ebde44a9dd6fd645b1ee36b6bf5fe141c3e5aa193ae59f031b50cc390cd1a0a2
+              ;;
+            *)
+              echo "no pinned bazel-remote for $RUNNER_OS/$RUNNER_ARCH" >&2
+              exit 1
+              ;;
+          esac
+          curl -fsSL -o "$RUNNER_TEMP/bin/bazel-remote" \
+            "https://github.com/buchgr/bazel-remote/releases/download/v$BAZEL_REMOTE_VERSION/bazel-remote-$BAZEL_REMOTE_VERSION-$target"
+          echo "$sha256  $RUNNER_TEMP/bin/bazel-remote" | shasum -a 256 --check --strict
+          chmod +x "$RUNNER_TEMP/bin/bazel-remote"
+          "$RUNNER_TEMP/bin/bazel-remote" --dir "$RUNNER_TEMP/bazel-remote" --max_size 1 \
+            --grpc_address 127.0.0.1:9092 --http_address 127.0.0.1:8080 \
+            >"$RUNNER_TEMP/bazel-remote.log" 2>&1 &
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/status
+          cat >.buckconfig.local <<'EOF'
+          [build]
+            execution_platforms = toolchains//:remote_cache
 
-  lint:
+          [buck2_re_client]
+            engine_address = grpc://127.0.0.1:9092
+            action_cache_address = grpc://127.0.0.1:9092
+            cas_address = grpc://127.0.0.1:9092
+            tls = false
+            capabilities = false
+          EOF
+      - run: buck2 test -m 'constraints//:sanitizer[${{ matrix.sanitizer }}]' //...
+      - &save
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bazel-remote
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  format:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *llvm
+      - *buck2
+      - run: buck2 bxl --keep-going //bzl/lint.bxl:format
+
+  tidy:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CACHE: tidy-${{ matrix.shard }}
+    steps:
+      - *checkout
+      - *llvm
+      - *buck2
+      - *restore
+      - *bazel-remote
+      - run: buck2 bxl --keep-going //bzl/lint.bxl:tidy -- --shard ${{ matrix.shard }} --shards ${{ strategy.job-total }}
+      - *save
+
+  iwyu:
     needs: changes
     if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      CACHE: iwyu
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *llvm
+      - *buck2
+      - id: iwyu
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          persist-credentials: false
-      - uses: ./.github/actions/toolchain
-      - uses: ./.github/actions/iwyu
-      - uses: ./.github/actions/cache
+          path: ${{ runner.temp }}/iwyu
+          key: iwyu-${{ env.IWYU_VERSION }}-${{ steps.llvm.outputs.build }}
+      - if: steps.iwyu.outputs.cache-hit != 'true'
+        name: Build include-what-you-use
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build "llvm-$LLVM_VERSION-dev" "libclang-$LLVM_VERSION-dev"
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o iwyu.tar.gz \
+            "https://include-what-you-use.org/downloads/include-what-you-use-$IWYU_VERSION.src.tar.gz"
+          echo "f6871eeea7dc9741cd00aae546d7514abe84b91ca3d1f096f15095e6ac14875f  iwyu.tar.gz" |
+            sha256sum --check --strict
+          tar xzf iwyu.tar.gz
+          cmake -S include-what-you-use -B iwyu-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="/usr/lib/llvm-$LLVM_VERSION" \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/iwyu"
+          cmake --build iwyu-build
+          cmake --install iwyu-build
+      - if: steps.iwyu.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: lint
-      - run: buck2 bxl //bzl/lint.bxl:format
-      - if: ${{ !cancelled() }}
-        run: buck2 bxl //bzl/lint.bxl:tidy
-      - if: ${{ !cancelled() }}
-        run: buck2 bxl //bzl/lint.bxl:iwyu
+          path: ${{ runner.temp }}/iwyu
+          key: ${{ steps.iwyu.outputs.cache-primary-key }}
+      - *restore
+      - *bazel-remote
+      - run: |
+          printf '\n[iwyu]\n  root = %s\n' "$RUNNER_TEMP/iwyu" >>.buckconfig.local
+          buck2 bxl --keep-going //bzl/lint.bxl:iwyu
+      - *save
 
   coverage:
     needs: changes
@@ -128,14 +279,14 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      CACHE: coverage
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/toolchain
-      - uses: ./.github/actions/cache
-        with:
-          key: coverage
+      - *checkout
+      - *llvm
+      - *buck2
+      - *restore
+      - *bazel-remote
       - run: echo "COVERAGE=$(buck2 bxl //bzl/coverage.bxl:report)" >> "$GITHUB_ENV"
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
@@ -143,6 +294,7 @@ jobs:
           files: ${{ env.COVERAGE }}/lcov.info
           disable_search: true
           fail_ci_if_error: true
+      - *save
 
   bench:
     needs: changes
@@ -152,14 +304,14 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      CACHE: bench
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/toolchain
-      - uses: ./.github/actions/cache
-        with:
-          key: bench
+      - *checkout
+      - *llvm
+      - *buck2
+      - *restore
+      - *bazel-remote
       - run: |
           for variant in simulation memory; do
             echo "${variant^^}=$(buck2 build -c debug_info.root="$GITHUB_WORKSPACE" "//test/bench/speed:$variant" --show-full-simple-output)" >> "$GITHUB_ENV"
@@ -168,20 +320,21 @@ jobs:
         with:
           mode: simulation,memory
           run: 'if [ "$CODSPEED_RUNNER_MODE" = memory ]; then "$MEMORY"; else "$SIMULATION"; fi'
+      - *save
 
   charts:
     needs: changes
     if: needs.changes.outputs.charts == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      CACHE: charts
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/toolchain
-      - uses: ./.github/actions/cache
-        with:
-          key: charts
+      - *checkout
+      - *llvm
+      - *buck2
+      - *restore
+      - *bazel-remote
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: sudo apt-get install -y --no-install-recommends valgrind
       - run: buck2 run //test/bench/storage:storage -- --json "$RUNNER_TEMP/storage.json" | tee "$RUNNER_TEMP/storage.txt"
@@ -215,3 +368,4 @@ jobs:
           git -c user.name=atuin-bot -c user.email=engineering@atuin.sh \
             commit -m "docs: update the benchmark charts"
           git push "https://atuin-bot:${ATUIN_BOT_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
+      - *save
