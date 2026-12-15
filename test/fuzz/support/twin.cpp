@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -200,6 +201,22 @@ enum class Orders : std::uint8_t {
   return Pick(fdp, others);
 }
 
+/// `bytes` as host-order UTF-16 that doesn't start with a byte order mark.
+///
+/// sqlite strips a leading mark of either order when it binds UTF-16 text and
+/// when it reads text over 4000 bytes from a rowid table, so the plain table
+/// would lose the mark or swap every unit after it.
+[[nodiscard]] auto Utf16(std::string bytes) -> std::string {
+  constexpr auto kReplacement =
+      std::bit_cast<std::array<char, sizeof(char16_t)>>(char16_t{0xfffd});
+  bytes.resize(bytes.size() & ~std::size_t{1});
+  if (bytes.starts_with("\xfe\xff") || bytes.starts_with("\xff\xfe")) {
+    std::ranges::copy(kReplacement, bytes.begin());
+  }
+
+  return bytes;
+}
+
 /// A value to write to a body column.
 [[nodiscard]] auto BodyValue(FuzzedDataProvider& fdp) -> Value {
   enum class Kind : std::uint8_t {
@@ -239,11 +256,8 @@ enum class Orders : std::uint8_t {
       return Real{Pick(fdp, kReals)};
     case Kind::kText:
       return Text{Bytes(fdp)};
-    case Kind::kText16: {
-      std::string bytes = Bytes(fdp);
-      bytes.resize(bytes.size() & ~std::size_t{1});
-      return Text16{std::move(bytes)};
-    }
+    case Kind::kText16:
+      return Text16{Utf16(Bytes(fdp))};
     case Kind::kBlob:
       return Blob{Bytes(fdp)};
   }
