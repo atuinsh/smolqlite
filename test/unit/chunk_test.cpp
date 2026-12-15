@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,6 +22,27 @@ constexpr std::size_t kHeaderBytes = 16;
 constexpr std::size_t kEncodingOffset = 4;
 
 }  // namespace
+
+TEST_CASE("Chunk::Find handles gaps and the full range of SQLite orders") {
+  constexpr auto kFirst = std::numeric_limits<std::int64_t>::min();
+  constexpr auto kLast = std::numeric_limits<std::int64_t>::max();
+  constexpr std::array kBytes = {std::byte{1}, std::byte{2}};
+  const std::array rows = {
+      smolqlite::Chunk::OrderedRow{.Order = kFirst, .Value = std::span{kBytes}},
+      smolqlite::Chunk::OrderedRow{
+          .Order = kFirst + 1,
+          .Value = std::span{kBytes}.first(1),
+      },
+      smolqlite::Chunk::OrderedRow{.Order = kLast, .Value = std::span{kBytes}},
+  };
+  const auto chunk = smolqlite::Chunk::Of(rows);
+
+  const auto row = chunk.Find(kFirst + 1);
+  CHECK((row && row->Bytes().size() == 1));
+  CHECK_FALSE(chunk.Find(kFirst + 2));
+  CHECK_FALSE(chunk.Find(kLast - 1));
+  CHECK(chunk.Find(kLast).has_value());
+}
 
 TEST_CASE("Chunk::Decode refuses a text encoding its format does not know") {
   const auto encoding = GENERATE(std::uint8_t{3}, std::uint8_t{255});
