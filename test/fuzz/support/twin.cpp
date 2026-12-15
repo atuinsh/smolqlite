@@ -1661,9 +1661,12 @@ auto Twin::NextInsert() -> Statement {
     values += ", ?";
   }
 
+  // Every body that the twin writes goes through fuzz_replace_bom, because
+  // sqlite reads large UTF-16 text that starts with a byte order mark back
+  // differently from how it was written.
   columns += ", {W}";
   for (std::size_t body = 0; body < schema_.Bodies.size(); ++body) {
-    values += ", ?";
+    values += ", fuzz_replace_bom(?)";
   }
 
   const int rows = fdp_.ConsumeIntegralInRange(0, 3) == 0
@@ -1711,11 +1714,12 @@ auto Twin::NextInsert() -> Statement {
   statement.Sql = std::format(
       "INSERT INTO {{t}}({}) VALUES ({}) ON CONFLICT({{g}}, {{o}}) {}", columns,
       values,
-      Pick(fdp_, std::array<std::string_view, 3>{
-                     "DO UPDATE SET {w} = excluded.{w}",
-                     "DO UPDATE SET {w} = excluded.{w} || {r}",
-                     "DO NOTHING",
-                 }));
+      Pick(fdp_,
+           std::array<std::string_view, 3>{
+               "DO UPDATE SET {w} = excluded.{w}",
+               "DO UPDATE SET {w} = fuzz_replace_bom(excluded.{w} || {r})",
+               "DO NOTHING",
+           }));
   statement.Body =
       fdp_.ConsumeIntegralInRange<std::size_t>(0, schema_.Bodies.size() - 1);
   return statement;
@@ -1755,8 +1759,8 @@ auto Twin::NextWrite() -> Statement {
   switch (Pick(fdp_, kKinds)) {
     case Kind::kUpdate:
       return {
-          .Sql = std::format("UPDATE {}{{t}} SET {{w}} = ?1 WHERE {{g}} = "
-                             "?2 AND {{o}} = ?3{}",
+          .Sql = std::format("UPDATE {}{{t}} SET {{w}} = fuzz_replace_bom(?1) "
+                             "WHERE {{g}} = ?2 AND {{o}} = ?3{}",
                              Conflict(fdp_), returning),
           .Params =
               {
@@ -1780,8 +1784,8 @@ auto Twin::NextWrite() -> Statement {
       });
       const std::string& expression = Pick(fdp_, expressions);
       return {
-          .Sql = std::format("UPDATE {{t}} SET {{w}} = {} WHERE {{g}} = ?2 "
-                             "AND {{o}} BETWEEN ?3 AND ?4{}",
+          .Sql = std::format("UPDATE {{t}} SET {{w}} = fuzz_replace_bom({}) "
+                             "WHERE {{g}} = ?2 AND {{o}} BETWEEN ?3 AND ?4{}",
                              expression, returning),
           .Params =
               {
