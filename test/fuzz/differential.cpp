@@ -34,7 +34,9 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
                                        std::size_t size) -> int {
   FuzzedDataProvider fdp{data, size};
   const Memfs memfs{fdp.ConsumeIntegral<std::uint64_t>()};
-  Twin twin{fdp, Schema::Generate(fdp, Hazards::kNone, Journal::kAny), {}};
+  Twin twin{fdp,
+            Schema::Generate(fdp, Hazards::kNone, Journal::kAny),
+            {.Alters = true}};
   auto db = twin.Connect();
   if (!twin.Create(*db) ||
       !twin.Fill(*db, fdp.ConsumeIntegralInRange(0, kMaxFill)) ||

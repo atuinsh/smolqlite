@@ -40,6 +40,13 @@ _HARNESSES = {
   for name, deps in _HARNESSES.items()
 ]
 
+cxx_test(
+  name = "soak_test",
+  srcs = ["soak.cpp"],
+  target_compatible_with = ["constraints//:fuzzer[none]"],
+  deps = [":support"],
+)
+
 [
   cxx_test(
     name = name + "_test",
