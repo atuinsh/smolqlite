@@ -63,7 +63,9 @@ inline constexpr DbConfigKey<bool> kEnableAttachWrite{
 inline constexpr DbConfigKey<bool> kEnableComments{
     SQLITE_DBCONFIG_ENABLE_COMMENTS,
 };
+#ifdef SQLITE_DBCONFIG_FP_DIGITS
 inline constexpr DbConfigKey<int> kFpDigits{SQLITE_DBCONFIG_FP_DIGITS};
+#endif
 
 }  // namespace db_config
 
