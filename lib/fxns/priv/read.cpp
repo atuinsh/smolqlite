@@ -170,7 +170,10 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
     return inlineColumn;
   }
 
-  const tables::Config::Ids ids{.Id = ConfigId{configId}, .Uid = uid};
+  const tables::Config::Ids ids{
+      .Id = ConfigId{configId},
+      .Uid = ConfigUid{uid},
+  };
   const auto db = ctx.Db();
   const auto row =
       HasAttachments(db)

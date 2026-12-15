@@ -93,14 +93,14 @@ auto Config::Options(ConfigId configId) const -> std::optional<std::string> {
       [](std::string_view text) -> std::string { return std::string{text}; });
 }
 
-auto Config::Uid(ConfigId configId) const -> std::optional<std::int64_t> {
+auto Config::Uid(ConfigId configId) const -> std::optional<ConfigUid> {
   auto uid = db_.Prepare(std::format(kUidSql, schema_.Quoted()));
   auto found = uid.Open(configId.Value());
   if (!found.Step()) {
     return std::nullopt;
   }
 
-  return found.Int(0);
+  return ConfigUid{found.Int(0)};
 }
 
 auto Config::Insert(std::string_view table, std::string_view column,
@@ -112,7 +112,10 @@ auto Config::Insert(std::string_view table, std::string_view column,
     return std::nullopt;
   }
 
-  return Ids{.Id = ConfigId{inserted.Int(0)}, .Uid = inserted.Int(1)};
+  return Ids{
+      .Id = ConfigId{inserted.Int(0)},
+      .Uid = ConfigUid{inserted.Int(1)},
+  };
 }
 
 void Config::Update(const Entry& entry) {

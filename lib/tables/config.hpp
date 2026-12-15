@@ -31,6 +31,22 @@ class ConfigId {
   std::int64_t value_;
 };
 
+class ConfigUid {
+ public:
+  [[nodiscard]] constexpr explicit ConfigUid(std::int64_t value) noexcept
+      : value_(value) {}
+
+  [[nodiscard]] constexpr auto Value() const noexcept -> std::int64_t {
+    return value_;
+  }
+
+  [[nodiscard]] friend constexpr auto operator==(ConfigUid, ConfigUid) noexcept
+      -> bool = default;
+
+ private:
+  std::int64_t value_;
+};
+
 }  // namespace smolqlite
 
 template <>
@@ -48,6 +64,13 @@ struct std::formatter<smolqlite::ConfigId> : std::formatter<std::int64_t> {
   }
 };
 
+template <>
+struct std::formatter<smolqlite::ConfigUid> : std::formatter<std::int64_t> {
+  constexpr auto format(smolqlite::ConfigUid configUid, auto& ctx) const {
+    return std::formatter<std::int64_t>::format(configUid.Value(), ctx);
+  }
+};
+
 namespace smolqlite::tables {
 
 class Config {
@@ -62,7 +85,7 @@ class Config {
 
   struct Ids {
     ConfigId Id;
-    std::int64_t Uid;
+    ConfigUid Uid;
 
     [[nodiscard]] auto operator==(const Ids& other) const -> bool = default;
   };
@@ -81,8 +104,7 @@ class Config {
   [[nodiscard]] auto Options(ConfigId configId) const
       -> std::optional<std::string>;
 
-  [[nodiscard]] auto Uid(ConfigId configId) const
-      -> std::optional<std::int64_t>;
+  [[nodiscard]] auto Uid(ConfigId configId) const -> std::optional<ConfigUid>;
 
   [[nodiscard]] auto Insert(std::string_view table, std::string_view column,
                             std::string_view inlineColumn,

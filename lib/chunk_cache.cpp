@@ -139,7 +139,7 @@ auto ChunkCache::Of(sqlextpp::Sqlite3 db, ConfigId configId)
   return cache;
 }
 
-auto ChunkCache::HasConfigUid(std::int64_t uid) -> bool {
+auto ChunkCache::HasConfigUid(ConfigUid uid) -> bool {
   if (config_uid_ != uid) {
     config_uid_ = config_.Uid(config_id_);
   }
