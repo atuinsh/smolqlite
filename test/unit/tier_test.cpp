@@ -18,3 +18,17 @@ TEST_CASE("Tier checks bounds before narrowing its inputs") {
   CHECK_THROWS_AS((Tier{kIdle, 4096, 0}), Tier::OutOfRange);
   CHECK_THROWS_AS((Tier{kIdle, 4096, 257}), Tier::OutOfRange);
 }
+
+TEST_CASE(
+    "Tier accepts different durations and preserves the minimum idle time") {
+  constexpr Tier kDays{std::chrono::days{1}, 4096, 1};
+  constexpr Tier kMicros{std::chrono::microseconds{1001}, 4096, 1};
+  constexpr Tier kFraction{std::chrono::duration<double>{1.5}, 4096, 1};
+  CHECK(kDays.IdleTime() == std::chrono::hours{24});
+  CHECK(kMicros.IdleTime() == std::chrono::milliseconds{2});
+  CHECK(kFraction.IdleTime() == std::chrono::milliseconds{1500});
+  CHECK_THROWS_AS((Tier{std::chrono::microseconds{-1}, 4096, 1}),
+                  Tier::OutOfRange);
+  CHECK_THROWS_AS((Tier{std::chrono::seconds::max(), 4096, 1}),
+                  Tier::OutOfRange);
+}

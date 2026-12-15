@@ -18,7 +18,6 @@
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tables/merged.hpp"
-#include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/select.hpp"
 
@@ -122,19 +121,6 @@ class PendingChunk {
 };
 
 }  // namespace
-
-InlinePacker::InlinePacker(tables::Merged merged, tables::Chunks chunks,
-                           tables::Dead dead, ChunkCache& cache,
-                           const Tier& tier, sqlextpp::TextEncoding encoding,
-                           std::chrono::steady_clock::time_point deadline)
-    : merged_(std::move(merged)),
-      chunks_(chunks),
-      dead_(dead),
-      cache_(cache),
-      chunk_size_bytes_(tier.ChunkSizeBytes()),
-      deadline_(deadline),
-      encoding_(encoding),
-      zstd_(tier.Level()) {}
 
 auto InlinePacker::PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass {
   return std::ranges::all_of(merged_.IdleGroups(counter),

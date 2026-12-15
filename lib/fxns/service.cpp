@@ -98,8 +98,7 @@ void Service::operator()(sqlextpp::Context& ctx,
   }
 
   const auto encoding = db.Encoding();
-  const auto now = std::chrono::floor<std::chrono::milliseconds>(
-      std::chrono::system_clock::now());
+  const auto now = std::chrono::system_clock::now();
 
   const sqlextpp::DbConfigOverrideScope triggers{
       db, sqlextpp::db_config::kEnableTrigger, false};

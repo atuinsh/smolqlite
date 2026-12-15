@@ -2,12 +2,14 @@
 #define SMOLQLITE_TIER_HPP
 
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <format>
 #include <ratio>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace smolqlite {
 
@@ -23,21 +25,19 @@ class Tier {
   struct OutOfRange final : std::out_of_range {
     Field Which;
 
-    OutOfRange(Field field, std::uint64_t value, std::uint64_t min,
-               std::uint64_t max)
+    template <typename Rep>
+    OutOfRange(Field field, Rep value, std::uint64_t min, std::uint64_t max)
         : std::out_of_range(std::format("expected between {} and {}, got {}",
                                         min, max, value)),
           Which(field) {}
   };
 
   // Chunk sizes and levels have disjoint ranges, so a swap always throws.
-  constexpr Tier(std::chrono::duration<std::uint64_t, std::milli> idleTime,
+  template <typename Rep, typename Period>
+  constexpr Tier(std::chrono::duration<Rep, Period> idleTime,
                  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-                 std::uint64_t chunkSizeBytes, std::uint64_t level) {
-    if (idleTime.count() > std::chrono::milliseconds::max().count()) {
-      throw OutOfRange{Field::kIdleTime, idleTime.count(), 0,
-                       std::chrono::milliseconds::max().count()};
-    }
+                 std::uint64_t chunkSizeBytes, std::uint64_t level)
+      : idle_time_(CheckedIdleTime(idleTime)) {
     if (chunkSizeBytes < kMinSizeBytes || chunkSizeBytes > kMaxSizeBytes) {
       throw OutOfRange{Field::kChunkSizeBytes, chunkSizeBytes, kMinSizeBytes,
                        kMaxSizeBytes};
@@ -46,7 +46,6 @@ class Tier {
       throw OutOfRange{Field::kLevel, level, kMinLevel, kMaxLevel};
     }
 
-    idle_time_ = std::chrono::milliseconds{idleTime};
     chunk_size_bytes_ = static_cast<std::size_t>(chunkSizeBytes);
     level_ = static_cast<std::int8_t>(level);
   }
@@ -69,6 +68,32 @@ class Tier {
       -> bool = default;
 
  private:
+  template <typename Rep, typename Period>
+  [[nodiscard]] static constexpr auto CheckedIdleTime(
+      std::chrono::duration<Rep, Period> idleTime)
+      -> std::chrono::milliseconds {
+    constexpr auto kMax = std::chrono::milliseconds::max().count();
+    constexpr auto kScale = std::ratio_divide<Period, std::milli>{};
+    if constexpr (std::integral<Rep> && kScale.den == 1) {
+      // Check in the caller's units before multiplying by milliseconds per tick.
+      constexpr auto kLimit = kMax / kScale.num;
+      if (idleTime.count() < 0 || std::cmp_greater(idleTime.count(), kLimit)) {
+        throw OutOfRange{Field::kIdleTime, idleTime.count(), 0, kLimit};
+      }
+      return std::chrono::milliseconds{idleTime};
+    } else {
+      // Round up so packing never starts before the requested minimum.
+      const std::chrono::duration<double, std::milli> millis = idleTime;
+      if (millis.count() >= 0 && millis.count() < static_cast<double>(kMax)) {
+        if constexpr (kScale.num == 1 && std::integral<Rep>) {
+          return std::chrono::ceil<std::chrono::milliseconds>(idleTime);
+        }
+        return std::chrono::ceil<std::chrono::milliseconds>(millis);
+      }
+      throw OutOfRange{Field::kIdleTime, millis.count(), 0, kMax};
+    }
+  }
+
   std::chrono::milliseconds idle_time_;
   std::size_t chunk_size_bytes_;
   std::int8_t level_;

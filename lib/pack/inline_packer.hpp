@@ -5,12 +5,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tables/merged.hpp"
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 
 namespace sqlextpp {
@@ -20,7 +22,6 @@ enum class TextEncoding : std::uint8_t;
 namespace smolqlite {
 
 class ChunkCache;
-class Tier;
 
 }  // namespace smolqlite
 
@@ -30,10 +31,20 @@ class InlinePacker {
  public:
   enum class Pass : std::uint8_t { kFinished, kOutOfTime };
 
-  InlinePacker(tables::Merged merged, tables::Chunks chunks, tables::Dead dead,
-               ChunkCache& cache, const Tier& tier,
-               sqlextpp::TextEncoding encoding,
-               std::chrono::steady_clock::time_point deadline);
+  template <typename Duration>
+  InlinePacker(
+      tables::Merged merged, tables::Chunks chunks, tables::Dead dead,
+      ChunkCache& cache, const Tier& tier, sqlextpp::TextEncoding encoding,
+      std::chrono::time_point<std::chrono::steady_clock, Duration> deadline)
+      : merged_(std::move(merged)),
+        chunks_(chunks),
+        dead_(dead),
+        cache_(cache),
+        chunk_size_bytes_(tier.ChunkSizeBytes()),
+        deadline_(
+            std::chrono::ceil<std::chrono::steady_clock::duration>(deadline)),
+        encoding_(encoding),
+        zstd_(tier.Level()) {}
 
   [[nodiscard]] auto PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass;
 
