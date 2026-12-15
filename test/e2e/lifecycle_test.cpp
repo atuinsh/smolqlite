@@ -7,6 +7,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
@@ -458,4 +459,31 @@ TEST_CASE("smolqlite_service restores a renamed table after a rebuild") {
   CHECK(db.Eval(kObjects) == objects);
   CHECK(db.Eval("(SELECT body_inline FROM t)") == "X''");
   CHECK(db.Eval(std::format("(SELECT body = {} FROM t)", kPacked)) == "1");
+}
+
+TEST_CASE("smolqlite_service packs merged tables that swapped names") {
+  const smolqlite::sqlutils::Db db;
+  for (const auto* const table : {"t", "u"}) {
+    db.CreateTable(table);
+    db.Merge(table, {kPackAll});
+  }
+  db.Exec(
+      "ALTER TABLE t RENAME TO swap; ALTER TABLE u RENAME TO t; "
+      "ALTER TABLE swap RENAME TO u");
+  for (const auto* const table : {"t", "u"}) {
+    db.Exec(std::format("INSERT INTO {0} (grp, ord, body_inline) "
+                        "VALUES ('g', 1, printf('%.64c', '{0}'))",
+                        table)
+                .c_str());
+  }
+
+  db.Service();
+  CHECK(db.Eval("(SELECT group_concat(id || ' ' || tbl, ', ' ORDER BY id) "
+                "FROM _smolqlite_config)") == "'1 u, 2 t'");
+  for (const auto* const table : {"t", "u"}) {
+    CAPTURE(table);
+    CHECK(db.Eval(std::format("(SELECT body_inline FROM {})", table)) == "X''");
+    CHECK(db.Eval(std::format("(SELECT substr(body, 1, 1) FROM {})", table)) ==
+          std::format("'{}'", table));
+  }
 }

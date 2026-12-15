@@ -22,8 +22,7 @@ CREATE TABLE IF NOT EXISTS main._smolqlite_config(
   col TEXT NOT NULL COLLATE NOCASE,
   inl TEXT NOT NULL,
   options TEXT NOT NULL,
-  format INTEGER NOT NULL,
-  UNIQUE (tbl, col)))";
+  format INTEGER NOT NULL))";
 
 constexpr std::string_view kExistsSql =
     "SELECT 1 FROM main.sqlite_schema "
