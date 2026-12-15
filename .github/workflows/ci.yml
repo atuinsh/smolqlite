@@ -365,7 +365,13 @@ jobs:
           if git diff --cached --quiet; then
             exit 0
           fi
+          remote="https://atuin-bot:${ATUIN_BOT_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          main=$(git ls-remote "$remote" refs/heads/main | cut -f1)
+          if [ "$main" != "$GITHUB_SHA" ]; then
+            echo "::notice::main is at $main, past $GITHUB_SHA; skipping this run's chart update"
+            exit 0
+          fi
           git -c user.name=atuin-bot -c user.email=engineering@atuin.sh \
             commit -m "docs: update the benchmark charts"
-          git push "https://atuin-bot:${ATUIN_BOT_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
+          git push "$remote" HEAD:main
       - *save
