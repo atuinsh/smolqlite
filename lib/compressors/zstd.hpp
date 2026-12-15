@@ -35,6 +35,7 @@ struct ZstdCompressor {
   [[nodiscard]] auto CompressBound(std::size_t size) const -> std::size_t;
   [[nodiscard]] auto Compress(std::span<const std::byte> src,
                               std::span<std::byte> dst) -> std::span<std::byte>;
+
   [[nodiscard]] auto DecompressedSize(std::span<const std::byte> src) const
       -> std::size_t;
   [[nodiscard]] auto Decompress(std::span<const std::byte> src,
@@ -51,6 +52,7 @@ struct ZstdCompressor {
 
   std::unique_ptr<ZSTD_CCtx_s, Free> cctx_;
   std::unique_ptr<ZSTD_DCtx_s, Free> dctx_;
+
   DictionaryLoader load_;
   std::unique_ptr<ZSTD_DDict_s, Free> ddict_;
 };

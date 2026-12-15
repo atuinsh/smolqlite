@@ -84,11 +84,13 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
     std::ranges::for_each(
         model | std::views::values,
         [&](const Stored& stored) -> void { trainer.Add(stored.Bytes); });
+
     dictionary = trainer.Train(kDictionaryBytes);
     if (dictionary) {
       zstd.CompressWith(*dictionary);
     }
   }
+
   smolqlite::ByteBuffer encoded;
   try {
     encoded = smolqlite::Chunk::Of(rows).Encode(zstd);
@@ -103,6 +105,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
 
   smolqlite::ZstdCompressor reader{[&] -> auto { return dictionary; }};
   const auto chunk = smolqlite::Chunk::Decode(encoded, reader);
+
   for (const auto& [order, stored] : model) {
     const auto row = chunk.Find(order);
     if (!row ||

@@ -23,8 +23,10 @@ void ChunkWriter::Write(const sqlextpp::AnyValue& group,
       using_dictionary_ = true;
     }
   }
+
   auto chunk = builder.Build();
   const auto data = chunk.Encode(zstd_);
+
   const auto chunk_id = pass_.Chunks.Insert({
       .Group = group,
       .Orders = builder.Orders(),
@@ -32,6 +34,7 @@ void ChunkWriter::Write(const sqlextpp::AnyValue& group,
       .IdleSince = builder.IdleSince(),
       .Data = data,
   });
+
   pass_.Cache.Remember(chunk_id, std::move(chunk));
   pass_.Dictionary.Wrote(pass_.Chunks, data.size());
 }

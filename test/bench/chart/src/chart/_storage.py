@@ -95,6 +95,7 @@ def _series(dataset: _RawDataset) -> tuple[Series, ...]:
 def _row(dataset: _RawDataset) -> Row:
     plain = _vacuumed_bytes(dataset, "plain")
     name = dataset["name"]
+
     return Row(
         label="Transcripts (16/group)"
         if name == "transcripts_16_per_group"
@@ -124,11 +125,14 @@ def storage_chart(report: Path) -> Chart:
     if not datasets:
         msg = f"the storage report {report} has no datasets"
         raise ChartError(msg)
+
     series = _series(datasets[0])
     if any(_series(dataset) != series for dataset in datasets[1:]):
         msg = "the storage report uses different tiers across datasets"
         raise ChartError(msg)
+
     rows = tuple(map(_row, datasets))
+
     return Chart(
         title="Database size, relative to plain SQLite",
         subtitle="File size after VACUUM. Lower is better.",

@@ -118,6 +118,7 @@ def crud_chart(dumps: Path) -> Chart:
         Row(label=operation.label, bars=(_bar(_ratio(counts, operation, dumps)),))
         for operation in _OPERATIONS
     )
+
     return Chart(
         title="Instructions per operation, relative to plain SQLite",
         subtitle=(

@@ -17,6 +17,7 @@ class ZstdDictionary {
   explicit ZstdDictionary(ByteBuffer bytes);
 
   [[nodiscard]] auto Id() const noexcept -> std::uint32_t { return id_; }
+
   [[nodiscard]] auto Bytes() const noexcept -> std::span<const std::byte> {
     return bytes_;
   }
@@ -30,6 +31,7 @@ class ZstdDictionary {
 class ZstdTrainer {
  public:
   void Add(std::span<const std::byte> sample);
+
   [[nodiscard]] auto Train(std::size_t maxBytes) const
       -> std::optional<ZstdDictionary>;
 

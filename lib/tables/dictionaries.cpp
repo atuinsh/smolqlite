@@ -57,12 +57,14 @@ auto Dictionaries::Load() const -> std::optional<ZstdDictionary> {
   if (dictionary.Id() != row.Int(0)) {
     throw ZstdError{std::format("dictionary id mismatch in {}", name)};
   }
+
   return dictionary;
 }
 
 void Dictionaries::Insert(const ZstdDictionary& dictionary) {
   const auto name = Name();
   db_.Exec(std::format(kCreateSql, name).c_str());
+
   auto insert = db_.Prepare(std::format(kInsertSql, name));
   const auto bytes = dictionary.Bytes();
   insert.Open(std::int64_t{dictionary.Id()}, bytes).Exec();

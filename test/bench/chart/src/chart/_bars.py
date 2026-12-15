@@ -254,15 +254,19 @@ def _frame(chart: Chart) -> _Frame:
     bars = [bar for row in chart.rows for bar in row.bars]
     values = [chart.reference, *(bar.value for bar in bars)]
     axis = _log_axis(values, chart.reference) if chart.scale is Scale.LOG else _linear_axis(values)
+
     labels = [row.label for row in chart.rows] + [row.sublabel or "" for row in chart.rows]
     legend_height = _LEGEND_GAP if len(chart.series) > 1 else 0
     if legend_height and any(series.detail for series in chart.series):
         legend_height += _LINE_HEIGHT
+
     group_height = len(chart.series) * _BAR_HEIGHT + (len(chart.series) - 1) * _BAR_GAP
     plot_top = _SUBTITLE_Y + legend_height + _REFERENCE_LABEL_GAP + _PLOT_TOP_GAP
+
     # Keep the scale wide enough for comparisons, and extend the canvas for long labels.
     plot_right = _MIN_WIDTH - _PLOT_RIGHT_PAD
     label_width = max(len(bar.label) for bar in bars) * _LABEL_CHAR_WIDTH + _VALUE_GAP
+
     return _Frame(
         width=max(_MIN_WIDTH, plot_right + label_width),
         legend_height=legend_height,
@@ -330,11 +334,13 @@ def _names(row: Row, middle: float) -> Iterator[str]:
 def _group(chart: Chart, frame: _Frame, theme: Theme, index: int, row: Row) -> Iterator[str]:
     top = frame.plot_top + _GROUP_GAP / 2 + index * (frame.group_height + _GROUP_GAP)
     yield from _names(row, top + frame.group_height / 2)
+
     start = frame.x_of(frame.axis.origin)
     for position, (series, bar) in enumerate(zip(chart.series, row.bars, strict=True)):
         y = top + position * (_BAR_HEIGHT + _BAR_GAP)
         end = frame.x_of(bar.value)
         yield _bar(start, end, y, theme.hues[series.hue])
+
         value_y = y + _BAR_HEIGHT / 2 + _TEXT_HALF_HEIGHT
         if end >= start:
             yield _text(end + _VALUE_GAP, value_y, bar.label)

@@ -127,10 +127,12 @@ auto Chunks::Newest() const -> sqlextpp::Select<std::span<const std::byte>> {
 auto Chunks::StoredBytesUpTo(std::size_t limit) const -> std::size_t {
   auto stored = db_.Prepare(std::format(kStoredBytesSql, Name()));
   std::size_t total = 0;
+
   const auto count = [&](const sqlextpp::Cursor& row) -> bool {
     total += std::min(limit - total, static_cast<std::size_t>(row.Int(0)));
     return total < limit;
   };
+
   static_cast<void>(std::ranges::all_of(stored.Open(), count));
   return total;
 }
@@ -184,6 +186,7 @@ auto Chunks::Sources(const sqlextpp::AnyValue& group) const
     kIdleSince,
     kStoredBytes,
   };
+
   auto sources = db_.Prepare(std::format(kSourcesSql, Name()));
   return sources.Open(group) |
          std::views::transform([](const sqlextpp::Cursor& row) -> Source {

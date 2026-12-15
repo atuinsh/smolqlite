@@ -90,9 +90,11 @@ auto ZstdCompressor::Decompress(std::span<const std::byte> src,
       }
     }
   }
+
   if (!ddict_ || ZSTD_getDictID_fromDDict(ddict_.get()) != dictionary_id) {
     throw ZstdError{std::format("missing zstd dictionary {}", dictionary_id)};
   }
+
   return dst.first(
       Check(ZSTD_decompress_usingDDict(dctx_.get(), dst.data(), dst.size(),
                                        src.data(), src.size(), ddict_.get())));

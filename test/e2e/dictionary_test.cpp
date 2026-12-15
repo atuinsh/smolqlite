@@ -15,7 +15,9 @@ using smolqlite::sqlutils::Db;
 
 constexpr Db::Tier kFresh{std::chrono::milliseconds{0}, 8192, 1};
 constexpr Db::Tier kCold{std::chrono::days{1}, 64UZ * 1024, 9};
+
 constexpr int kTrainingGroups = 100;
+
 constexpr std::string_view kDictionaryCount =
     "SELECT count(*) FROM sqlite_schema WHERE name = "
     "'_smolqlite_1_dictionaries'";
@@ -51,17 +53,21 @@ void CreateTables(const Db& db) {
 TEST_CASE("promotion reads mixed frames and reuses the column dictionary") {
   const Db writer{"file:/dictionary_test?vfs=memdb"};
   CreateTables(writer);
+
   InsertGroups(writer, 0, kTrainingGroups);
   writer.Service();
+
   REQUIRE(writer.Int("SELECT count(*) FROM _smolqlite_1_dictionaries") == 1);
   const auto dictionary_id =
       writer.Int("SELECT id FROM _smolqlite_1_dictionaries");
+
   const Db reader{"file:/dictionary_test?vfs=memdb"};
   CHECK(reader.Mismatches("plain", "merged") == std::nullopt);
 
   InsertGroups(writer, kTrainingGroups, 1);
   writer.Service();
   CHECK(reader.Mismatches("plain", "merged") == std::nullopt);
+
   Promote(writer);
   CHECK(writer.Int("SELECT count(*) FROM _smolqlite_1_chunks WHERE tier = 1") ==
         kTrainingGroups + 1);
@@ -79,6 +85,7 @@ TEST_CASE("promotion reads mixed frames and reuses the column dictionary") {
 TEST_CASE("dictionary failures leave ordinary frames readable") {
   const Db db;
   CreateTables(db);
+
   InsertGroups(db, 0, kTrainingGroups);
   db.Service();
   REQUIRE(db.Mismatches("plain", "merged") == std::nullopt);
@@ -86,14 +93,17 @@ TEST_CASE("dictionary failures leave ordinary frames readable") {
   SECTION("a missing table") {
     db.Exec("DROP TABLE _smolqlite_1_dictionaries");
   }
+
   SECTION("a mismatched dictionary id") {
     db.Exec("UPDATE _smolqlite_1_dictionaries SET id = id + 1");
   }
+
   SECTION("a dictionary row without data") {
     db.Exec(R"(
       ALTER TABLE _smolqlite_1_dictionaries RENAME TO damaged;
       CREATE TABLE _smolqlite_1_dictionaries AS SELECT id, NULL AS data FROM damaged)");
   }
+
   SECTION("a malformed dictionary") {
     db.Exec("UPDATE _smolqlite_1_dictionaries SET data = x'00'");
   }
@@ -103,6 +113,7 @@ TEST_CASE("dictionary failures leave ordinary frames readable") {
   CHECK_THROWS_WITH(
       db.Eval("(SELECT body FROM merged WHERE grp = 99 AND ord = 1)"),
       Catch::Matchers::ContainsSubstring("dictionary"));
+
   CHECK_THROWS_WITH(Promote(db),
                     Catch::Matchers::ContainsSubstring("dictionary"));
   CHECK(db.Int("SELECT count(*) FROM _smolqlite_1_chunks WHERE tier = 1") == 0);
@@ -111,12 +122,14 @@ TEST_CASE("dictionary failures leave ordinary frames readable") {
 TEST_CASE("rewriting a small column does not count the same bytes twice") {
   const Db db;
   CreateTables(db);
+
   constexpr int kSmallGroups = 40;
   InsertGroups(db, 0, kSmallGroups);
   db.Service();
   REQUIRE(db.Int("SELECT sum(length(data)) FROM _smolqlite_1_chunks") >
           512 * 1024);
   CHECK(db.Int(kDictionaryCount) == 0);
+
   Promote(db);
   CHECK(db.Int(kDictionaryCount) == 0);
   CHECK(db.Mismatches("plain", "merged") == std::nullopt);
@@ -131,9 +144,11 @@ TEST_CASE("flushing midway through a source counts only surviving bytes") {
   const Db db;
   db.CreateTable("plain");
   db.CreateTable("merged");
+
   constexpr Db::Tier kWarm{std::chrono::milliseconds{0}, 512UZ * 1024, 1};
   constexpr Db::Tier kCool{std::chrono::days{1}, 640UZ * 1024, 3};
   db.Merge("merged", {kWarm, kCool});
+
   // The 920 KiB group packs as 300 | 300 + 160 | 160 and promotes to
   // 300 + 300 | 160 + 160. The first flush splits the middle source.
   db.Exec(R"(
@@ -144,6 +159,7 @@ TEST_CASE("flushing midway through a source counts only surviving bytes") {
   db.Service();
   REQUIRE(db.Int("SELECT count(*) FROM _smolqlite_1_chunks") == 3);
   REQUIRE(db.Int(kDictionaryCount) == 0);
+
   Promote(db);
   CHECK(db.Int("SELECT count(*) FROM _smolqlite_1_chunks WHERE tier = 1") == 2);
   CHECK(db.Int(kDictionaryCount) == 0);
@@ -155,11 +171,13 @@ TEST_CASE("a single large chunk supplies multiple training samples") {
   db.CreateTable("plain");
   db.CreateTable("merged");
   db.Merge("merged", {kFresh});
+
   db.Exec(R"(
     INSERT INTO plain VALUES(0, 0, randomblob(5 * 1024 * 1024));
     INSERT INTO merged (grp, ord, body_inline) SELECT * FROM plain)");
   db.Service();
   REQUIRE(db.Int(kDictionaryCount) == 1);
+
   InsertGroups(db, 1, 1);
   db.Service();
   CHECK(db.Mismatches("plain", "merged") == std::nullopt);
@@ -169,13 +187,16 @@ TEST_CASE("training and the frames that depend on it roll back together") {
   const Db db;
   CreateTables(db);
   InsertGroups(db, 0, kTrainingGroups);
+
   db.Exec("SAVEPOINT before_training");
   db.Service();
   REQUIRE(db.Int(kDictionaryCount) == 1);
   CHECK(db.Mismatches("plain", "merged") == std::nullopt);
+
   db.Exec("ROLLBACK TO before_training");
   CHECK(db.Int(kDictionaryCount) == 0);
   CHECK(db.Int("SELECT count(*) FROM _smolqlite_1_chunks") == 0);
+
   db.Exec("RELEASE before_training");
   db.Service();
   CHECK(db.Int(kDictionaryCount) == 1);
