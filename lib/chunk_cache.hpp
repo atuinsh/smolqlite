@@ -21,15 +21,29 @@
 namespace smolqlite {
 
 class ChunkCache {
+  struct Caches;
+
  public:
+  class PassScope {
+   public:
+    [[nodiscard]] explicit PassScope(sqlextpp::Sqlite3 db);
+
+    PassScope(const PassScope&) = delete;
+    PassScope(PassScope&&) = delete;
+    auto operator=(const PassScope&) -> PassScope& = delete;
+    auto operator=(PassScope&&) -> PassScope& = delete;
+
+    ~PassScope();
+
+   private:
+    sqlextpp::Sqlite3 db_;
+    Caches& caches_;
+  };
+
   [[nodiscard]] ChunkCache(sqlextpp::Sqlite3 db, std::int64_t configId);
 
   [[nodiscard]] static auto Of(sqlextpp::Sqlite3 db, std::int64_t configId)
       -> std::optional<ChunkCache&>;
-
-  static void BeginPass(sqlextpp::Sqlite3 db);
-
-  static void EndPass(sqlextpp::Sqlite3 db);
 
   [[nodiscard]] auto Find(const sqlextpp::AnyValue& group, std::int64_t ord)
       -> std::optional<Chunk::Row>;
@@ -82,8 +96,6 @@ class ChunkCache {
 
   [[nodiscard]] ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
                            std::int64_t configId);
-
-  static void Invalidate(sqlextpp::Sqlite3 db, bool rollbackCanChangeChunks);
 
   void Refresh();
 

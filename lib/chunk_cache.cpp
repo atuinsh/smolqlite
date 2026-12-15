@@ -31,11 +31,6 @@ namespace {
 
 constexpr auto kChunkCaches = "smolqlite_chunk_caches";
 
-struct ChunkCaches {
-  std::unordered_map<std::int64_t, ChunkCache> ByConfig;
-  bool RollbackCanChangeChunks = false;
-};
-
 [[nodiscard]] auto CacheSizeBytes(sqlextpp::Sqlite3 db, std::int64_t configId)
     -> std::size_t {
   return tables::Config{db}
@@ -88,21 +83,34 @@ ChunkCache::ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
       decoded_(budgetBytes),
       verified_(budgetBytes) {}
 
-void ChunkCache::Invalidate(sqlextpp::Sqlite3 db,
-                            bool rollbackCanChangeChunks) {
-  auto& caches = db.ClientData().TryEmplace<ChunkCaches>(kChunkCaches).first;
-  for (auto& cache : caches.ByConfig | std::views::values) {
-    cache.Clear();
-  }
+struct ChunkCache::Caches {
+  std::unordered_map<std::int64_t, ChunkCache> ByConfig;
+  bool RollbackCanChangeChunks = false;
 
-  caches.RollbackCanChangeChunks = rollbackCanChangeChunks;
+  void Clear() noexcept {
+    for (auto& cache : ByConfig | std::views::values) {
+      cache.Clear();
+    }
+  }
+};
+
+ChunkCache::PassScope::PassScope(sqlextpp::Sqlite3 db)
+    : db_(db), caches_(db.ClientData().TryEmplace<Caches>(kChunkCaches).first) {
+  caches_.Clear();
+  caches_.RollbackCanChangeChunks = false;
+}
+
+ChunkCache::PassScope::~PassScope() {
+  caches_.Clear();
+  caches_.RollbackCanChangeChunks = !db_.IsAutocommit();
 }
 
 auto ChunkCache::Of(sqlextpp::Sqlite3 db, std::int64_t configId)
     -> std::optional<ChunkCache&> {
-  auto& caches = db.ClientData().TryEmplace<ChunkCaches>(kChunkCaches).first;
+  auto& caches = db.ClientData().TryEmplace<Caches>(kChunkCaches).first;
   if (caches.RollbackCanChangeChunks && db.IsAutocommit()) {
-    Invalidate(db, false);
+    caches.Clear();
+    caches.RollbackCanChangeChunks = false;
   }
 
   if (!caches.ByConfig.contains(configId) &&
@@ -114,14 +122,6 @@ auto ChunkCache::Of(sqlextpp::Sqlite3 db, std::int64_t configId)
       caches.ByConfig.try_emplace(configId, db, configId).first->second;
   cache.rollback_can_change_chunks_ = caches.RollbackCanChangeChunks;
   return cache;
-}
-
-void ChunkCache::BeginPass(sqlextpp::Sqlite3 db) {
-  Invalidate(db, false);
-}
-
-void ChunkCache::EndPass(sqlextpp::Sqlite3 db) {
-  Invalidate(db, !db.IsAutocommit());
 }
 
 auto ChunkCache::Find(const sqlextpp::AnyValue& group, std::int64_t ord)
