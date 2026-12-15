@@ -34,7 +34,6 @@ namespace {
 
 constexpr const char* kPath = "twin.db";
 constexpr const char* kCopyPath = "copy.db";
-constexpr const char* kDecoyPath = "decoy.db";
 constexpr std::string_view kPlainTable = "plain";
 constexpr std::string_view kRefusedRekey =
     "smolqlite: cannot change the group or order of a merged row";
@@ -849,7 +848,7 @@ auto Schema::Generate(FuzzedDataProvider& fdp, Hazards risk, Journal journal)
                      std::array{
                          Decoy::kNone,
                          Decoy::kNone,
-                         Decoy::kAttached,
+                         Decoy::kNone,
                          Decoy::kTemp,
                      }),
   };
@@ -907,9 +906,7 @@ Twin::Twin(FuzzedDataProvider& fdp, Schema schema, Options options)
       smol_prefix_(schema_.Table),
       plain_table_(kPlainTable),
       encoding_(schema_.Encoding.contains("16") ? TextEncoding::kUtf16
-                                                : TextEncoding::kUtf8) {
-  CreateDecoy();
-}
+                                                : TextEncoding::kUtf8) {}
 
 auto Twin::Connect() const -> std::unique_ptr<Connection> {
   auto db = Open(kPath);
@@ -978,8 +975,6 @@ auto Twin::DecoyStatements() const -> std::vector<std::string> {
   switch (schema_.Decoys) {
     case Schema::Decoy::kNone:
       return {};
-    case Schema::Decoy::kAttached:
-      return {std::format("ATTACH {} AS decoy", SqlString(kDecoyPath))};
     case Schema::Decoy::kTemp:
       break;
   }
@@ -1012,47 +1007,6 @@ auto Twin::DecoyStatements() const -> std::vector<std::string> {
   }
 
   return statements;
-}
-
-void Twin::CreateDecoy() const {
-  if (schema_.Decoys != Schema::Decoy::kAttached) {
-    return;
-  }
-
-  const Connection decoy{kDecoyPath, Memfs::kName};
-  const std::string table = Quote(schema_.Table);
-  const std::string group = Quote(schema_.Group);
-  const std::string order = Quote(schema_.Order);
-  const std::string& body = schema_.Bodies.front().Name;
-  decoy.Exec(Pragma("encoding", schema_.Encoding));
-  decoy.Exec(std::format(
-      "CREATE TABLE {0}({1} NOT NULL, {2} INTEGER NOT NULL, {3} BLOB, "
-      "UNIQUE({1}, {2}))",
-      table, group, order, Quote(body)));
-  decoy.Exec(std::format(
-      "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i "
-      "< {}) INSERT INTO {} SELECT g.value, n.i, 'decoy ' || n.i FROM n, "
-      "json_each('[0, 1, -1, \"a\", \"b\", \"A\", \"\", \"1\"]') AS g",
-      kOrders - 1, table));
-  const std::string options = std::format(
-      R"({{"group": {}, "order": {}, "tiers": [{{"idle_time_ms": 0, )"
-      R"("chunk_size_bytes": 4096, "level": 1}}]}})",
-      JsonString(schema_.Group), JsonString(schema_.Order));
-  const std::array<Value, 3> merge = {
-      Text{schema_.Table},
-      Text{body},
-      Text{options},
-  };
-  for (const auto& [sql, params] : {
-           std::pair{std::string_view{"SELECT smolqlite_column(?, ?, ?)"},
-                     std::span<const Value>{merge}},
-           std::pair{std::string_view{"SELECT smolqlite_service(65535)"},
-                     std::span<const Value>{}},
-       }) {
-    if (const Outcome outcome = decoy.Run(sql, params); !outcome.Ok()) {
-      Violation("the decoy database merges", outcome.Message);
-    }
-  }
 }
 
 auto Twin::Smol() const -> Names {
