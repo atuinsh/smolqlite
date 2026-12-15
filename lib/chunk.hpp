@@ -65,6 +65,10 @@ struct Chunk {
   template <Compressor C>
   [[nodiscard]] auto Encode(C& compressor) const -> ByteBuffer;
 
+  template <Compressor C>
+  [[nodiscard]] static auto Decompress(std::span<const std::byte> stored,
+                                       C& compressor) -> ByteBuffer;
+
   [[nodiscard]] static constexpr auto DecodedBytes(
       std::size_t rowCount, std::size_t valueBytes) noexcept -> std::size_t {
     return Header::kBytes + (rowCount * Entry::kBytes) + valueBytes;
@@ -159,10 +163,6 @@ struct Chunk {
   [[nodiscard]] static auto Frame(std::span<const std::byte> stored)
       -> std::span<const std::byte>;
 
-  template <Compressor C>
-  [[nodiscard]] static auto Decompress(std::span<const std::byte> frame,
-                                       C& compressor) -> ByteBuffer;
-
   // TODO(markovejnovic): This method sucks. In general I don't think we should
   //                      be decoding from a span of rows into a new vector,
   //                      which we'll end up compressing one more time into yet
@@ -212,7 +212,7 @@ struct UnencodableChunk final : public sqlextpp::exception::Base {
 
 template <Compressor C>
 auto Chunk::Decode(std::span<const std::byte> stored, C& compressor) -> Chunk {
-  auto decoded = Decompress(Frame(stored), compressor);
+  auto decoded = Decompress(stored, compressor);
   const Header header{decoded};
   return Chunk{std::move(decoded), header};
 }
@@ -228,8 +228,9 @@ auto Chunk::Encode(C& compressor) const -> ByteBuffer {
 }
 
 template <Compressor C>
-auto Chunk::Decompress(std::span<const std::byte> frame, C& compressor)
+auto Chunk::Decompress(std::span<const std::byte> stored, C& compressor)
     -> ByteBuffer {
+  const auto frame = Frame(stored);
   try {
     const std::size_t size = compressor.DecompressedSize(frame);
     if (size > kMaxDecodedBytes) {

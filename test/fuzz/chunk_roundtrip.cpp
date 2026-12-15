@@ -7,6 +7,7 @@
 #include <format>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,6 +19,7 @@
 #include "smolqlite/buffer.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/compressors/zstd.hpp"
+#include "smolqlite/compressors/zstd_dictionary.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
 #include "sqlextpp/sql3/string.hpp"
 
@@ -26,6 +28,7 @@ namespace {
 constexpr int kMaxRows = 64;
 constexpr std::size_t kMaxRowBytes = 512;
 constexpr int kMaxLevel = 22;
+constexpr std::size_t kDictionaryBytes = 4096;
 
 struct Stored {
   bool IsText;
@@ -75,6 +78,17 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
   }
 
   smolqlite::ZstdCompressor zstd{fdp.ConsumeIntegralInRange(1, kMaxLevel)};
+  std::optional<smolqlite::ZstdDictionary> dictionary;
+  if (fdp.ConsumeBool()) {
+    smolqlite::ZstdTrainer trainer;
+    std::ranges::for_each(
+        model | std::views::values,
+        [&](const Stored& stored) -> void { trainer.Add(stored.Bytes); });
+    dictionary = trainer.Train(kDictionaryBytes);
+    if (dictionary) {
+      zstd.CompressWith(*dictionary);
+    }
+  }
   smolqlite::ByteBuffer encoded;
   try {
     encoded = smolqlite::Chunk::Of(rows).Encode(zstd);
@@ -87,7 +101,8 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
     return 0;
   }
 
-  const auto chunk = smolqlite::Chunk::Decode(encoded, zstd);
+  smolqlite::ZstdCompressor reader{[&] -> auto { return dictionary; }};
+  const auto chunk = smolqlite::Chunk::Decode(encoded, reader);
   for (const auto& [order, stored] : model) {
     const auto row = chunk.Find(order);
     if (!row ||

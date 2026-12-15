@@ -5,6 +5,7 @@
 #include <compare>
 #include <cstdint>
 
+#include "column_dictionary.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tables/merged.hpp"
@@ -24,6 +25,7 @@ struct ColumnPass {
   tables::Merged Merged;
   tables::Chunks Chunks;
   tables::Dead Dead;
+  ColumnDictionary Dictionary;
   ChunkCache& Cache;
   sqlextpp::TextEncoding Encoding;
   std::chrono::steady_clock::time_point Deadline;

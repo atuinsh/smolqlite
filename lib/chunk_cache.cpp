@@ -81,7 +81,8 @@ ChunkCache::ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
       seen_writes_(SeenWrites::Of(db)),
       extents_(budgetBytes),
       decoded_(budgetBytes),
-      verified_(budgetBytes) {}
+      verified_(budgetBytes),
+      zstd_(chunks_.Decoder()) {}
 
 struct ChunkCache::Caches {
   std::unordered_map<ConfigId, ChunkCache> ByConfig;
@@ -179,6 +180,7 @@ void ChunkCache::Clear() noexcept {
   extents_.Clear();
   decoded_.Clear();
   verified_.Clear();
+  zstd_.ClearDecoderDictionary();
 }
 
 auto ChunkCache::Decoded(std::int64_t chunkId) -> const Chunk& {

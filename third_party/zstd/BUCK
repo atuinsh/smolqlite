@@ -28,13 +28,17 @@ _SRCS = [
   "lib/decompress/zstd_ddict.c",
   "lib/decompress/zstd_decompress.c",
   "lib/decompress/zstd_decompress_block.c",
+  "lib/dictBuilder/cover.c",
+  "lib/dictBuilder/divsufsort.c",
+  "lib/dictBuilder/fastcover.c",
+  "lib/dictBuilder/zdict.c",
 ]
 
 http_archive(
   name = "archive",
   sha256 = "2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8",
   strip_prefix = "zstd-" + _VERSION,
-  sub_targets = _SRCS + ["lib/zstd.h", "lib/zstd_errors.h"],
+  sub_targets = _SRCS + ["lib/zdict.h", "lib/zstd.h", "lib/zstd_errors.h"],
   urls = ["https://github.com/facebook/zstd/releases/download/v{0}/zstd-{0}.tar.gz".format(_VERSION)],
 )
 
@@ -44,10 +48,12 @@ cxx_library(
   compiler_flags = ["-fvisibility=hidden", "-w"],
   exported_header_style = "system",
   exported_headers = {
+    "zdict.h": ":archive[lib/zdict.h]",
     "zstd.h": ":archive[lib/zstd.h]",
     "zstd_errors.h": ":archive[lib/zstd_errors.h]",
   },
   exported_preprocessor_flags = [
+    "-DZDICTLIB_VISIBLE=",
     "-DZSTDERRORLIB_VISIBLE=",
     "-DZSTDLIB_VISIBLE=",
   ],

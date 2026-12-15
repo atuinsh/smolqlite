@@ -17,8 +17,7 @@ struct ColumnPass;
 
 class Promoter {
  public:
-  Promoter(ColumnPass& pass, TierId target, const Tier& tier)
-      : pass_(pass), target_(target), writer_(pass, target, tier) {}
+  Promoter(ColumnPass& pass, TierId target, const Tier& tier);
 
   [[nodiscard]] auto PromoteIdleGroups(
       const tables::Checkpoints::Checkpoint& cutoff) -> bool;

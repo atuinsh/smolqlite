@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "chunk_builder.hpp"
+#include "column_dictionary.hpp"
 #include "column_pass.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
@@ -51,6 +52,12 @@ void ValidateRanges(std::span<const tables::Chunks::Source> sources) {
 
 }  // namespace
 
+Promoter::Promoter(ColumnPass& pass, TierId target, const Tier& tier)
+    : pass_(pass),
+      target_(target),
+      writer_(pass, target, tier),
+      decoder_(pass.Chunks.Decoder()) {}
+
 auto Promoter::PromoteIdleGroups(const tables::Checkpoints::Checkpoint& cutoff)
     -> bool {
   // An equality on tier lets SQLite seek by idle_since_ms in each tier.
@@ -77,6 +84,7 @@ auto Promoter::PromoteGroup(const sqlextpp::AnyValue& group) -> bool {
 
     CopyLiveRows(group, source, gap, pending);
     pass_.Chunks.Delete(source.Chunk.Id);
+    pass_.Dictionary.Removed(source.StoredBytes);
     pass_.Dead.Forget(group, source.Chunk.Orders);
     return !pass_.Expired();
   };

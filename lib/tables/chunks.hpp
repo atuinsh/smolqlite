@@ -36,6 +36,7 @@ class Chunks {
 
   struct Source {
     Extent Chunk;
+    std::size_t StoredBytes;
     TierId Tier;
     std::chrono::sys_time<std::chrono::milliseconds> IdleSince;
   };
@@ -61,6 +62,13 @@ class Chunks {
 
   [[nodiscard]] auto Data(std::int64_t chunkId) const
       -> sqlextpp::Select<std::span<const std::byte>>;
+
+  [[nodiscard]] auto Newest() const
+      -> sqlextpp::Select<std::span<const std::byte>>;
+
+  [[nodiscard]] auto StoredBytesUpTo(std::size_t limit) const -> std::size_t;
+
+  [[nodiscard]] auto Decoder() const -> ZstdCompressor;
 
   [[nodiscard]] auto Decode(std::int64_t chunkId, ZstdCompressor& zstd) const
       -> Chunk;

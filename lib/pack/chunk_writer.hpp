@@ -26,6 +26,7 @@ class ChunkWriter {
   TierId tier_id_;
   Tier tier_;
   ZstdCompressor zstd_;
+  bool using_dictionary_ = false;
 };
 
 }  // namespace smolqlite::pack

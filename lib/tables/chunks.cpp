@@ -1,9 +1,11 @@
 #include "chunks.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -12,6 +14,7 @@
 #include <vector>
 
 #include "checkpoints.hpp"
+#include "dictionaries.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/tier.hpp"
@@ -50,12 +53,23 @@ constexpr std::string_view kExistsSql =
 
 constexpr std::string_view kDataSql = "SELECT data FROM main.{0} WHERE id = ?1";
 
+constexpr std::string_view kNewestSql =
+    "SELECT data FROM main.{0} ORDER BY id DESC";
+
+constexpr std::string_view kStoredBytesSql =
+    "SELECT length(data) FROM main.{0} ORDER BY id DESC";
+
+[[nodiscard]] auto DataBlob(const sqlextpp::Cursor& row)
+    -> std::span<const std::byte> {
+  return row.Blob(0).value_or(std::span<const std::byte>{});
+}
+
 constexpr std::string_view kExtentsSql = R"(
 SELECT id, first_ord, last_ord FROM main.{0}
  WHERE grp = ?1 ORDER BY first_ord, id)";
 
 constexpr std::string_view kSourcesSql = R"(
-SELECT id, first_ord, last_ord, tier, idle_since_ms FROM main.{0}
+SELECT id, first_ord, last_ord, tier, idle_since_ms, length(data) FROM main.{0}
  WHERE grp = ?1 ORDER BY first_ord, id)";
 
 constexpr std::string_view kInsertSql = R"(
@@ -103,14 +117,27 @@ void Chunks::EnsureTiering(const Checkpoints::Checkpoint& first) {
 
 auto Chunks::Data(std::int64_t chunkId) const
     -> sqlextpp::Select<std::span<const std::byte>> {
-  return {
-      db_,
-      std::format(kDataSql, Name()),
-      [](const sqlextpp::Cursor& row) -> std::span<const std::byte> {
-        return row.Blob(0).value_or(std::span<const std::byte>{});
-      },
-      chunkId,
+  return {db_, std::format(kDataSql, Name()), DataBlob, chunkId};
+}
+
+auto Chunks::Newest() const -> sqlextpp::Select<std::span<const std::byte>> {
+  return {db_, std::format(kNewestSql, Name()), DataBlob};
+}
+
+auto Chunks::StoredBytesUpTo(std::size_t limit) const -> std::size_t {
+  auto stored = db_.Prepare(std::format(kStoredBytesSql, Name()));
+  std::size_t total = 0;
+  const auto count = [&](const sqlextpp::Cursor& row) -> bool {
+    total += std::min(limit - total, static_cast<std::size_t>(row.Int(0)));
+    return total < limit;
   };
+  static_cast<void>(std::ranges::all_of(stored.Open(), count));
+  return total;
+}
+
+auto Chunks::Decoder() const -> ZstdCompressor {
+  return ZstdCompressor{
+      std::bind_front(&Dictionaries::Load, Dictionaries{db_, config_id_})};
 }
 
 auto Chunks::Decode(std::int64_t chunkId, ZstdCompressor& zstd) const -> Chunk {
@@ -158,6 +185,7 @@ auto Chunks::Sources(const sqlextpp::AnyValue& group) const
                        .Id = row.Int(0),
                        .Orders = {.First = row.Int(1), .Last = row.Int(2)},
                    },
+               .StoredBytes = static_cast<std::size_t>(row.Int(5)),
                .Tier = TierId{row.Int(3)},
                .IdleSince =
                    std::chrono::sys_time<std::chrono::milliseconds>{

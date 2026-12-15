@@ -4,8 +4,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <new>
 #include <span>
+#include <utility>
+
+#include "zstd_dictionary.hpp"
 
 namespace smolqlite {
 
@@ -31,6 +35,15 @@ ZstdCompressor::ZstdCompressor(int level)
 
   Check(ZSTD_CCtx_setParameter(cctx_.get(), ZSTD_c_compressionLevel, level));
   Check(ZSTD_CCtx_setParameter(cctx_.get(), ZSTD_c_checksumFlag, 1));
+}
+
+ZstdCompressor::ZstdCompressor(DictionaryLoader load) : ZstdCompressor() {
+  load_ = std::move(load);
+}
+
+void ZstdCompressor::CompressWith(const ZstdDictionary& dictionary) {
+  const auto bytes = dictionary.Bytes();
+  Check(ZSTD_CCtx_loadDictionary(cctx_.get(), bytes.data(), bytes.size()));
 }
 
 auto ZstdCompressor::CompressBound(std::size_t size) const -> std::size_t {
@@ -61,8 +74,27 @@ auto ZstdCompressor::DecompressedSize(std::span<const std::byte> src) const
 auto ZstdCompressor::Decompress(std::span<const std::byte> src,
                                 std::span<std::byte> dst)
     -> std::span<std::byte> {
-  return dst.first(Check(ZSTD_decompressDCtx(
-      dctx_.get(), dst.data(), dst.size(), src.data(), src.size())));
+  const auto dictionary_id = ZSTD_getDictID_fromFrame(src.data(), src.size());
+  if (dictionary_id == 0) {
+    return dst.first(Check(ZSTD_decompressDCtx(
+        dctx_.get(), dst.data(), dst.size(), src.data(), src.size())));
+  }
+
+  if (!ddict_ && load_) {
+    if (const auto dictionary = load_()) {
+      const auto bytes = dictionary->Bytes();
+      ddict_.reset(ZSTD_createDDict(bytes.data(), bytes.size()));
+      if (!ddict_) {
+        throw std::bad_alloc{};
+      }
+    }
+  }
+  if (!ddict_ || ZSTD_getDictID_fromDDict(ddict_.get()) != dictionary_id) {
+    throw ZstdError{std::format("missing zstd dictionary {}", dictionary_id)};
+  }
+  return dst.first(
+      Check(ZSTD_decompress_usingDDict(dctx_.get(), dst.data(), dst.size(),
+                                       src.data(), src.size(), ddict_.get())));
 }
 
 void ZstdCompressor::Free::operator()(ZSTD_CCtx* ctx) const noexcept {
@@ -71,6 +103,10 @@ void ZstdCompressor::Free::operator()(ZSTD_CCtx* ctx) const noexcept {
 
 void ZstdCompressor::Free::operator()(ZSTD_DCtx* ctx) const noexcept {
   ZSTD_freeDCtx(ctx);
+}
+
+void ZstdCompressor::Free::operator()(ZSTD_DDict* dict) const noexcept {
+  ZSTD_freeDDict(dict);
 }
 
 }  // namespace smolqlite
