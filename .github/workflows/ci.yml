@@ -128,6 +128,8 @@ jobs:
         run: |
           case "$RUNNER_OS" in
             Linux)
+              # The runner's unused Microsoft feed can return 403 and break apt-get update.
+              sudo rm -f /etc/apt/sources.list.d/microsoft-prod.{list,sources}
               sudo curl -fsSL -o /etc/apt/keyrings/apt.llvm.org.asc https://apt.llvm.org/llvm-snapshot.gpg.key
               echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$LLVM_VERSION main" |
                 sudo tee /etc/apt/sources.list.d/llvm.list
