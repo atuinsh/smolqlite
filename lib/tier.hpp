@@ -8,7 +8,6 @@
 #include <format>
 #include <ratio>
 #include <stdexcept>
-#include <string>
 #include <utility>
 
 namespace smolqlite {

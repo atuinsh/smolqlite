@@ -32,3 +32,28 @@ TEST_CASE(
   CHECK_THROWS_AS((Tier{std::chrono::seconds::max(), 4096, 1}),
                   Tier::OutOfRange);
 }
+
+TEST_CASE(
+    "Tier rounds fractional milliseconds up without changing exact ones") {
+  const auto micros = GENERATE(1, 999, 1000, 1001);
+  const std::chrono::microseconds input{micros};
+  const std::chrono::duration<double, std::milli> fractional = input;
+  const Tier expected{std::chrono::milliseconds{micros > 1000 ? 2 : 1}, 4096,
+                      1};
+  CHECK((Tier{input, 4096, 1}) == expected);
+  CHECK((Tier{fractional, 4096, 1}) == expected);
+}
+
+TEST_CASE("Tier rejects negative and overflowing idle times") {
+  CHECK_THROWS_AS((Tier{std::chrono::milliseconds{-1}, 4096, 1}),
+                  Tier::OutOfRange);
+  CHECK_THROWS_AS((Tier{std::chrono::duration<double>::max(), 4096, 1}),
+                  Tier::OutOfRange);
+}
+
+TEST_CASE("Tier equality accounts for every setting") {
+  const Tier tier{std::chrono::seconds{1}, 4096, 1};
+  CHECK(tier != (Tier{std::chrono::seconds{2}, 4096, 1}));
+  CHECK(tier != (Tier{std::chrono::seconds{1}, 8192, 1}));
+  CHECK(tier != (Tier{std::chrono::seconds{1}, 4096, 2}));
+}

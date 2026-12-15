@@ -4,7 +4,6 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
-#include <ratio>
 #include <span>
 
 #include "inline_packer.hpp"

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <ratio>
 #include <span>
 #include <string>
 #include <string_view>

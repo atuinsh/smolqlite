@@ -3,12 +3,14 @@
 #include <array>
 #include <chrono>
 #include <optional>
+#include <ratio>
 #include <span>
 
 #include "smolqlite/pack/column_packer.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/config.hpp"
 #include "smolqlite/tier.hpp"
+#include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/testing/db.hpp"
 
