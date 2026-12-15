@@ -14,7 +14,7 @@ namespace smolqlite::pack {
 
 void ChunkWriter::Write(const sqlextpp::AnyValue& group,
                         const ChunkBuilder& builder) {
-  auto chunk = builder.Build(pass_.Encoding);
+  auto chunk = builder.Build();
   const auto chunk_id = pass_.Chunks.Insert({
       .Group = group,
       .Orders = builder.Orders(),

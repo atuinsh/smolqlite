@@ -4,7 +4,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <span>
+#include <optional>
 #include <vector>
 
 #include "smolqlite/chunk.hpp"
@@ -21,9 +21,7 @@ namespace smolqlite::pack {
 class ChunkBuilder {
  public:
   struct Row {
-    std::int64_t Order;
-    sqlextpp::StorageClass Type;
-    std::span<const std::byte> Bytes;
+    Chunk::OrderedRow Data;
     std::chrono::sys_time<std::chrono::milliseconds> IdleSince;
     std::ptrdiff_t Gap = 0;
   };
@@ -43,7 +41,7 @@ class ChunkBuilder {
 
   [[nodiscard]] auto IdleSince() const noexcept { return idle_since_; }
 
-  [[nodiscard]] auto Build(sqlextpp::TextEncoding encoding) const -> Chunk;
+  [[nodiscard]] auto Build() const -> Chunk;
 
  private:
   struct Slot {
@@ -56,6 +54,7 @@ class ChunkBuilder {
   std::size_t target_bytes_;
   std::ptrdiff_t gap_ = 0;
   std::chrono::sys_time<std::chrono::milliseconds> idle_since_;
+  std::optional<sqlextpp::TextEncoding> encoding_;
   std::vector<Slot> rows_;
   std::vector<std::byte> bytes_;
 };

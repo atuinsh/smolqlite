@@ -114,9 +114,7 @@ void Promoter::CopyLiveRows(const sqlextpp::AnyValue& group,
     ++live;
 
     const ChunkBuilder::Row candidate{
-        .Order = row.Order,
-        .Type = row.Value.Class(),
-        .Bytes = row.Value.Bytes(),
+        .Data = row,
         .IdleSince = source.IdleSince,
         .Gap = gap,
     };

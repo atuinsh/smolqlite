@@ -220,6 +220,36 @@ TEST_CASE("smolqlite_service packs past a merged table that was dropped") {
   }
 }
 
+TEST_CASE("promotion preserves text across a change of database encoding") {
+  const std::string encoding = GENERATE("UTF-16le", "UTF-16be");
+  CAPTURE(encoding);
+  const smolqlite::sqlutils::Db original;
+  original.Exec(std::format("PRAGMA encoding = '{}'", encoding).c_str());
+  original.CreateTable("merged");
+  original.CreateTable("plain");
+  original.Exec(
+      "INSERT INTO plain VALUES ('g', 1, 'café'), ('g', 2, x'00ff');"
+      "INSERT INTO merged SELECT * FROM plain");
+  original.Merge("merged", {kPackAll, kTier});
+  original.Service();
+
+  const smolqlite::sqlutils::Db restored;
+  restored.Exec(Dump(original).c_str());
+  REQUIRE(restored.Mismatches("plain", "merged") == std::nullopt);
+  restored.Exec(
+      "INSERT INTO plain VALUES ('g', 3, '日本語');"
+      "INSERT INTO merged (grp, ord, body_inline) SELECT * FROM plain WHERE "
+      "ord = 3");
+  restored.Service();
+  restored.Exec(
+      "UPDATE _smolqlite_1_checkpoints SET time_ms = 1;"
+      "UPDATE _smolqlite_1_chunks SET idle_since_ms = 1");
+  restored.Service();
+  CHECK(restored.Int(
+            "SELECT count(*) FROM _smolqlite_1_chunks WHERE tier = 1") == 2);
+  CHECK(restored.Mismatches("plain", "merged") == std::nullopt);
+}
+
 TEST_CASE("restoring a dump keeps every row of a merged table") {
   const bool config_first = GENERATE(false, true);
   CAPTURE(config_first);

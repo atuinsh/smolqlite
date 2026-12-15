@@ -12,6 +12,7 @@
 #include "chunk_builder.hpp"
 #include "column_pass.hpp"
 #include "smolqlite/algos.hpp"
+#include "smolqlite/chunk.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/dead.hpp"
@@ -58,9 +59,11 @@ auto InlinePacker::PackGroup(const sqlextpp::AnyValue& group,
           return std::nullopt;
         }
         return ChunkBuilder::Row{
-            .Order = row.Order,
-            .Type = row.Type,
-            .Bytes = *row.Bytes,
+            .Data =
+                {
+                    .Order = row.Order,
+                    .Value = Chunk::Row{row.Type, *row.Bytes, pass_.Encoding},
+                },
             .IdleSince = cutoff.Time,
             .Gap = *gap,
         };
