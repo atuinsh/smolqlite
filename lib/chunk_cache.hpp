@@ -4,10 +4,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "buffer.hpp"
 #include "chunk.hpp"
 #include "compressors/zstd.hpp"
 #include "lru_cache.hpp"
@@ -19,7 +21,25 @@
 namespace smolqlite {
 
 class ChunkCache {
+  struct Caches;
+
  public:
+  class ChunkWriteScope {
+   public:
+    [[nodiscard]] explicit ChunkWriteScope(sqlextpp::Sqlite3 db);
+
+    ChunkWriteScope(const ChunkWriteScope&) = delete;
+    ChunkWriteScope(ChunkWriteScope&&) = delete;
+    auto operator=(const ChunkWriteScope&) -> ChunkWriteScope& = delete;
+    auto operator=(ChunkWriteScope&&) -> ChunkWriteScope& = delete;
+
+    ~ChunkWriteScope();
+
+   private:
+    sqlextpp::Sqlite3 db_;
+    Caches& caches_;
+  };
+
   [[nodiscard]] ChunkCache(sqlextpp::Sqlite3 db, std::int64_t configId);
 
   [[nodiscard]] static auto Of(sqlextpp::Sqlite3 db, std::int64_t configId)
@@ -65,21 +85,39 @@ class ChunkCache {
     }
   };
 
+  struct VerifiedChunk {
+    ByteBuffer Stored;
+    Chunk Decoded;
+
+    [[nodiscard]] auto SizeBytes() const noexcept -> std::size_t {
+      return Stored.capacity() + Decoded.SizeBytes();
+    }
+  };
+
   [[nodiscard]] ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
                            std::int64_t configId);
 
   void Refresh();
 
+  void Clear() noexcept;
+
   [[nodiscard]] auto Decoded(std::int64_t chunkId) -> const Chunk&;
 
+  [[nodiscard]] auto Verified(std::int64_t chunkId) -> const Chunk&;
+
   [[nodiscard]] auto Load(std::int64_t chunkId) -> Chunk;
+
+  [[nodiscard]] auto Decode(std::int64_t chunkId,
+                            std::span<const std::byte> stored) -> Chunk;
 
   sqlextpp::Sqlite3 db_;
   tables::Chunks chunks_;
   std::int64_t config_id_;
   SeenWrites seen_writes_;
+  bool rollback_can_change_chunks_ = false;
   LruCache<GroupKey, GroupExtents, GroupKey::Hash> extents_;
   LruCache<std::int64_t, Chunk> decoded_;
+  LruCache<std::int64_t, VerifiedChunk> verified_;
   ZstdCompressor zstd_;
 };
 

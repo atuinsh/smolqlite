@@ -31,8 +31,6 @@ namespace {
 
 constexpr auto kChunkCaches = "smolqlite_chunk_caches";
 
-using ChunkCaches = std::unordered_map<std::int64_t, ChunkCache>;
-
 [[nodiscard]] auto CacheSizeBytes(sqlextpp::Sqlite3 db, std::int64_t configId)
     -> std::size_t {
   return tables::Config{db}
@@ -82,20 +80,48 @@ ChunkCache::ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
       config_id_(configId),
       seen_writes_(SeenWrites::Of(db)),
       extents_(budgetBytes),
-      decoded_(budgetBytes) {}
+      decoded_(budgetBytes),
+      verified_(budgetBytes) {}
+
+struct ChunkCache::Caches {
+  std::unordered_map<std::int64_t, ChunkCache> ByConfig;
+  bool RollbackCanChangeChunks = false;
+
+  void Clear() noexcept {
+    for (auto& cache : ByConfig | std::views::values) {
+      cache.Clear();
+    }
+  }
+};
+
+ChunkCache::ChunkWriteScope::ChunkWriteScope(sqlextpp::Sqlite3 db)
+    : db_(db), caches_(db.ClientData().TryEmplace<Caches>(kChunkCaches).first) {
+  caches_.Clear();
+  caches_.RollbackCanChangeChunks = false;
+}
+
+ChunkCache::ChunkWriteScope::~ChunkWriteScope() {
+  caches_.Clear();
+  caches_.RollbackCanChangeChunks = !db_.IsAutocommit();
+}
 
 auto ChunkCache::Of(sqlextpp::Sqlite3 db, std::int64_t configId)
     -> std::optional<ChunkCache&> {
-  auto& caches = db.ClientData().TryEmplace<ChunkCaches>(kChunkCaches).first;
-  if (const auto cache = caches.find(configId); cache != caches.end()) {
-    return cache->second;
+  auto& caches = db.ClientData().TryEmplace<Caches>(kChunkCaches).first;
+  if (caches.RollbackCanChangeChunks && db.IsAutocommit()) {
+    caches.Clear();
+    caches.RollbackCanChangeChunks = false;
   }
 
-  if (!tables::Chunks{db, configId}.Exists()) {
+  if (!caches.ByConfig.contains(configId) &&
+      !tables::Chunks{db, configId}.Exists()) {
     return std::nullopt;
   }
 
-  return caches.try_emplace(configId, db, configId).first->second;
+  auto& cache =
+      caches.ByConfig.try_emplace(configId, db, configId).first->second;
+  cache.rollback_can_change_chunks_ = caches.RollbackCanChangeChunks;
+  return cache;
 }
 
 auto ChunkCache::Find(const sqlextpp::AnyValue& group, std::int64_t ord)
@@ -140,15 +166,51 @@ void ChunkCache::Remember(std::int64_t chunkId, Chunk chunk) {
 
 void ChunkCache::Refresh() {
   if (const auto seen = SeenWrites::Of(db_); seen != seen_writes_) {
-    extents_.Clear();
-    decoded_.Clear();
+    Clear();
     seen_writes_ = seen;
+  }
+
+  if (rollback_can_change_chunks_) {
+    extents_.Clear();
   }
 }
 
+void ChunkCache::Clear() noexcept {
+  extents_.Clear();
+  decoded_.Clear();
+  verified_.Clear();
+}
+
 auto ChunkCache::Decoded(std::int64_t chunkId) -> const Chunk& {
+  if (rollback_can_change_chunks_) {
+    return Verified(chunkId);
+  }
+
   return decoded_.GetOrInsert(
       chunkId, [this, chunkId] -> Chunk { return Load(chunkId); });
+}
+
+auto ChunkCache::Verified(std::int64_t chunkId) -> const Chunk& {
+  auto rows = chunks_.Data(chunkId);
+  const auto data = rows.begin();
+  if (data == rows.end()) {
+    throw MissingChunk{config_id_, chunkId};
+  }
+
+  const std::span<const std::byte> stored = *data;
+  const auto verify = [this, chunkId, stored] -> VerifiedChunk {
+    return {
+        .Stored = std::ranges::to<ByteBuffer>(stored),
+        .Decoded = Decode(chunkId, stored),
+    };
+  };
+  if (const auto& cached = verified_.GetOrInsert(chunkId, verify);
+      std::ranges::equal(cached.Stored, stored)) {
+    return cached.Decoded;
+  }
+
+  verified_.Clear();
+  return verified_.GetOrInsert(chunkId, verify).Decoded;
 }
 
 auto ChunkCache::Load(std::int64_t chunkId) -> Chunk {
@@ -158,8 +220,13 @@ auto ChunkCache::Load(std::int64_t chunkId) -> Chunk {
     throw MissingChunk{config_id_, chunkId};
   }
 
+  return Decode(chunkId, *data);
+}
+
+auto ChunkCache::Decode(std::int64_t chunkId, std::span<const std::byte> stored)
+    -> Chunk {
   try {
-    return Chunk::Decode(*data, zstd_);
+    return Chunk::Decode(stored, zstd_);
   } catch (const CorruptChunk& err) {
     throw CorruptChunk{config_id_, chunkId, err};
   } catch (const OversizedChunk& err) {

@@ -101,6 +101,7 @@ void Service::operator()(sqlextpp::Context& ctx,
 
   const sqlextpp::DbConfigOverrideScope triggers{
       db, sqlextpp::db_config::kEnableTrigger, false};
+  const ChunkCache::ChunkWriteScope chunk_writes{db};
   sqlextpp::Transaction transaction{db};
 
   const auto entries = config.All();
