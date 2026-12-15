@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, TypedDict, cast
 
-from chart._bars import Chart, Hue, Row, Scale, Series
+from chart._bars import Bar, Chart, Hue, Row, Scale, Series
 from chart._errors import ChartError
 
 if TYPE_CHECKING:
@@ -18,7 +18,6 @@ class _RawLayout(TypedDict):
 
 
 class _RawTier(TypedDict):
-    chunks: int
     idle_time_ms: int
     chunk_size_bytes: int
     level: int
@@ -38,7 +37,6 @@ class _RawReport(TypedDict):
 _BYTES_PER_KIB = 1024
 _BYTES_PER_MIB = 1024 * 1024
 _MS_PER_DAY = 86_400_000
-_WHOLE_MIB_FROM = 10
 _TIER_HUES = (Hue.BLUE, Hue.TEAL, Hue.PURPLE)
 _DEFAULT_TIERS = 2
 
@@ -60,12 +58,12 @@ def _vacuumed_bytes(dataset: _RawDataset, kind: str) -> int:
 
 
 def _mib(size_bytes: int) -> str:
-    mib = size_bytes / _BYTES_PER_MIB
-    return f"{mib:.0f} MiB" if mib >= _WHOLE_MIB_FROM else f"{mib:.1f} MiB"
+    return f"{size_bytes / _BYTES_PER_MIB:.2f} MiB"
 
 
-def _percent(ratio: float) -> str:
-    return f"{ratio:.1%}"
+def _size(size_bytes: int, plain: int) -> Bar:
+    ratio = size_bytes / plain
+    return Bar(ratio, f"{_mib(size_bytes)} · {ratio:.2%}")
 
 
 def _tier_series(index: int, tier: _RawTier) -> Series:
@@ -101,21 +99,19 @@ def _row(dataset: _RawDataset) -> Row:
         label="Transcripts (16/group)"
         if name == "transcripts_16_per_group"
         else name.replace("_", " ").capitalize(),
-        values=(
-            *(tier["vacuumed_bytes"] / plain for tier in dataset["tiers"]),
-            _vacuumed_bytes(dataset, "zstd_per_row") / plain,
+        bars=(
+            *(_size(tier["vacuumed_bytes"], plain) for tier in dataset["tiers"]),
+            _size(_vacuumed_bytes(dataset, "zstd_per_row"), plain),
         ),
         sublabel=f"{_mib(plain)} uncompressed",
-        counts=(*(tier["chunks"] for tier in dataset["tiers"]), None),
     )
 
 
 def _description(rows: tuple[Row, ...], series: tuple[Series, ...]) -> str:
     def describe(row: Row) -> str:
         values = (
-            f"{item.label} ({item.detail}) {_percent(ratio)}"
-            + (f" in {count:,} chunks" if count is not None else "")
-            for item, ratio, count in zip(series, row.values, row.counts, strict=True)
+            f"{item.label} ({item.detail}) {bar.label}"
+            for item, bar in zip(series, row.bars, strict=True)
         )
         return f"{row.label} ({row.sublabel}) — " + ", ".join(values)
 
@@ -142,7 +138,5 @@ def storage_chart(report: Path) -> Chart:
         scale=Scale.LINEAR,
         reference=1.0,
         reference_label="plain SQLite, 100%",
-        format_value=_percent,
         format_tick=lambda ratio: f"{ratio:.0%}",
-        columns=("Size", "Chunks"),
     )
