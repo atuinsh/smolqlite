@@ -1164,7 +1164,12 @@ auto Twin::Columns() const -> std::string {
     columns += ", u";
   }
 
-  return columns + ", {R}";
+  columns += ", {R}";
+  for (const std::string& column : extra_columns_) {
+    columns += ", " + Quote(column);
+  }
+
+  return columns;
 }
 
 auto Twin::KeyOf(const Row& row) const -> Row {
