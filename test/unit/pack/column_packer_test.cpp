@@ -2,15 +2,14 @@
 
 #include <array>
 #include <chrono>
-#include <optional>
 #include <ratio>
 #include <span>
+#include <vector>
 
 #include "smolqlite/pack/column_packer.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/config.hpp"
 #include "smolqlite/tier.hpp"
-#include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/testing/db.hpp"
 
@@ -24,11 +23,21 @@ TEST_CASE("a column becomes idle at the same cutoff across clock precisions") {
 
   constexpr std::array kTiers{
       smolqlite::Tier{std::chrono::seconds{1}, 4096, 1},
+      smolqlite::Tier{std::chrono::seconds{2}, 8192, 9},
   };
   const smolqlite::pack::ColumnPacker packer{sqlite, kId, kTiers,
                                              sqlite.Encoding()};
   constexpr auto kCutoff = std::chrono::sys_time{std::chrono::seconds{1}};
-  CHECK_FALSE(
-      packer.IdleCounter(kCutoff - std::chrono::microseconds{1}).has_value());
-  CHECK(packer.IdleCounter(kCutoff).has_value());
+  CHECK(packer.ScheduleAt(kCutoff - std::chrono::microseconds{1})
+            .Cutoffs.empty());
+  const auto settled = packer.ScheduleAt(kCutoff);
+  REQUIRE(settled.Cutoffs.size() == 1);
+
+  // No writes or changes to tier zero between these service calls.
+  constexpr auto kNext = kCutoff + std::chrono::seconds{1};
+  CHECK(packer.ScheduleAt(kNext - std::chrono::milliseconds{1}) == settled);
+  const auto due = packer.ScheduleAt(kNext);
+  REQUIRE(due.Cutoffs.size() == 2);
+  CHECK(due.Cutoffs.front() == settled.Cutoffs.front());
+  CHECK(due != settled);
 }

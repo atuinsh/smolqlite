@@ -12,6 +12,14 @@
 
 namespace smolqlite {
 
+/// Zero-based position in a column's configured tiers.
+struct TierId {
+  std::int64_t Value;
+
+  [[nodiscard]] friend constexpr auto operator<=>(TierId,
+                                                  TierId) noexcept = default;
+};
+
 class Tier {
  public:
   static constexpr std::size_t kMinSizeBytes = 4UZ * 1024;

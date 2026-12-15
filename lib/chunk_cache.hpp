@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -105,11 +104,6 @@ class ChunkCache {
   [[nodiscard]] auto Decoded(std::int64_t chunkId) -> const Chunk&;
 
   [[nodiscard]] auto Verified(std::int64_t chunkId) -> const Chunk&;
-
-  [[nodiscard]] auto Load(std::int64_t chunkId) -> Chunk;
-
-  [[nodiscard]] auto Decode(std::int64_t chunkId,
-                            std::span<const std::byte> stored) -> Chunk;
 
   sqlextpp::Sqlite3 db_;
   tables::Chunks chunks_;

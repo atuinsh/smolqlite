@@ -13,6 +13,7 @@ command_alias(
   name = "storage",
   args = [
     "$(location //test/bench/datasets:agent_transcripts)",
+    "$(location //test/bench/datasets:transcripts_16_per_group)",
     "$(location //test/bench/datasets:chat)",
     "$(location //test/bench/datasets:random_blobs)",
   ],

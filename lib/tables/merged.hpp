@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 
+#include "checkpoints.hpp"
 #include "chunks.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
@@ -16,6 +17,7 @@
 
 namespace smolqlite {
 class ConfigId;
+struct TierId;
 }  // namespace smolqlite
 
 namespace sqlextpp {
@@ -68,6 +70,14 @@ class Merged {
   [[nodiscard]] auto IdleGroups(const sqlextpp::AnyValue& counter) const
       -> sqlextpp::Select<sqlextpp::AnyValue>;
 
+  [[nodiscard]] auto IdleGroupsInTier(
+      TierId tier, const Checkpoints::Checkpoint& cutoff) const
+      -> sqlextpp::Select<sqlextpp::AnyValue>;
+
+  [[nodiscard]] auto PackedOrders(const sqlextpp::AnyValue& group,
+                                  Chunks::Range orders) const
+      -> sqlextpp::Select<std::int64_t>;
+
   [[nodiscard]] auto InlineRows(const sqlextpp::AnyValue& group) const
       -> sqlextpp::Select<InlineRow>;
 
@@ -76,6 +86,8 @@ class Merged {
  private:
   sqlextpp::Sqlite3 db_;
   std::string idle_groups_sql_;
+  std::string idle_groups_in_tier_sql_;
+  std::string packed_orders_sql_;
   std::string inline_rows_sql_;
   std::string mark_packed_sql_;
 };

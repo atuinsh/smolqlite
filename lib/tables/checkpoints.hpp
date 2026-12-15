@@ -17,6 +17,14 @@ namespace smolqlite::tables {
 
 class Checkpoints {
  public:
+  struct Checkpoint {
+    std::chrono::sys_time<std::chrono::milliseconds> Time;
+    sqlextpp::OwnedValue Counter;
+
+    [[nodiscard]] friend auto operator==(const Checkpoint&, const Checkpoint&)
+        -> bool = default;
+  };
+
   Checkpoints(sqlextpp::Sqlite3 db, ConfigId configId);
 
   [[nodiscard]] static auto Create(sqlextpp::Sqlite3 db, ConfigId configId)
@@ -34,9 +42,9 @@ class Checkpoints {
   }
 
   template <typename Duration>
-  [[nodiscard]] auto CounterAt(std::chrono::sys_time<Duration> time) const
-      -> std::optional<sqlextpp::OwnedValue> {
-    return NewestCounter(
+  [[nodiscard]] auto NewestAt(std::chrono::sys_time<Duration> time) const
+      -> std::optional<Checkpoint> {
+    return Newest(
         std::chrono::floor<std::chrono::milliseconds>(time.time_since_epoch()));
   }
 
@@ -51,8 +59,8 @@ class Checkpoints {
                 const sqlextpp::Identifier& table,
                 const sqlextpp::Identifier& counter);
 
-  [[nodiscard]] auto NewestCounter(std::chrono::milliseconds sinceEpoch) const
-      -> std::optional<sqlextpp::OwnedValue>;
+  [[nodiscard]] auto Newest(std::chrono::milliseconds sinceEpoch) const
+      -> std::optional<Checkpoint>;
 
   void PruneBefore(std::chrono::milliseconds sinceEpoch);
 

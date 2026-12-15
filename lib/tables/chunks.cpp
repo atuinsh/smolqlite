@@ -1,5 +1,6 @@
 #include "chunks.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -10,8 +11,13 @@
 #include <string_view>
 #include <vector>
 
+#include "checkpoints.hpp"
+#include "smolqlite/chunk.hpp"
+#include "smolqlite/compressors/zstd.hpp"
+#include "smolqlite/tier.hpp"
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -27,9 +33,17 @@ CREATE TABLE main.{0}(
   first_ord INTEGER NOT NULL,
   last_ord INTEGER NOT NULL,
   tier INTEGER NOT NULL,
-  data BLOB NOT NULL);
+  data BLOB NOT NULL,
+  idle_since_ms INTEGER NOT NULL);
 CREATE INDEX main.{0}_grp
   ON {0}(grp, first_ord);)";
+
+constexpr std::string_view kAddIdleSinceSql = R"(
+ALTER TABLE main.{0} ADD COLUMN idle_since_ms INTEGER NOT NULL DEFAULT {1})";
+
+constexpr std::string_view kTierIndexSql = R"(
+CREATE INDEX main.{0}_tier
+  ON {0}(tier, idle_since_ms);)";
 
 constexpr std::string_view kExistsSql =
     "SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = ?1";
@@ -40,10 +54,16 @@ constexpr std::string_view kExtentsSql = R"(
 SELECT id, first_ord, last_ord FROM main.{0}
  WHERE grp = ?1 ORDER BY first_ord, id)";
 
+constexpr std::string_view kSourcesSql = R"(
+SELECT id, first_ord, last_ord, tier, idle_since_ms FROM main.{0}
+ WHERE grp = ?1 ORDER BY first_ord, id)";
+
 constexpr std::string_view kInsertSql = R"(
-INSERT INTO main.{0}(grp, first_ord, last_ord, tier, data)
-VALUES (?1, ?2, ?3, ?4, ?5)
+INSERT INTO main.{0}(grp, first_ord, last_ord, tier, idle_since_ms, data)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
 RETURNING id)";
+
+constexpr std::string_view kDeleteSql = "DELETE FROM main.{0} WHERE id = ?1";
 
 }  // namespace
 
@@ -57,6 +77,7 @@ auto Chunks::Name() const -> std::string {
 auto Chunks::Create(sqlextpp::Sqlite3 db, ConfigId configId) -> Chunks {
   const Chunks table{db, configId};
   db.Exec(std::format(kCreateSql, table.Name()).c_str());
+  db.Exec(std::format(kTierIndexSql, table.Name()).c_str());
   return table;
 }
 
@@ -64,6 +85,20 @@ auto Chunks::Exists() const -> bool {
   const auto name = Name();
   auto exists = db_.Prepare(kExistsSql);
   return exists.Open(name).Step();
+}
+
+void Chunks::EnsureTiering(const Checkpoints::Checkpoint& first) {
+  const auto name = Name();
+  if (db_.HasColumn(name, sqlextpp::Identifier{"idle_since_ms"})) {
+    return;
+  }
+
+  // Pre-tiering chunks were packed by this checkpoint at the latest. A
+  // constant default gives them that age without rewriting their blobs.
+  db_.Exec(
+      std::format(kAddIdleSinceSql, name, first.Time.time_since_epoch().count())
+          .c_str());
+  db_.Exec(std::format(kTierIndexSql, name).c_str());
 }
 
 auto Chunks::Data(std::int64_t chunkId) const
@@ -76,6 +111,27 @@ auto Chunks::Data(std::int64_t chunkId) const
       },
       chunkId,
   };
+}
+
+auto Chunks::Decode(std::int64_t chunkId, ZstdCompressor& zstd) const -> Chunk {
+  auto stored = Data(chunkId);
+  const auto data = stored.begin();
+  if (data == stored.end()) {
+    throw MissingChunk{config_id_, chunkId};
+  }
+
+  return Decode(chunkId, *data, zstd);
+}
+
+auto Chunks::Decode(std::int64_t chunkId, std::span<const std::byte> stored,
+                    ZstdCompressor& zstd) const -> Chunk {
+  try {
+    return Chunk::Decode(stored, zstd);
+  } catch (const CorruptChunk& err) {
+    throw CorruptChunk{config_id_, chunkId, err};
+  } catch (const OversizedChunk& err) {
+    throw OversizedChunk{config_id_, chunkId, err};
+  }
 }
 
 auto Chunks::Extents(const sqlextpp::AnyValue& group) const
@@ -91,6 +147,26 @@ auto Chunks::Extents(const sqlextpp::AnyValue& group) const
          std::ranges::to<std::vector>();
 }
 
+auto Chunks::Sources(const sqlextpp::AnyValue& group) const
+    -> std::vector<Source> {
+  auto sources = db_.Prepare(std::format(kSourcesSql, Name()));
+  return sources.Open(group) |
+         std::views::transform([](const sqlextpp::Cursor& row) -> Source {
+           return {
+               .Chunk =
+                   {
+                       .Id = row.Int(0),
+                       .Orders = {.First = row.Int(1), .Last = row.Int(2)},
+                   },
+               .Tier = TierId{row.Int(3)},
+               .IdleSince =
+                   std::chrono::sys_time<std::chrono::milliseconds>{
+                       std::chrono::milliseconds{row.Int(4)}},
+           };
+         }) |
+         std::ranges::to<std::vector>();
+}
+
 auto Chunks::Ranges(const sqlextpp::AnyValue& group) const
     -> std::vector<Range> {
   return Extents(group) | std::views::transform(&Extent::Orders) |
@@ -99,13 +175,20 @@ auto Chunks::Ranges(const sqlextpp::AnyValue& group) const
 
 auto Chunks::Insert(const Entry& entry) -> std::int64_t {
   auto insert = db_.Prepare(std::format(kInsertSql, Name()));
-  auto inserted = insert.Open(entry.Group, entry.Orders.First,
-                              entry.Orders.Last, entry.Tier, entry.Data);
+  auto inserted = insert.Open(
+      entry.Group, entry.Orders.First, entry.Orders.Last, entry.Tier.Value,
+      static_cast<std::int64_t>(entry.IdleSince.time_since_epoch().count()),
+      entry.Data);
   if (!inserted.Step()) {
     throw sqlextpp::exception::Internal{};
   }
 
   return inserted.Int(0);
+}
+
+void Chunks::Delete(std::int64_t chunkId) {
+  auto remove = db_.Prepare(std::format(kDeleteSql, Name()));
+  remove.Open(chunkId).Exec();
 }
 
 }  // namespace smolqlite::tables

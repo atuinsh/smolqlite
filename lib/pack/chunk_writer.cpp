@@ -1,0 +1,28 @@
+#include "chunk_writer.hpp"
+
+#include <span>
+#include <utility>
+
+#include "chunk_builder.hpp"
+#include "column_pass.hpp"
+#include "smolqlite/chunk.hpp"
+#include "smolqlite/chunk_cache.hpp"
+#include "smolqlite/tables/chunks.hpp"
+#include "sqlextpp/sql3/any_value.hpp"
+
+namespace smolqlite::pack {
+
+void ChunkWriter::Write(const sqlextpp::AnyValue& group,
+                        const ChunkBuilder& builder) {
+  auto chunk = builder.Build();
+  const auto chunk_id = pass_.Chunks.Insert({
+      .Group = group,
+      .Orders = builder.Orders(),
+      .Tier = tier_id_,
+      .IdleSince = builder.IdleSince(),
+      .Data = chunk.Encode(zstd_),
+  });
+  pass_.Cache.Remember(chunk_id, std::move(chunk));
+}
+
+}  // namespace smolqlite::pack
