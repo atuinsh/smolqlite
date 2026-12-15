@@ -2501,8 +2501,8 @@ auto Twin::CopyByStatements(const Connection& source,
 
   std::vector<std::string> statements = {
       Pragma("encoding", schema_.Encoding),
+      Pragma("foreign_keys", "OFF"),
       "BEGIN",
-      Pragma("defer_foreign_keys", "ON"),
   };
   for (const Row& table : *tables) {
     statements.push_back(std::get<Text>(table.at(1)).Bytes);
