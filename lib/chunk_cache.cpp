@@ -33,7 +33,7 @@ constexpr auto kChunkCaches = "smolqlite_chunk_caches";
 
 struct ChunkCaches {
   std::unordered_map<std::int64_t, ChunkCache> ByConfig;
-  bool Uncommitted = false;
+  bool RollbackCanChangeChunks = false;
 };
 
 [[nodiscard]] auto CacheSizeBytes(sqlextpp::Sqlite3 db, std::int64_t configId)
@@ -88,19 +88,20 @@ ChunkCache::ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
       decoded_(budgetBytes),
       verified_(budgetBytes) {}
 
-void ChunkCache::Invalidate(sqlextpp::Sqlite3 db, bool uncommitted) {
+void ChunkCache::Invalidate(sqlextpp::Sqlite3 db,
+                            bool rollbackCanChangeChunks) {
   auto& caches = db.ClientData().TryEmplace<ChunkCaches>(kChunkCaches).first;
   for (auto& cache : caches.ByConfig | std::views::values) {
     cache.Clear();
   }
 
-  caches.Uncommitted = uncommitted;
+  caches.RollbackCanChangeChunks = rollbackCanChangeChunks;
 }
 
 auto ChunkCache::Of(sqlextpp::Sqlite3 db, std::int64_t configId)
     -> std::optional<ChunkCache&> {
   auto& caches = db.ClientData().TryEmplace<ChunkCaches>(kChunkCaches).first;
-  if (caches.Uncommitted && db.IsAutocommit()) {
+  if (caches.RollbackCanChangeChunks && db.IsAutocommit()) {
     Invalidate(db, false);
   }
 
@@ -111,7 +112,7 @@ auto ChunkCache::Of(sqlextpp::Sqlite3 db, std::int64_t configId)
 
   auto& cache =
       caches.ByConfig.try_emplace(configId, db, configId).first->second;
-  cache.uncommitted_ = caches.Uncommitted;
+  cache.rollback_can_change_chunks_ = caches.RollbackCanChangeChunks;
   return cache;
 }
 
@@ -169,7 +170,7 @@ void ChunkCache::Refresh() {
     seen_writes_ = seen;
   }
 
-  if (uncommitted_) {
+  if (rollback_can_change_chunks_) {
     extents_.Clear();
   }
 }
@@ -181,7 +182,7 @@ void ChunkCache::Clear() noexcept {
 }
 
 auto ChunkCache::Decoded(std::int64_t chunkId) -> const Chunk& {
-  if (uncommitted_) {
+  if (rollback_can_change_chunks_) {
     return Verified(chunkId);
   }
 

@@ -83,7 +83,7 @@ class ChunkCache {
   [[nodiscard]] ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
                            std::int64_t configId);
 
-  static void Invalidate(sqlextpp::Sqlite3 db, bool uncommitted);
+  static void Invalidate(sqlextpp::Sqlite3 db, bool rollbackCanChangeChunks);
 
   void Refresh();
 
@@ -102,7 +102,7 @@ class ChunkCache {
   tables::Chunks chunks_;
   std::int64_t config_id_;
   SeenWrites seen_writes_;
-  bool uncommitted_ = false;
+  bool rollback_can_change_chunks_ = false;
   LruCache<GroupKey, GroupExtents, GroupKey::Hash> extents_;
   LruCache<std::int64_t, Chunk> decoded_;
   LruCache<std::int64_t, VerifiedChunk> verified_;
