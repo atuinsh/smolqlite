@@ -9,11 +9,14 @@
 #include <string_view>
 
 #include "chunks.hpp"
-#include "config.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
+
+namespace smolqlite {
+class ConfigId;
+}  // namespace smolqlite
 
 namespace sqlextpp {
 enum class StorageClass : std::uint8_t;

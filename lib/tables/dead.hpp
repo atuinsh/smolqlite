@@ -1,7 +1,6 @@
 #ifndef SMOLQLITE_TABLES_DEAD_HPP
 #define SMOLQLITE_TABLES_DEAD_HPP
 
-#include <cstdint>
 #include <string>
 
 #include "chunks.hpp"
