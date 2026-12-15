@@ -49,7 +49,8 @@ class ChunkCache {
   [[nodiscard]] auto Find(const sqlextpp::AnyValue& group, std::int64_t ord)
       -> std::optional<Chunk::Row>;
 
-  void Remember(std::int64_t chunkId, Chunk chunk);
+  void Remember(const sqlextpp::AnyValue& group, std::int64_t chunkId,
+                Chunk chunk);
 
  private:
   // IWYU pragma: no_forward_declare smolqlite::ChunkCache::GroupKey
@@ -86,6 +87,12 @@ class ChunkCache {
     }
   };
 
+  // IWYU pragma: no_forward_declare smolqlite::ChunkCache::RecentChunk
+  struct RecentChunk {
+    GroupKey Group;
+    std::int64_t Id;
+  };
+
   struct VerifiedChunk {
     ByteBuffer Stored;
     Chunk Decoded;
@@ -114,6 +121,7 @@ class ChunkCache {
   LruCache<GroupKey, GroupExtents, GroupKey::Hash> extents_;
   LruCache<std::int64_t, Chunk> decoded_;
   LruCache<std::int64_t, VerifiedChunk> verified_;
+  std::optional<RecentChunk> recent_;
   ZstdDecoder<tables::Dictionaries> decoder_;
 };
 

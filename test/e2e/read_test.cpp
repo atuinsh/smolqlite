@@ -40,6 +40,26 @@ TEST_CASE("_smolqlite_read returns x'' for a key it cannot look up") {
   CHECK(db.Eval(std::format("_smolqlite_read(1, x'', {})", key)) == "X''");
 }
 
+TEST_CASE("a generated column can read earlier chunks while packing") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body) VALUES "
+      "('a', 1, zeroblob(4096)), ('a', 2, 'second'), (x'61', 1, 'third')");
+  db.Merge("t", {kPackAll});
+
+  // Index maintenance reads the newly packed body and the first row of
+  // group 'a'. The latter can belong to another chunk or another group.
+  db.Exec(
+      "CREATE INDEX by_body ON t(body, CASE WHEN body_inline IS x'' "
+      "THEN _smolqlite_read(1, x'', 'a', 1) END)");
+  db.Service();
+
+  REQUIRE(db.Int("SELECT count(*) FROM _smolqlite_1_chunks") == 3);
+  CHECK(db.Eval("(SELECT integrity_check FROM pragma_integrity_check)") ==
+        "'ok'");
+}
+
 TEST_CASE("a statement alternating between groups reads each row's own chunk") {
   const std::size_t cache_size_bytes =
       GENERATE(0UZ, Options::kDefaultCacheSizeBytes);

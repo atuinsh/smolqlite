@@ -35,7 +35,7 @@ void ChunkWriter::Write(const sqlextpp::AnyValue& group,
       .Data = data,
   });
 
-  pass_.Cache.Remember(chunk_id, std::move(chunk));
+  pass_.Cache.Remember(group, chunk_id, std::move(chunk));
   pass_.Dictionary.Wrote(pass_.Chunks, data.size());
 }
 
