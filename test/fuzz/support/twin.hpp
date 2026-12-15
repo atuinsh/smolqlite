@@ -220,6 +220,10 @@ class Twin final {
   [[nodiscard]] auto Expect(const Connection& db, std::string_view sql) const
       -> bool;
   [[nodiscard]] auto ConvertEach(const Connection& db) -> Conversion;
+  [[nodiscard]] auto VerifyRefusal(const Connection& db, const Outcome& outcome,
+                                   const std::vector<Row>& schema,
+                                   const std::vector<Row>& rows) const
+      -> Conversion;
   /// The `smolqlite_column` options for merging `body`.
   [[nodiscard]] auto OptionsJson(std::string_view body) const -> std::string;
   /// Run the same schema change on both tables.
