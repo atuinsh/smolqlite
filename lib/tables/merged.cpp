@@ -67,11 +67,17 @@ CREATE INDEX IF NOT EXISTS main._smolqlite_{0}_inline ON {1}({2}, {3})
 WHERE {8};
 CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_delete AFTER DELETE ON {1}
 WHEN OLD.{4} IS {5}
+ AND (SELECT last_ord >= OLD.{3} FROM {7}
+       WHERE grp = OLD.{2} AND first_ord <= OLD.{3}
+       ORDER BY first_ord DESC LIMIT 1) IS TRUE
 BEGIN
   INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
 END;
 CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_update AFTER UPDATE OF {4} ON {1}
 WHEN OLD.{4} IS {5} AND NEW.{4} IS NOT {5}
+ AND (SELECT last_ord >= OLD.{3} FROM {7}
+       WHERE grp = OLD.{2} AND first_ord <= OLD.{3}
+       ORDER BY first_ord DESC LIMIT 1) IS TRUE
 BEGIN
   INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3});
 END;

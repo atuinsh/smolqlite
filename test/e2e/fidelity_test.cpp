@@ -129,6 +129,27 @@ TEST_CASE("a row packed after it held x'' is not marked dead") {
   CHECK(db.Int("SELECT count(*) FROM _smolqlite_1_dead") == 0);
 }
 
+TEST_CASE("a key is marked dead only if a chunk covers it") {
+  const auto [ord, dead] = GENERATE(table<int, std::string>({
+      {1, "'1'"},
+      {4, "NULL"},
+  }));
+  const std::string write =
+      GENERATE("DELETE FROM t", "UPDATE t SET body_inline = 'new'");
+  CAPTURE(ord, write);
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.Exec("INSERT INTO t (grp, ord, body) VALUES ('g', 1, 'a'), ('g', 3, 'c')");
+  db.Merge("t", {kPackAll});
+  db.Service();
+  REQUIRE(db.Eval("(SELECT group_concat(first_ord || '-' || last_ord) FROM "
+                  "_smolqlite_1_chunks)") == "'1-3'");
+  db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES ('g', 4, x'')");
+
+  db.Exec(std::format("{} WHERE ord = {}", write, ord).c_str());
+  CHECK(db.Eval("(SELECT group_concat(ord) FROM _smolqlite_1_dead)") == dead);
+}
+
 TEST_CASE("a packed row keeps its value through an update that keeps its key") {
   const std::string write =
       GENERATE("UPDATE t SET ord = ord", "UPDATE t SET grp = grp",
