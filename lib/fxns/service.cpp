@@ -41,10 +41,10 @@ constexpr auto kSettledTables = "smolqlite_settled_tables";
 
 struct SettledTables {
   std::optional<SeenWrites> At;
-  std::unordered_map<std::int64_t, sqlextpp::OwnedValue> PackedThrough;
+  std::unordered_map<ConfigId, sqlextpp::OwnedValue> PackedThrough;
 };
 
-[[nodiscard]] auto RestoreObjects(sqlextpp::Sqlite3 db, std::int64_t configId,
+[[nodiscard]] auto RestoreObjects(sqlextpp::Sqlite3 db, ConfigId configId,
                                   const tables::Merged::Names& names) -> bool {
   if (tables::Merged::HasObjects(db, configId, names.Table)) {
     return true;
@@ -63,7 +63,7 @@ struct SettledTables {
   return tables::Merged::HasObjects(db, configId, names.Table);
 }
 
-void RecordNames(tables::Config& config, std::int64_t configId,
+void RecordNames(tables::Config& config, ConfigId configId,
                  MergeColumn::Options options,
                  const tables::Merged::Names& names) {
   options.Group = names.Group;
@@ -108,7 +108,7 @@ void Service::operator()(sqlextpp::Context& ctx,
   auto& settled =
       db.ClientData().TryEmplace<SettledTables>(kSettledTables).first;
   const bool unchanged = settled.At == SeenWrites::Of(db);
-  std::unordered_map<std::int64_t, sqlextpp::OwnedValue> packed_through;
+  std::unordered_map<ConfigId, sqlextpp::OwnedValue> packed_through;
   for (const auto& entry : entries) {
     const auto options = MergeColumn::Options::FromJson(entry.Options);
     const auto& tier = options.Tiers.front();

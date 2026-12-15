@@ -408,7 +408,7 @@ void MergeColumn::operator()(
                            "a trigger on _smolqlite_config ignored the insert"};
   }
 
-  const std::int64_t config_id = *inserted;
+  const ConfigId config_id = *inserted;
 
   const auto before = sqlextpp::DatabaseSchema::FromDb(db);
   db.Exec(std::format("ALTER TABLE main.{} RENAME COLUMN {} TO {}", table_name,

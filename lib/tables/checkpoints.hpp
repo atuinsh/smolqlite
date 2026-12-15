@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 
+#include "config.hpp"
 #include "sqlextpp/sql3/owned_value.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
@@ -17,9 +18,9 @@ namespace smolqlite::tables {
 
 class Checkpoints {
  public:
-  Checkpoints(sqlextpp::Sqlite3 db, std::int64_t configId);
+  Checkpoints(sqlextpp::Sqlite3 db, ConfigId configId);
 
-  [[nodiscard]] static auto Create(sqlextpp::Sqlite3 db, std::int64_t configId)
+  [[nodiscard]] static auto Create(sqlextpp::Sqlite3 db, ConfigId configId)
       -> Checkpoints;
 
   [[nodiscard]] auto Name() const -> std::string;
@@ -57,7 +58,7 @@ class Checkpoints {
   void PruneBefore(std::chrono::milliseconds sinceEpoch);
 
   sqlextpp::Sqlite3 db_;
-  std::int64_t config_id_;
+  ConfigId config_id_;
 };
 
 }  // namespace smolqlite::tables
