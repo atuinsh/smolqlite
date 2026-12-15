@@ -11,6 +11,7 @@
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/chunk_cache.hpp"
 #include "smolqlite/tables/config.hpp"
+#include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/aux_data.hpp"
 #include "sqlextpp/sql3/context.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -27,6 +28,13 @@ struct DbEncoding {
       : Encoding(db.Encoding()) {}
 
   sqlextpp::TextEncoding Encoding;
+};
+
+struct AttachedDb final : public sqlextpp::exception::Base {
+  [[nodiscard]] AttachedDb()
+      : sqlextpp::exception::Base(
+            "smolqlite can't read packed values when another database is "
+            "attached; detach every attached database first") {}
 };
 
 }  // namespace
@@ -64,7 +72,12 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
     return inlineColumn;
   }
 
-  return ChunkCache::Of(ctx.Db(), ConfigId{configId})
+  const auto db = ctx.Db();
+  if (db.HasAttachedDbs()) {
+    throw AttachedDb{};
+  }
+
+  return ChunkCache::Of(db, ConfigId{configId})
       .and_then([&](ChunkCache& cache) -> std::optional<Chunk::Row> {
         return cache.Find(*group, *order);
       })

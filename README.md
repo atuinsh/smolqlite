@@ -107,6 +107,10 @@ You can keep reading from `body` as before.
   OR IGNORE` etc.) may fail with `SQLITE_CONSTRAINT_DATATYPE`. This happens if
   a value you're inserting has the wrong type. Regular SQLite silently skips
   the value.
+- Reading a packed value fails if another database is attached to the
+  connection, because smolqlite can't tell which database's chunks the read
+  needs. Unpacked rows still read normally, and packed rows read again once
+  you `DETACH` the other databases.
 
 From here on, every connection that uses `messages` needs to load smolqlite.
 
