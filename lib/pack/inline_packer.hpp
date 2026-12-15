@@ -1,17 +1,17 @@
-#ifndef SMOLQLITE_PACKER_HPP
-#define SMOLQLITE_PACKER_HPP
+#ifndef SMOLQLITE_PACK_INLINE_PACKER_HPP
+#define SMOLQLITE_PACK_INLINE_PACKER_HPP
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 
-#include "chunk.hpp"
-#include "compressors/zstd.hpp"
+#include "smolqlite/chunk.hpp"
+#include "smolqlite/compressors/zstd.hpp"
+#include "smolqlite/tables/chunks.hpp"
+#include "smolqlite/tables/dead.hpp"
+#include "smolqlite/tables/merged.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
-#include "tables/chunks.hpp"
-#include "tables/dead.hpp"
-#include "tables/merged.hpp"
 
 namespace sqlextpp {
 enum class TextEncoding : std::uint8_t;
@@ -20,20 +20,20 @@ enum class TextEncoding : std::uint8_t;
 namespace smolqlite {
 
 class ChunkCache;
+struct Tier;
 
-class Packer {
+}  // namespace smolqlite
+
+namespace smolqlite::pack {
+
+class InlinePacker {
  public:
   enum class Pass : std::uint8_t { kFinished, kOutOfTime };
 
-  struct Options {
-    std::size_t ChunkSizeBytes;
-    int Level;
-    std::chrono::steady_clock::time_point Deadline;
-    sqlextpp::TextEncoding Encoding;
-  };
-
-  Packer(tables::Merged merged, tables::Chunks chunks, tables::Dead dead,
-         ChunkCache& cache, const Options& options);
+  InlinePacker(tables::Merged merged, tables::Chunks chunks, tables::Dead dead,
+               ChunkCache& cache, const Tier& tier,
+               sqlextpp::TextEncoding encoding,
+               std::chrono::steady_clock::time_point deadline);
 
   [[nodiscard]] auto PackIdleGroups(const sqlextpp::AnyValue& counter) -> Pass;
 
@@ -53,6 +53,6 @@ class Packer {
   ZstdCompressor zstd_;
 };
 
-}  // namespace smolqlite
+}  // namespace smolqlite::pack
 
-#endif  // SMOLQLITE_PACKER_HPP
+#endif  // SMOLQLITE_PACK_INLINE_PACKER_HPP

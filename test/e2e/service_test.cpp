@@ -49,6 +49,21 @@ TEST_CASE(
         "0");
 }
 
+TEST_CASE("smolqlite_service resumes an interrupted pass without new writes") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.Merge("t", {kPackAll});
+  db.Exec(
+      "INSERT INTO t (grp, ord, body_inline) VALUES "
+      "('a', 1, 'first'), ('b', 1, 'second')");
+
+  db.Exec("SELECT smolqlite_service(0)");
+  REQUIRE(db.Int("SELECT count(*) FROM t WHERE body_inline IS x''") == 1);
+
+  db.Service();
+  CHECK(db.Int("SELECT count(*) FROM t WHERE body_inline IS x''") == 2);
+}
+
 TEST_CASE("smolqlite_service packs again after its pass is rolled back") {
   const smolqlite::sqlutils::Db db;
   db.CreateTable("t");
