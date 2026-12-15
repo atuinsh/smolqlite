@@ -15,7 +15,7 @@ unsafe extern "C" {
 #[error("sqlite3_auto_extension failed with code {0}")]
 pub struct RegisterError(pub c_int);
 
-pub fn register_auto_extension() -> Result<(), RegisterError> {
+pub fn register() -> Result<(), RegisterError> {
     let code = unsafe { sqlite3_auto_extension(Some(sqlite3_smolqlite_init)) };
     if code == SQLITE_OK {
         Ok(())
