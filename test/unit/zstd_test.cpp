@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "smolqlite/buffer.hpp"
 #include "smolqlite/compressors/zstd.hpp"

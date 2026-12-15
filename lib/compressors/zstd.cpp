@@ -7,6 +7,7 @@
 #include <format>
 #include <new>
 #include <span>
+#include <string>
 #include <utility>
 
 #include "zstd_dictionary.hpp"

@@ -191,8 +191,11 @@ auto Chunks::Sources(const sqlextpp::AnyValue& group) const
                .Chunk =
                    {
                        .Id = row.Int(kId),
-                       .Orders = {.First = row.Int(kFirst),
-                                  .Last = row.Int(kLast)},
+                       .Orders =
+                           {
+                               .First = row.Int(kFirst),
+                               .Last = row.Int(kLast),
+                           },
                    },
                .Tier = TierId{row.Int(kTier)},
                .IdleSince =

@@ -3,6 +3,7 @@
 #include <chrono>
 #include <format>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "smolqlite/tier.hpp"

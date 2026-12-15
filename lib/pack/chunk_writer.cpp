@@ -1,5 +1,6 @@
 #include "chunk_writer.hpp"
 
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -8,6 +9,7 @@
 #include "column_pass.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/chunk_cache.hpp"
+#include "smolqlite/compressors/zstd_dictionary.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 

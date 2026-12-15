@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <span>
 
 #include "smolqlite/algos.hpp"
@@ -10,7 +11,6 @@
 #include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/compressors/zstd_dictionary.hpp"
 #include "smolqlite/tables/chunks.hpp"
-#include "sqlextpp/sql3/select.hpp"
 
 namespace smolqlite::pack {
 
