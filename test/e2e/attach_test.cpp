@@ -118,6 +118,41 @@ TEST_CASE(
   std::filesystem::remove(path);
 }
 
+TEST_CASE(
+    "a copy that replaces an attached file fails to read instead of reading "
+    "its source") {
+  const auto directory = std::filesystem::temp_directory_path();
+  const auto path = directory / "smolqlite_attach_replaced.db";
+  const auto copy_path = directory / "smolqlite_attach_replaced_copy.db";
+  std::filesystem::remove(path);
+  std::filesystem::remove(copy_path);
+  {
+    const Db plain{path.string().c_str()};
+    plain.Exec("CREATE TABLE x (y)");
+  }
+
+  {
+    const Db db;
+    MergePacked(db, "t", "a");
+    db.Exec(std::format("VACUUM INTO '{}'", copy_path.string()).c_str());
+    db.Exec(std::format("ATTACH '{}' AS b", path.string()).c_str());
+    REQUIRE(Bodies(db, "main.t") == "'a 1,a 2'");
+    db.Exec("DETACH b");
+
+    std::filesystem::rename(copy_path, path);
+    db.Exec(std::format("ATTACH '{}' AS b", path.string()).c_str());
+
+    CHECK_THROWS_WITH(
+        Bodies(db, "b.t"),
+        std::format(
+            R"(databases ["main", "b"] all hold _smolqlite_config id 1 )"
+            "with uid {}; detach all but one",
+            db.Int("SELECT uid FROM main._smolqlite_config")));
+  }
+
+  std::filesystem::remove(path);
+}
+
 TEST_CASE("a read whose uid no database holds fails instead of reading main") {
   const Db db;
   MergePacked(db, "t", "a");
@@ -125,9 +160,7 @@ TEST_CASE("a read whose uid no database holds fails instead of reading main") {
 
   CHECK_THROWS_WITH(
       db.Eval(std::format("_smolqlite_read(1, x'', 'g', 1, {})", uid)),
-      std::format(
-          "no attached database holds _smolqlite_config id 1 with uid {}",
-          uid));
+      std::format("no database holds _smolqlite_config id 1 with uid {}", uid));
 }
 
 TEST_CASE("attached databases that swap names each read their own chunks") {

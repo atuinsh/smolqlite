@@ -89,8 +89,8 @@ ChunkCache::ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
                        const sqlextpp::Identifier& schema, ConfigId configId)
     : db_(db),
       chunks_(db, schema, configId),
+      config_(db, schema),
       config_id_(configId),
-      config_uid_(tables::Config{db, schema}.Uid(configId)),
       seen_writes_(SeenWrites::Of(db)),
       extents_(budgetBytes),
       decoded_(budgetBytes),
@@ -137,6 +137,14 @@ auto ChunkCache::Of(sqlextpp::Sqlite3 db, ConfigId configId)
           .first->second;
   cache.rollback_can_change_chunks_ = caches.RollbackCanChangeChunks;
   return cache;
+}
+
+auto ChunkCache::HasConfigUid(std::int64_t uid) -> bool {
+  if (config_uid_ != uid) {
+    config_uid_ = config_.Uid(config_id_);
+  }
+
+  return config_uid_ == uid;
 }
 
 auto ChunkCache::Find(const sqlextpp::AnyValue& group, std::int64_t ord)

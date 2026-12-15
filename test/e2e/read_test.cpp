@@ -325,3 +325,31 @@ TEST_CASE("a read decodes a chunk again when a rollback restores its bytes") {
 
   CHECK(db.Eval("(SELECT body = printf('%.64c', 'x') FROM merged)") == "1");
 }
+
+TEST_CASE("a merge that reuses a rolled-back config id reads its own chunks") {
+  const smolqlite::sqlutils::Db db;
+  const auto merge = [&db](std::string_view tag) -> void {
+    db.CreateTable("merged");
+    db.Exec(std::format("INSERT INTO merged (grp, ord, body) "
+                        "VALUES ('a', 1, printf('{} %.64c', 'x'))",
+                        tag)
+                .c_str());
+    db.Merge("merged", {
+                           {
+                               .IdleTime = std::chrono::milliseconds{0},
+                               .ChunkSizeBytes = Options::Tier::kMinSizeBytes,
+                               .Level = 1,
+                           },
+                       });
+    db.Service();
+    REQUIRE(db.Eval("(SELECT body_inline FROM merged)") == "X''");
+  };
+
+  db.Exec("BEGIN");
+  merge("first");
+  REQUIRE(db.Eval("(SELECT substr(body, 1, 5) FROM merged)") == "'first'");
+  db.Exec("ROLLBACK");
+  merge("second");
+
+  CHECK(db.Eval("(SELECT substr(body, 1, 6) FROM merged)") == "'second'");
+}

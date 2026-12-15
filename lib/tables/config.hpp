@@ -92,7 +92,7 @@ class Config {
 
   [[nodiscard]] auto All() const -> std::vector<Entry>;
 
-  [[nodiscard]] auto Keys() const -> std::vector<Ids>;
+  [[nodiscard]] auto Holds(const Ids& ids) const -> bool;
 
  private:
   sqlextpp::Sqlite3 db_;

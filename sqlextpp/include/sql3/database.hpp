@@ -11,16 +11,10 @@ SQLITE_EXTENSION_INIT3
 
 namespace sqlextpp {
 
-struct Database {
-  std::string_view Name;
-  std::string_view File;
-  unsigned int DataVersion;
-};
-
 struct Databases : std::ranges::view_interface<Databases> {
   struct Iterator {
     using iterator_concept = std::forward_iterator_tag;
-    using value_type = Database;
+    using value_type = std::string_view;
     using difference_type = std::ptrdiff_t;
 
     constexpr Iterator() noexcept = default;
@@ -28,7 +22,7 @@ struct Databases : std::ranges::view_interface<Databases> {
     [[nodiscard]] constexpr Iterator(sqlite3* db, int index) noexcept
         : db_(db), index_(index) {}
 
-    [[nodiscard]] auto operator*() const noexcept -> Database;
+    [[nodiscard]] auto operator*() const noexcept -> std::string_view;
 
     constexpr auto operator++() noexcept -> Iterator& {
       ++index_;

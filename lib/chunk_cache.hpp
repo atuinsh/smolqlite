@@ -52,9 +52,7 @@ class ChunkCache {
   [[nodiscard]] static auto Of(sqlextpp::Sqlite3 db, ConfigId configId)
       -> std::optional<ChunkCache&>;
 
-  [[nodiscard]] auto ConfigUid() const noexcept -> std::optional<std::int64_t> {
-    return config_uid_;
-  }
+  [[nodiscard]] auto HasConfigUid(std::int64_t uid) -> bool;
 
   [[nodiscard]] auto Find(const sqlextpp::AnyValue& group, std::int64_t ord)
       -> std::optional<Chunk::Row>;
@@ -124,6 +122,7 @@ class ChunkCache {
 
   sqlextpp::Sqlite3 db_;
   tables::Chunks chunks_;
+  tables::Config config_;
   ConfigId config_id_;
   std::optional<std::int64_t> config_uid_;
   SeenWrites seen_writes_;

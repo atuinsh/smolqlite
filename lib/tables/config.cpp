@@ -52,9 +52,6 @@ UPDATE {0}._smolqlite_config SET tbl = ?2, col = ?3, inl = ?4, options = ?5
 constexpr std::string_view kAllSql =
     "SELECT id, tbl, col, inl, options FROM {0}._smolqlite_config";
 
-constexpr std::string_view kKeysSql =
-    "SELECT id, uid FROM {0}._smolqlite_config";
-
 }  // namespace
 
 Config::Config(sqlextpp::Sqlite3 db)
@@ -144,17 +141,8 @@ auto Config::All() const -> std::vector<Entry> {
          std::ranges::to<std::vector>();
 }
 
-auto Config::Keys() const -> std::vector<Ids> {
-  if (!Exists()) {
-    return {};
-  }
-
-  auto keys = db_.Prepare(std::format(kKeysSql, schema_.Quoted()));
-  return keys.Open() |
-         std::views::transform([](const sqlextpp::Cursor& row) -> Ids {
-           return {.Id = ConfigId{row.Int(0)}, .Uid = row.Int(1)};
-         }) |
-         std::ranges::to<std::vector>();
+auto Config::Holds(const Ids& ids) const -> bool {
+  return Exists() && Uid(ids.Id) == ids.Uid;
 }
 
 }  // namespace smolqlite::tables
