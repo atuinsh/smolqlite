@@ -7,6 +7,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
@@ -75,6 +76,8 @@ SELECT sql FROM sqlite_schema
 constexpr std::string_view kObjects = R"((
   SELECT group_concat(type || ' ' || name, ', ' ORDER BY name)
     FROM sqlite_schema WHERE tbl_name = 't' AND name GLOB '_smolqlite_*'))";
+
+constexpr std::string_view kPacked = "printf('%.64c', 'p')";
 
 void Rebuild(const smolqlite::sqlutils::Db& db, std::string_view definition,
              std::string_view copy) {
@@ -313,4 +316,174 @@ TEST_CASE("smolqlite_service skips a rebuilt merged table missing a column") {
   CHECK(db.Eval("(SELECT count(*) FROM t WHERE body_inline IS NOT x'')") ==
         "1");
   CHECK(db.Eval("(SELECT body_inline FROM other)") == "X''");
+}
+
+TEST_CASE("smolqlite_service packs a merged table after a rename") {
+  const std::string counter = GENERATE("rowid", "ord");
+  const auto [rename, merged, columns, inline_column, body] = GENERATE(
+      table<std::string, std::string, std::string, std::string, std::string>({
+          {R"(ALTER TABLE t RENAME TO "t 2")", R"("t 2")",
+           "grp, ord, body_inline", "body_inline", "body"},
+          {"ALTER TABLE t RENAME COLUMN body_inline TO raw", "t",
+           "grp, ord, raw", "raw", "body"},
+          {"ALTER TABLE t RENAME COLUMN body TO content", "t",
+           "grp, ord, body_inline", "body_inline", "content"},
+          {R"(ALTER TABLE t RENAME COLUMN grp TO "g""x")", "t",
+           R"("g""x", ord, body_inline)", "body_inline", "body"},
+          {"ALTER TABLE t RENAME COLUMN ord TO [o r]", "t",
+           R"(grp, "o r", body_inline)", "body_inline", "body"},
+      }));
+  CAPTURE(counter, rename);
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.CreateTable("kept");
+  db.Merge("t", {
+                    .Group = sqlextpp::Identifier{"grp"},
+                    .Order = sqlextpp::Identifier{"ord"},
+                    .Counter = sqlextpp::Identifier{counter},
+                    .Tiers = {kPackAll},
+                });
+  db.Merge("kept", {kPackAll});
+  db.Exec(rename.c_str());
+  db.Exec(std::format("INSERT INTO {} ({}) VALUES ('g', 1, {})", merged,
+                      columns, kPacked)
+              .c_str());
+  db.Exec(std::format(
+              "INSERT INTO kept (grp, ord, body_inline) VALUES ('g', 1, {})",
+              kPacked)
+              .c_str());
+
+  db.Service();
+  CHECK(db.Eval(std::format("(SELECT {} FROM {})", inline_column, merged)) ==
+        "X''");
+  CHECK(db.Eval(std::format("(SELECT {} = {} FROM {})", body, kPacked,
+                            merged)) == "1");
+  CHECK(db.Eval("(SELECT body_inline FROM kept)") == "X''");
+}
+
+TEST_CASE("smolqlite_service packs a merged table whose counter was renamed") {
+  const smolqlite::sqlutils::Db db;
+  db.Exec(
+      "CREATE TABLE t (grp NOT NULL, ord INTEGER NOT NULL, seq INTEGER, body, "
+      "UNIQUE (grp, ord))");
+  db.Merge("t", {
+                    .Group = sqlextpp::Identifier{"grp"},
+                    .Order = sqlextpp::Identifier{"ord"},
+                    .Counter = sqlextpp::Identifier{"seq"},
+                    .Tiers = {kPackAll},
+                });
+  db.Exec("ALTER TABLE t RENAME COLUMN seq TO renamed");
+  db.Exec(std::format("INSERT INTO t (grp, ord, renamed, body_inline) "
+                      "VALUES ('g', 1, 1, {})",
+                      kPacked)
+              .c_str());
+
+  db.Service();
+  CHECK(db.Eval("(SELECT body_inline FROM t)") == "X''");
+  CHECK(db.Eval(std::format("(SELECT body = {} FROM t)", kPacked)) == "1");
+}
+
+TEST_CASE("smolqlite_service packs a merged table, not a copy of its schema") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.Merge("t", {kPackAll});
+  db.Exec(R"(
+    CREATE TABLE copy (grp NOT NULL, ord INTEGER NOT NULL, body_inline,
+                       body GENERATED ALWAYS AS
+                         (_smolqlite_read(1, "body_inline", "grp", "ord")),
+                       UNIQUE (grp, ord)))");
+  for (const auto* const table : {"t", "copy"}) {
+    db.Exec(std::format(
+                "INSERT INTO {} (grp, ord, body_inline) VALUES ('g', 1, {})",
+                table, kPacked)
+                .c_str());
+  }
+
+  db.Service();
+  CHECK(db.Eval("(SELECT body_inline FROM t)") == "X''");
+  CHECK(db.Eval(std::format("(SELECT body_inline = {} FROM copy)", kPacked)) ==
+        "1");
+}
+
+TEST_CASE(
+    "smolqlite_service packs a renamed table, not what took its old name") {
+  const auto [reuse, merged, inline_column, other] =
+      GENERATE(table<std::string, std::string, std::string, std::string>({
+          {"ALTER TABLE t RENAME TO t2; CREATE TABLE t (grp, ord, body_inline)",
+           "t2", "body_inline", "t"},
+          {"ALTER TABLE t RENAME COLUMN body_inline TO raw; "
+           "ALTER TABLE t ADD COLUMN body_inline",
+           "t", "raw", "t"},
+      }));
+  CAPTURE(reuse);
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.Merge("t", {kPackAll});
+  db.Exec(reuse.c_str());
+  db.Exec(std::format("INSERT INTO {} (grp, ord, {}) VALUES ('g', 1, {})",
+                      merged, inline_column, kPacked)
+              .c_str());
+  db.Exec(
+      std::format("INSERT INTO {} (grp, ord, body_inline) VALUES ('h', 1, {})",
+                  other, kPacked)
+          .c_str());
+
+  db.Service();
+  CHECK(db.Eval(std::format("(SELECT {} FROM {} WHERE grp = 'g')",
+                            inline_column, merged)) == "X''");
+  CHECK(db.Eval(std::format("(SELECT body = {} FROM {} WHERE grp = 'g')",
+                            kPacked, merged)) == "1");
+  CHECK(db.Eval(std::format("(SELECT body_inline = {} FROM {} WHERE grp = 'h')",
+                            kPacked, other)) == "1");
+}
+
+TEST_CASE("smolqlite_service restores a renamed table after a rebuild") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.Merge("t", {kPackAll});
+  db.Exec("ALTER TABLE t RENAME COLUMN grp TO session");
+  db.Service();
+  const std::string objects = db.Eval(kObjects);
+  Rebuild(
+      db,
+      "session NOT NULL, ord INTEGER NOT NULL, body_inline, body GENERATED "
+      "ALWAYS AS (_smolqlite_read(1, body_inline, session, ord)) VIRTUAL, "
+      "UNIQUE (session, ord)",
+      "(session, ord, body_inline) SELECT session, ord, body_inline FROM t");
+  db.Exec(std::format(
+              "INSERT INTO t (session, ord, body_inline) VALUES ('g', 1, {})",
+              kPacked)
+              .c_str());
+
+  db.Service();
+  CHECK(db.Eval(kObjects) == objects);
+  CHECK(db.Eval("(SELECT body_inline FROM t)") == "X''");
+  CHECK(db.Eval(std::format("(SELECT body = {} FROM t)", kPacked)) == "1");
+}
+
+TEST_CASE("smolqlite_service packs merged tables that swapped names") {
+  const smolqlite::sqlutils::Db db;
+  for (const auto* const table : {"t", "u"}) {
+    db.CreateTable(table);
+    db.Merge(table, {kPackAll});
+  }
+  db.Exec(
+      "ALTER TABLE t RENAME TO swap; ALTER TABLE u RENAME TO t; "
+      "ALTER TABLE swap RENAME TO u");
+  for (const auto* const table : {"t", "u"}) {
+    db.Exec(std::format("INSERT INTO {0} (grp, ord, body_inline) "
+                        "VALUES ('g', 1, printf('%.64c', '{0}'))",
+                        table)
+                .c_str());
+  }
+
+  db.Service();
+  CHECK(db.Eval("(SELECT group_concat(id || ' ' || tbl, ', ' ORDER BY id) "
+                "FROM _smolqlite_config)") == "'1 u, 2 t'");
+  for (const auto* const table : {"t", "u"}) {
+    CAPTURE(table);
+    CHECK(db.Eval(std::format("(SELECT body_inline FROM {})", table)) == "X''");
+    CHECK(db.Eval(std::format("(SELECT substr(body, 1, 1) FROM {})", table)) ==
+          std::format("'{}'", table));
+  }
 }

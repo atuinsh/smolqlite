@@ -401,8 +401,8 @@ void MergeColumn::operator()(
                            target.Order.Name, found.Text(0).value_or("")};
   }
 
-  const auto inserted =
-      config.Insert(target.Table.Name, target.Merged.Name, options.ToJson());
+  const auto inserted = config.Insert(target.Table.Name, target.Merged.Name,
+                                      inline_name, options.ToJson());
   if (!inserted) {
     throw UnsupportedTable{target.Table,
                            "a trigger on _smolqlite_config ignored the insert"};
@@ -477,9 +477,10 @@ void MergeColumn::operator()(
                       inline_column, group_column, order_column)
               .c_str());
 
-  tables::Merged::CreateObjects(db, config_id, target.Table.Name,
-                                target.Merged.Name,
+  tables::Merged::CreateObjects(db, config_id,
                                 {
+                                    .Table = target.Table.Name,
+                                    .Column = target.Merged.Name,
                                     .Inline = inline_name,
                                     .Group = target.Group.Name,
                                     .Order = target.Order.Name,

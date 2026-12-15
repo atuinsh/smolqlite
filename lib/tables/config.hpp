@@ -18,6 +18,7 @@ class Config {
     std::int64_t Id;
     sqlextpp::Identifier Table;
     sqlextpp::Identifier Column;
+    sqlextpp::Identifier Inline;
     std::string Options;
   };
 
@@ -34,8 +35,11 @@ class Config {
       -> std::optional<std::string>;
 
   [[nodiscard]] auto Insert(std::string_view table, std::string_view column,
+                            std::string_view inlineColumn,
                             std::string_view options)
       -> std::optional<std::int64_t>;
+
+  void Update(const Entry& entry);
 
   [[nodiscard]] auto All() const -> std::vector<Entry>;
 

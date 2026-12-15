@@ -24,11 +24,16 @@ class Merged {
  public:
   static constexpr std::string_view kPackedMarker = "x''";
 
-  struct Columns {
+  struct Names {
+    sqlextpp::Identifier Table;
+    sqlextpp::Identifier Column;
     sqlextpp::Identifier Inline;
     sqlextpp::Identifier Group;
     sqlextpp::Identifier Order;
     sqlextpp::Identifier Counter;
+
+    [[nodiscard]] friend auto operator==(const Names&, const Names&)
+        -> bool = default;
   };
 
   struct InlineRow {
@@ -37,8 +42,7 @@ class Merged {
     std::optional<std::span<const std::byte>> Bytes;
   };
 
-  Merged(sqlextpp::Sqlite3 db, std::int64_t configId,
-         const sqlextpp::Identifier& table, const Columns& columns);
+  Merged(sqlextpp::Sqlite3 db, std::int64_t configId, const Names& names);
 
   [[nodiscard]] static auto InlineColumn(std::string_view column)
       -> sqlextpp::Identifier;
@@ -47,14 +51,16 @@ class Merged {
       const sqlextpp::Identifier& inlineColumn) -> std::string;
 
   static void CreateObjects(sqlextpp::Sqlite3 db, std::int64_t configId,
-                            const sqlextpp::Identifier& table,
-                            const sqlextpp::Identifier& column,
-                            const Columns& columns);
+                            const Names& names);
 
   [[nodiscard]] static auto HasObjects(sqlextpp::Sqlite3 db,
                                        std::int64_t configId,
                                        const sqlextpp::Identifier& table)
       -> bool;
+
+  [[nodiscard]] static auto CurrentNames(sqlextpp::Sqlite3 db,
+                                         std::int64_t configId, Names stored)
+      -> Names;
 
   [[nodiscard]] auto IdleGroups(const sqlextpp::AnyValue& counter) const
       -> sqlextpp::Select<sqlextpp::AnyValue>;

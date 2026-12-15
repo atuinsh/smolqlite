@@ -20,9 +20,9 @@ CREATE TABLE IF NOT EXISTS main._smolqlite_config(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tbl TEXT NOT NULL COLLATE NOCASE,
   col TEXT NOT NULL COLLATE NOCASE,
+  inl TEXT NOT NULL,
   options TEXT NOT NULL,
-  format INTEGER NOT NULL,
-  UNIQUE (tbl, col)))";
+  format INTEGER NOT NULL))";
 
 constexpr std::string_view kExistsSql =
     "SELECT 1 FROM main.sqlite_schema "
@@ -35,12 +35,16 @@ constexpr std::string_view kOptionsSql =
     "SELECT options FROM main._smolqlite_config WHERE id = ?1";
 
 constexpr std::string_view kInsertSql = R"(
-INSERT INTO main._smolqlite_config(tbl, col, options, format)
-VALUES (?1, ?2, ?3, 1)
+INSERT INTO main._smolqlite_config(tbl, col, inl, options, format)
+VALUES (?1, ?2, ?3, ?4, 1)
 RETURNING id)";
 
+constexpr std::string_view kUpdateSql = R"(
+UPDATE main._smolqlite_config SET tbl = ?2, col = ?3, inl = ?4, options = ?5
+ WHERE id = ?1)";
+
 constexpr std::string_view kAllSql =
-    "SELECT id, tbl, col, options FROM main._smolqlite_config";
+    "SELECT id, tbl, col, inl, options FROM main._smolqlite_config";
 
 }  // namespace
 
@@ -80,14 +84,21 @@ auto Config::Options(std::int64_t configId) const
 }
 
 auto Config::Insert(std::string_view table, std::string_view column,
-                    std::string_view options) -> std::optional<std::int64_t> {
+                    std::string_view inlineColumn, std::string_view options)
+    -> std::optional<std::int64_t> {
   auto insert = db_.Prepare(kInsertSql);
-  auto inserted = insert.Open(table, column, options);
+  auto inserted = insert.Open(table, column, inlineColumn, options);
   if (!inserted.Step()) {
     return std::nullopt;
   }
 
   return inserted.Int(0);
+}
+
+void Config::Update(const Entry& entry) {
+  auto update = db_.Prepare(kUpdateSql);
+  update.Open(entry.Id, entry.Table, entry.Column, entry.Inline, entry.Options)
+      .Exec();
 }
 
 auto Config::All() const -> std::vector<Entry> {
@@ -100,7 +111,9 @@ auto Config::All() const -> std::vector<Entry> {
                    sqlextpp::Identifier{std::string{row.Text(1).value_or("")}},
                .Column =
                    sqlextpp::Identifier{std::string{row.Text(2).value_or("")}},
-               .Options = std::string{row.Text(3).value_or("")},
+               .Inline =
+                   sqlextpp::Identifier{std::string{row.Text(3).value_or("")}},
+               .Options = std::string{row.Text(4).value_or("")},
            };
          }) |
          std::ranges::to<std::vector>();

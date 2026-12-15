@@ -44,26 +44,38 @@ struct SettledTables {
   std::unordered_map<std::int64_t, sqlextpp::OwnedValue> PackedThrough;
 };
 
-[[nodiscard]] auto RestoreObjects(sqlextpp::Sqlite3 db,
-                                  const tables::Config::Entry& entry,
-                                  const tables::Merged::Columns& columns)
-    -> bool {
-  const std::array<std::reference_wrapper<const sqlextpp::Identifier>, 4> used =
-      {entry.Column, columns.Group, columns.Order, columns.Counter};
+[[nodiscard]] auto RestoreObjects(sqlextpp::Sqlite3 db, std::int64_t configId,
+                                  const tables::Merged::Names& names) -> bool {
+  if (tables::Merged::HasObjects(db, configId, names.Table)) {
+    return true;
+  }
+
+  const std::array<std::reference_wrapper<const sqlextpp::Identifier>, 5> used =
+      {names.Column, names.Inline, names.Group, names.Order, names.Counter};
   const auto has_column = [&](const sqlextpp::Identifier& column) -> bool {
-    return db.HasColumn(entry.Table, column);
+    return db.HasColumn(names.Table, column);
   };
   if (!std::ranges::all_of(used, has_column)) {
     return false;
   }
 
-  if (tables::Merged::HasObjects(db, entry.Id, entry.Table)) {
-    return true;
-  }
+  tables::Merged::CreateObjects(db, configId, names);
+  return tables::Merged::HasObjects(db, configId, names.Table);
+}
 
-  tables::Merged::CreateObjects(db, entry.Id, entry.Table, entry.Column,
-                                columns);
-  return tables::Merged::HasObjects(db, entry.Id, entry.Table);
+void RecordNames(tables::Config& config, std::int64_t configId,
+                 MergeColumn::Options options,
+                 const tables::Merged::Names& names) {
+  options.Group = names.Group;
+  options.Order = names.Order;
+  options.Counter = names.Counter;
+  config.Update({
+      .Id = configId,
+      .Table = names.Table,
+      .Column = names.Column,
+      .Inline = names.Inline,
+      .Options = options.ToJson(),
+  });
 }
 
 }  // namespace
@@ -78,7 +90,7 @@ void Service::operator()(sqlextpp::Context& ctx,
     throw sqlextpp::exception::WriteInProgress{kName, *writer};
   }
 
-  const tables::Config config{db};
+  tables::Config config{db};
   if (!config.Exists()) {
     return;
   }
@@ -97,16 +109,6 @@ void Service::operator()(sqlextpp::Context& ctx,
   const bool unchanged = settled.At == SeenWrites::Of(db);
   std::unordered_map<std::int64_t, sqlextpp::OwnedValue> packed_through;
   for (const auto& entry : entries) {
-    auto inline_column = tables::Merged::InlineColumn(entry.Column);
-    if (!db.HasColumn(entry.Table, inline_column)) {
-      continue;
-    }
-
-    const auto cache = ChunkCache::Of(db, entry.Id);
-    if (!cache) {
-      continue;
-    }
-
     const auto options = MergeColumn::Options::FromJson(entry.Options);
     const auto& tier = options.Tiers.front();
     tables::Checkpoints checkpoints{db, entry.Id};
@@ -117,17 +119,25 @@ void Service::operator()(sqlextpp::Context& ctx,
       continue;
     }
 
-    const tables::Merged::Columns columns{
-        .Inline = std::move(inline_column),
+    const tables::Merged::Names stored{
+        .Table = entry.Table,
+        .Column = entry.Column,
+        .Inline = entry.Inline,
         .Group = options.Group,
         .Order = options.Order,
         .Counter = options.Counter,
     };
-    if (!RestoreObjects(db, entry, columns)) {
+    const auto names = tables::Merged::CurrentNames(db, entry.Id, stored);
+    const auto cache = ChunkCache::Of(db, entry.Id);
+    if (!cache || !RestoreObjects(db, entry.Id, names)) {
       continue;
     }
 
-    checkpoints.Record(now, entry.Table, options.Counter);
+    if (names != stored) {
+      RecordNames(config, entry.Id, options, names);
+    }
+
+    checkpoints.Record(now, names.Table, names.Counter);
     checkpoints.Prune(now - options.Tiers.back().IdleTime);
 
     const auto idle_counter = checkpoints.CounterAt(now - tier.IdleTime);
@@ -136,7 +146,7 @@ void Service::operator()(sqlextpp::Context& ctx,
     }
 
     Packer packer{
-        tables::Merged{db, entry.Id, entry.Table, columns},
+        tables::Merged{db, entry.Id, names},
         tables::Chunks{db, entry.Id},
         tables::Dead{db, entry.Id},
         cache.value(),
