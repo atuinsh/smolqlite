@@ -26,20 +26,20 @@ text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Hel
 <text x="752" y="304" class="muted tick" text-anchor="middle">200%</text>
 <text x="0" y="138" class="name">Agent transcripts</text>
 <text x="0" y="154" class="muted">256 MiB uncompressed</text>
-<path d="M160,124H221.35A4,4 0 0 1 225.35,128V136A4,4 0 0 1 221.35,140H160Z" fill="#006edb"/>
-<text x="231.35" y="136">22%</text>
+<path d="M160,124H221.36A4,4 0 0 1 225.36,128V136A4,4 0 0 1 221.36,140H160Z" fill="#006edb"/>
+<text x="231.36" y="136">22%</text>
 <path d="M160,142H281.32A4,4 0 0 1 285.32,146V154A4,4 0 0 1 281.32,158H160Z" fill="#eb670f"/>
 <text x="291.32" y="154">42%</text>
 <text x="0" y="196" class="name">Chat</text>
 <text x="0" y="212" class="muted">104 MiB uncompressed</text>
-<path d="M160,182H305.05A4,4 0 0 1 309.05,186V194A4,4 0 0 1 305.05,198H160Z" fill="#006edb"/>
-<text x="315.05" y="194">50%</text>
+<path d="M160,182H305.06A4,4 0 0 1 309.06,186V194A4,4 0 0 1 305.06,198H160Z" fill="#006edb"/>
+<text x="315.06" y="194">50%</text>
 <path d="M160,200H317.82A4,4 0 0 1 321.82,204V212A4,4 0 0 1 317.82,216H160Z" fill="#eb670f"/>
 <text x="327.82" y="212">55%</text>
 <text x="0" y="254" class="name">Random blobs</text>
 <text x="0" y="270" class="muted">8.7 MiB uncompressed</text>
-<path d="M160,240H648.45A4,4 0 0 1 652.45,244V252A4,4 0 0 1 648.45,256H160Z" fill="#006edb"/>
-<text x="658.45" y="252">166%</text>
+<path d="M160,240H648.58A4,4 0 0 1 652.58,244V252A4,4 0 0 1 648.58,256H160Z" fill="#006edb"/>
+<text x="658.58" y="252">166%</text>
 <path d="M160,258H483.94A4,4 0 0 1 487.94,262V270A4,4 0 0 1 483.94,274H160Z" fill="#eb670f"/>
 <text x="493.94" y="270">111%</text>
 <line x1="456" y1="108" x2="456" y2="286" stroke="#59636e" stroke-width="1.5" stroke-dasharray="6 4"/>
