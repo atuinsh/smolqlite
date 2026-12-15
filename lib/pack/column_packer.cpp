@@ -1,7 +1,9 @@
 #include "column_packer.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <ranges>
 
 #include "column_pass.hpp"
 #include "inline_packer.hpp"
@@ -20,15 +22,13 @@ auto ColumnPacker::Pack(ColumnPass& pass, const Schedule& schedule) const
   }
 
   // Coldest first so a group eligible for several tiers is rewritten once.
-  for (std::size_t count = cutoffs.size(); count > 1; --count) {
-    const auto index = count - 1;
+  const auto targets =
+      std::views::iota(1UZ, cutoffs.size()) | std::views::reverse;
+  return std::ranges::all_of(targets, [&](std::size_t index) -> bool {
     Promoter promoter{pass, TierId{static_cast<std::int64_t>(index)},
                       tiers_[index]};
-    if (!promoter.PromoteIdleGroups(cutoffs[index])) {
-      return false;
-    }
-  }
-  return true;
+    return promoter.PromoteIdleGroups(cutoffs[index]);
+  });
 }
 
 }  // namespace smolqlite::pack

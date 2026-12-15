@@ -1,5 +1,7 @@
 #include <catch2/catch_amalgamated.hpp>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <format>
@@ -50,10 +52,14 @@ class Sessions final {
   }
 
   void Write(std::string_view sql) const {
-    for (const auto& [table, body] :
-         {std::pair{"merged", "body_inline"}, std::pair{"plain", "body"}}) {
+    constexpr std::array kTables{
+        std::pair{"merged", "body_inline"},
+        std::pair{"plain", "body"},
+    };
+    std::ranges::for_each(kTables, [&](const auto& columns) -> void {
+      const auto& [table, body] = columns;
       db_.Exec(std::vformat(sql, std::make_format_args(table, body)).c_str());
-    }
+    });
   }
 
   void Service() const { db_.Service(); }
@@ -431,21 +437,22 @@ TEST_CASE("promotion rejects invalid source ranges before retiring chunks") {
 
 TEST_CASE("a service deadline is shared across columns and tiers") {
   const smolqlite::sqlutils::Db db;
-  for (const std::string_view table : {"a", "b"}) {
-    db.CreateTable(table);
-    db.Merge(table, {kFresh, kWeek});
-    db.Exec(std::format("INSERT INTO {} (grp, ord, body_inline) "
-                        "VALUES ('g', 1, 'hello')",
-                        table)
-                .c_str());
-  }
+  std::ranges::for_each(
+      std::array{"a", "b"}, [&](std::string_view table) -> void {
+        db.CreateTable(table);
+        db.Merge(table, {kFresh, kWeek});
+        db.Exec(std::format("INSERT INTO {} (grp, ord, body_inline) "
+                            "VALUES ('g', 1, 'hello')",
+                            table)
+                    .c_str());
+      });
   db.Service();
-  for (const int index : {1, 2}) {
+  std::ranges::for_each(std::array{1, 2}, [&](int index) -> void {
     db.Exec(std::format("UPDATE _smolqlite_{0}_checkpoints SET time_ms = 1;"
                         "UPDATE _smolqlite_{0}_chunks SET idle_since_ms = 1",
                         index)
                 .c_str());
-  }
+  });
   db.Exec("SELECT smolqlite_service(0)");
   constexpr std::string_view kPromoted =
       "SELECT (SELECT tier FROM _smolqlite_1_chunks) + "

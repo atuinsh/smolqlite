@@ -1,6 +1,7 @@
 #ifndef SMOLQLITE_PACK_COLUMN_PACKER_HPP
 #define SMOLQLITE_PACK_COLUMN_PACKER_HPP
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -50,13 +51,15 @@ class ColumnPacker {
       -> Schedule {
     const auto time = std::chrono::floor<std::chrono::milliseconds>(now);
     Schedule schedule;
-    for (const auto& tier : tiers_) {
+    const auto schedule_tier = [&](const Tier& tier) -> bool {
       auto cutoff = checkpoints_.NewestAt(time - tier.IdleTime());
       if (!cutoff) {
-        break;
+        return false;
       }
       schedule.Cutoffs.push_back(std::move(*cutoff));
-    }
+      return true;
+    };
+    static_cast<void>(std::ranges::all_of(tiers_, schedule_tier));
     return schedule;
   }
 

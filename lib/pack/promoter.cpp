@@ -1,11 +1,13 @@
 #include "promoter.hpp"
 
+#include <algorithm>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <optional>
+#include <functional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,59 +25,68 @@
 
 namespace smolqlite::pack {
 
+namespace {
+
+void ValidateRanges(std::span<const tables::Chunks::Source> sources) {
+  const auto orders = sources |
+                      std::views::transform(&tables::Chunks::Source::Chunk) |
+                      std::views::transform(&tables::Chunks::Extent::Orders);
+  if (std::ranges::any_of(orders, [](tables::Chunks::Range range) -> bool {
+        return range.First > range.Last;
+      })) {
+    throw CorruptChunk{"a chunk's order range is reversed"};
+  }
+
+  const auto overlaps = [](tables::Chunks::Range left,
+                           tables::Chunks::Range right) -> bool {
+    return left.Last >= right.First;
+  };
+  if (const auto overlap = std::ranges::adjacent_find(orders, overlaps);
+      overlap != orders.end()) {
+    throw CorruptChunk{std::format("a group's chunk ranges overlap at order {}",
+                                   overlap[1].First)};
+  }
+}
+
+}  // namespace
+
 auto Promoter::PromoteIdleGroups(const tables::Checkpoints::Checkpoint& cutoff)
     -> bool {
   // An equality on tier lets SQLite seek by idle_since_ms in each tier.
-  for (const auto source : std::views::iota(std::int64_t{0}, target_.Value)) {
-    for (const auto& group :
-         pass_.Merged.IdleGroupsInTier(TierId{source}, cutoff)) {
-      if (!PromoteGroup(group)) {
-        return false;
-      }
-    }
-  }
-  return true;
+  const auto promote = std::bind_front(&Promoter::PromoteGroup, this);
+  const auto sources = std::views::iota(std::int64_t{0}, target_.Value);
+  return std::ranges::all_of(sources, [&](std::int64_t source) -> bool {
+    return std::ranges::all_of(
+        pass_.Merged.IdleGroupsInTier(TierId{source}, cutoff), promote);
+  });
 }
 
 auto Promoter::PromoteGroup(const sqlextpp::AnyValue& group) -> bool {
-  // Snapshot the ranges before replacing any of them. A retained chunk
-  // separates two gaps, even when both sides fit in one output chunk.
   const auto sources = pass_.Chunks.Sources(group);
-  std::optional<std::int64_t> last;
-  for (const auto& source : sources) {
-    const auto& orders = source.Chunk.Orders;
-    if (orders.First > orders.Last) {
-      throw CorruptChunk{"a chunk's order range is reversed"};
-    }
-    if (last && *last >= orders.First) {
-      throw CorruptChunk{std::format(
-          "a group's chunk ranges overlap at order {}", orders.First)};
-    }
-    last = orders.Last;
-  }
+  ValidateRanges(sources);
 
   auto pending = writer_.NewChunk();
   std::ptrdiff_t gap = 0;
-  for (const auto& source : sources) {
+  const auto promote = [&](const tables::Chunks::Source& source) -> bool {
+    // A retained chunk separates two gaps, even if both sides fit together.
     if (source.Tier >= target_) {
       ++gap;
-      continue;
+      return true;
     }
 
     CopyLiveRows(group, source, gap, pending);
     pass_.Chunks.Delete(source.Chunk.Id);
     pass_.Dead.Forget(group, source.Chunk.Orders);
-    if (pass_.Expired()) {
-      break;
-    }
-  }
+    return !pass_.Expired();
+  };
+  const bool finished = std::ranges::all_of(sources, promote);
 
   // A source chunk is the unit of progress. Commit all its surviving rows
   // even when the deadline cuts this group short.
   if (!pending.Empty()) {
     writer_.Write(group, pending);
   }
-  return !pass_.Expired();
+  return finished && !pass_.Expired();
 }
 
 void Promoter::CopyLiveRows(const sqlextpp::AnyValue& group,
@@ -93,13 +104,14 @@ void Promoter::CopyLiveRows(const sqlextpp::AnyValue& group,
   // across holes where a real empty blob happens to look like a marker.
   auto packed = pass_.Merged.PackedOrders(group, orders);
   auto live = packed.begin();
-  for (const auto& row : rows) {
-    while (live != packed.end() && *live < row.Order) {
-      ++live;
-    }
+  std::ranges::for_each(rows, [&](const Chunk::OrderedRow& row) -> void {
+    live = std::ranges::find_if(
+        live, packed.end(),
+        std::bind_back(std::ranges::greater_equal{}, row.Order));
     if (live == packed.end() || *live != row.Order) {
-      continue;
+      return;
     }
+    ++live;
 
     const ChunkBuilder::Row candidate{
         .Order = row.Order,
@@ -113,7 +125,7 @@ void Promoter::CopyLiveRows(const sqlextpp::AnyValue& group,
       pending = writer_.NewChunk();
     }
     pending.Append(candidate);
-  }
+  });
 }
 
 }  // namespace smolqlite::pack
