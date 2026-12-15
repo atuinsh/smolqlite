@@ -17,6 +17,7 @@
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "tables/chunks.hpp"
 #include "tables/config.hpp"
+#include "tables/dictionaries.hpp"
 
 namespace smolqlite {
 
@@ -113,7 +114,7 @@ class ChunkCache {
   LruCache<GroupKey, GroupExtents, GroupKey::Hash> extents_;
   LruCache<std::int64_t, Chunk> decoded_;
   LruCache<std::int64_t, VerifiedChunk> verified_;
-  ZstdCompressor zstd_;
+  ZstdDecoder<tables::Dictionaries> decoder_;
 };
 
 }  // namespace smolqlite

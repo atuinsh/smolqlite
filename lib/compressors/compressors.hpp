@@ -17,8 +17,13 @@ concept Compressor = requires(C& comp, std::span<const std::byte> src,
                               std::span<std::byte> dst) {
   { comp.CompressBound(src.size()) } -> std::same_as<std::size_t>;
   { comp.Compress(src, dst) } -> std::same_as<std::span<std::byte>>;
-  { comp.DecompressedSize(src) } -> std::same_as<std::size_t>;
-  { comp.Decompress(src, dst) } -> std::same_as<std::span<std::byte>>;
+};
+
+template <typename D>
+concept Decompressor = requires(D& decoder, std::span<const std::byte> src,
+                                std::span<std::byte> dst) {
+  { decoder.DecompressedSize(src) } -> std::same_as<std::size_t>;
+  { decoder.Decompress(src, dst) } -> std::same_as<std::span<std::byte>>;
 };
 
 }  // namespace smolqlite

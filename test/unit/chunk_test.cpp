@@ -35,7 +35,8 @@ TEST_CASE("Chunk::Decode refuses a text encoding its format does not know") {
   stored.resize(1 +
                 zstd.Compress(decoded, std::span{stored}.subspan(1)).size());
 
-  CHECK_THROWS_WITH(smolqlite::Chunk::Decode(stored, zstd),
+  smolqlite::ZstdDecoder decoder;
+  CHECK_THROWS_WITH(smolqlite::Chunk::Decode(stored, decoder),
                     Catch::Matchers::ContainsSubstring(
                         std::format("text encoding {}", encoding)));
 }
@@ -58,8 +59,10 @@ TEST_CASE("Chunk::Decode returns text in the encoding it was encoded with") {
   };
 
   smolqlite::ZstdCompressor zstd{1};
-  const auto chunk =
-      smolqlite::Chunk::Decode(smolqlite::Chunk::Of(rows).Encode(zstd), zstd);
+  const auto stored = smolqlite::Chunk::Of(rows).Encode(zstd);
+
+  smolqlite::ZstdDecoder decoder;
+  const auto chunk = smolqlite::Chunk::Decode(stored, decoder);
   const auto row = chunk.Find(2);
   const auto* const text =
       row ? std::get_if<sqlextpp::EncodedTextView>(&*row) : nullptr;

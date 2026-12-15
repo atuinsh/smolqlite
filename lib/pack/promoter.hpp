@@ -7,6 +7,7 @@
 #include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/chunks.hpp"
+#include "smolqlite/tables/dictionaries.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 
@@ -32,7 +33,7 @@ class Promoter {
   ColumnPass& pass_;
   TierId target_;
   ChunkWriter writer_;
-  ZstdCompressor decoder_;
+  ZstdDecoder<tables::Dictionaries> decoder_;
 };
 
 }  // namespace smolqlite::pack

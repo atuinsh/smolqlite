@@ -11,10 +11,8 @@
 
 namespace {
 
-using smolqlite::sqlutils::Db;
-
-constexpr Db::Tier kFresh{std::chrono::milliseconds{0}, 8192, 1};
-constexpr Db::Tier kCold{std::chrono::days{1}, 64UZ * 1024, 9};
+constexpr smolqlite::Tier kFresh{std::chrono::milliseconds{0}, 8192, 1};
+constexpr smolqlite::Tier kCold{std::chrono::days{1}, 64UZ * 1024, 9};
 
 constexpr int kTrainingGroups = 100;
 
@@ -22,7 +20,7 @@ constexpr std::string_view kDictionaryCount =
     "SELECT count(*) FROM sqlite_schema WHERE name = "
     "'_smolqlite_1_dictionaries'";
 
-void InsertGroups(const Db& db, int first, int count) {
+void InsertGroups(const smolqlite::sqlutils::Db& db, int first, int count) {
   db.Exec(std::format(R"(
     WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < {1} * 8)
     INSERT INTO plain (grp, ord, body)
@@ -35,14 +33,14 @@ void InsertGroups(const Db& db, int first, int count) {
               .c_str());
 }
 
-void Promote(const Db& db) {
+void Promote(const smolqlite::sqlutils::Db& db) {
   db.Exec(R"(
     UPDATE _smolqlite_1_checkpoints SET time_ms = time_ms - 86400000;
     UPDATE _smolqlite_1_chunks SET idle_since_ms = idle_since_ms - 86400000)");
   db.Service();
 }
 
-void CreateTables(const Db& db) {
+void CreateTables(const smolqlite::sqlutils::Db& db) {
   db.CreateTable("plain");
   db.CreateTable("merged");
   db.Merge("merged", {kFresh, kCold});
@@ -51,7 +49,7 @@ void CreateTables(const Db& db) {
 }  // namespace
 
 TEST_CASE("promotion reads mixed frames and reuses the column dictionary") {
-  const Db writer{"file:/dictionary_test?vfs=memdb"};
+  const smolqlite::sqlutils::Db writer{"file:/dictionary_test?vfs=memdb"};
   CreateTables(writer);
 
   InsertGroups(writer, 0, kTrainingGroups);
@@ -61,7 +59,7 @@ TEST_CASE("promotion reads mixed frames and reuses the column dictionary") {
   const auto dictionary_id =
       writer.Int("SELECT id FROM _smolqlite_1_dictionaries");
 
-  const Db reader{"file:/dictionary_test?vfs=memdb"};
+  const smolqlite::sqlutils::Db reader{"file:/dictionary_test?vfs=memdb"};
   CHECK(reader.Mismatches("plain", "merged") == std::nullopt);
 
   InsertGroups(writer, kTrainingGroups, 1);
@@ -83,7 +81,7 @@ TEST_CASE("promotion reads mixed frames and reuses the column dictionary") {
 }
 
 TEST_CASE("dictionary failures leave ordinary frames readable") {
-  const Db db;
+  const smolqlite::sqlutils::Db db;
   CreateTables(db);
 
   InsertGroups(db, 0, kTrainingGroups);
@@ -120,7 +118,7 @@ TEST_CASE("dictionary failures leave ordinary frames readable") {
 }
 
 TEST_CASE("rewriting a small column does not count the same bytes twice") {
-  const Db db;
+  const smolqlite::sqlutils::Db db;
   CreateTables(db);
 
   constexpr int kSmallGroups = 40;
@@ -141,12 +139,13 @@ TEST_CASE("rewriting a small column does not count the same bytes twice") {
 }
 
 TEST_CASE("flushing midway through a source counts only surviving bytes") {
-  const Db db;
+  const smolqlite::sqlutils::Db db;
   db.CreateTable("plain");
   db.CreateTable("merged");
 
-  constexpr Db::Tier kWarm{std::chrono::milliseconds{0}, 512UZ * 1024, 1};
-  constexpr Db::Tier kCool{std::chrono::days{1}, 640UZ * 1024, 3};
+  constexpr smolqlite::Tier kWarm{std::chrono::milliseconds{0}, 512UZ * 1024,
+                                  1};
+  constexpr smolqlite::Tier kCool{std::chrono::days{1}, 640UZ * 1024, 3};
   db.Merge("merged", {kWarm, kCool});
 
   // The 920 KiB group packs as 300 | 300 + 160 | 160 and promotes to
@@ -167,7 +166,7 @@ TEST_CASE("flushing midway through a source counts only surviving bytes") {
 }
 
 TEST_CASE("a single large chunk supplies multiple training samples") {
-  const Db db;
+  const smolqlite::sqlutils::Db db;
   db.CreateTable("plain");
   db.CreateTable("merged");
   db.Merge("merged", {kFresh});
@@ -184,7 +183,7 @@ TEST_CASE("a single large chunk supplies multiple training samples") {
 }
 
 TEST_CASE("training and the frames that depend on it roll back together") {
-  const Db db;
+  const smolqlite::sqlutils::Db db;
   CreateTables(db);
   InsertGroups(db, 0, kTrainingGroups);
 

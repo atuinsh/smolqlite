@@ -30,6 +30,14 @@ constexpr std::size_t kMaxRowBytes = 512;
 constexpr int kMaxLevel = 22;
 constexpr std::size_t kDictionaryBytes = 4096;
 
+struct FrameDictionary {
+  std::optional<smolqlite::ZstdDictionary> Dictionary;
+
+  [[nodiscard]] auto Load() const -> std::optional<smolqlite::ZstdDictionary> {
+    return Dictionary;
+  }
+};
+
 struct Stored {
   bool IsText;
   std::vector<std::byte> Bytes;
@@ -103,7 +111,8 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
     return 0;
   }
 
-  smolqlite::ZstdCompressor reader{[&] -> auto { return dictionary; }};
+  smolqlite::ZstdDecoder reader{
+      FrameDictionary{.Dictionary = std::move(dictionary)}};
   const auto chunk = smolqlite::Chunk::Decode(encoded, reader);
 
   for (const auto& [order, stored] : model) {

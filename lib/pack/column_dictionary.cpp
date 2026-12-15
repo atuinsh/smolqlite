@@ -24,7 +24,7 @@ constexpr std::size_t kDictionaryBytes = 112UZ * 1024;
 [[nodiscard]] auto Train(const tables::Chunks& chunks)
     -> std::optional<ZstdDictionary> {
   ZstdTrainer trainer;
-  ZstdCompressor decoder;
+  ZstdDecoder decoder;
   std::size_t remaining = kSampleBytes;
 
   const auto sample = [&](std::span<const std::byte> stored) -> bool {

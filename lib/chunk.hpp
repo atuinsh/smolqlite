@@ -56,18 +56,18 @@ struct Chunk {
   auto operator=(Chunk&&) noexcept -> Chunk& = default;
   ~Chunk() = default;
 
-  template <Compressor C>
+  template <Decompressor D>
   [[nodiscard]] static auto Decode(std::span<const std::byte> stored,
-                                   C& compressor) -> Chunk;
+                                   D& decoder) -> Chunk;
 
   [[nodiscard]] static auto Of(std::span<const OrderedRow> rows) -> Chunk;
 
   template <Compressor C>
   [[nodiscard]] auto Encode(C& compressor) const -> ByteBuffer;
 
-  template <Compressor C>
+  template <Decompressor D>
   [[nodiscard]] static auto Decompress(std::span<const std::byte> stored,
-                                       C& compressor) -> ByteBuffer;
+                                       D& decoder) -> ByteBuffer;
 
   [[nodiscard]] static constexpr auto DecodedBytes(
       std::size_t rowCount, std::size_t valueBytes) noexcept -> std::size_t {
@@ -210,9 +210,9 @@ struct UnencodableChunk final : public sqlextpp::exception::Base {
             std::format("cannot encode a chunk: {}", reason)) {}
 };
 
-template <Compressor C>
-auto Chunk::Decode(std::span<const std::byte> stored, C& compressor) -> Chunk {
-  auto decoded = Decompress(stored, compressor);
+template <Decompressor D>
+auto Chunk::Decode(std::span<const std::byte> stored, D& decoder) -> Chunk {
+  auto decoded = Decompress(stored, decoder);
   const Header header{decoded};
   return Chunk{std::move(decoded), header};
 }
@@ -227,18 +227,18 @@ auto Chunk::Encode(C& compressor) const -> ByteBuffer {
   return stored;
 }
 
-template <Compressor C>
-auto Chunk::Decompress(std::span<const std::byte> stored, C& compressor)
+template <Decompressor D>
+auto Chunk::Decompress(std::span<const std::byte> stored, D& decoder)
     -> ByteBuffer {
   const auto frame = Frame(stored);
   try {
-    const std::size_t size = compressor.DecompressedSize(frame);
+    const std::size_t size = decoder.DecompressedSize(frame);
     if (size > kMaxDecodedBytes) {
       throw OversizedChunk{size};
     }
 
     ByteBuffer decoded(size);
-    if (const auto written = compressor.Decompress(frame, decoded).size();
+    if (const auto written = decoder.Decompress(frame, decoded).size();
         written != size) {
       throw CorruptChunk{
           std::format("it decoded to {} bytes, not the {} its frame records",

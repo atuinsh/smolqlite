@@ -10,15 +10,13 @@
 
 #include "checkpoints.hpp"
 #include "config.hpp"
+#include "dictionaries.hpp"
 #include "smolqlite/chunk.hpp"
+#include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
-
-namespace smolqlite {
-struct ZstdCompressor;
-}  // namespace smolqlite
 
 namespace smolqlite::tables {
 
@@ -68,14 +66,14 @@ class Chunks {
 
   [[nodiscard]] auto StoredBytesUpTo(std::size_t limit) const -> std::size_t;
 
-  [[nodiscard]] auto Decoder() const -> ZstdCompressor;
+  [[nodiscard]] auto Decoder() const -> ZstdDecoder<Dictionaries>;
 
-  [[nodiscard]] auto Decode(std::int64_t chunkId, ZstdCompressor& zstd) const
-      -> Chunk;
+  [[nodiscard]] auto Decode(std::int64_t chunkId,
+                            ZstdDecoder<Dictionaries>& decoder) const -> Chunk;
 
   [[nodiscard]] auto Decode(std::int64_t chunkId,
                             std::span<const std::byte> stored,
-                            ZstdCompressor& zstd) const -> Chunk;
+                            ZstdDecoder<Dictionaries>& decoder) const -> Chunk;
 
   [[nodiscard]] auto Extents(const sqlextpp::AnyValue& group) const
       -> std::vector<Extent>;

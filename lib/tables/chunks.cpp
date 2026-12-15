@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <functional>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -137,25 +136,25 @@ auto Chunks::StoredBytesUpTo(std::size_t limit) const -> std::size_t {
   return total;
 }
 
-auto Chunks::Decoder() const -> ZstdCompressor {
-  return ZstdCompressor{
-      std::bind_front(&Dictionaries::Load, Dictionaries{db_, config_id_})};
+auto Chunks::Decoder() const -> ZstdDecoder<Dictionaries> {
+  return ZstdDecoder{Dictionaries{db_, config_id_}};
 }
 
-auto Chunks::Decode(std::int64_t chunkId, ZstdCompressor& zstd) const -> Chunk {
+auto Chunks::Decode(std::int64_t chunkId,
+                    ZstdDecoder<Dictionaries>& decoder) const -> Chunk {
   auto stored = Data(chunkId);
   const auto data = stored.begin();
   if (data == stored.end()) {
     throw MissingChunk{config_id_, chunkId};
   }
 
-  return Decode(chunkId, *data, zstd);
+  return Decode(chunkId, *data, decoder);
 }
 
 auto Chunks::Decode(std::int64_t chunkId, std::span<const std::byte> stored,
-                    ZstdCompressor& zstd) const -> Chunk {
+                    ZstdDecoder<Dictionaries>& decoder) const -> Chunk {
   try {
-    return Chunk::Decode(stored, zstd);
+    return Chunk::Decode(stored, decoder);
   } catch (const CorruptChunk& err) {
     throw CorruptChunk{config_id_, chunkId, err};
   } catch (const OversizedChunk& err) {

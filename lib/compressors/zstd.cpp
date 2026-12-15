@@ -8,7 +8,6 @@
 #include <new>
 #include <span>
 #include <string>
-#include <utility>
 
 #include "zstd_dictionary.hpp"
 
@@ -28,18 +27,13 @@ auto Check(std::size_t result) -> std::size_t {
 
 ZstdCompressor::ZstdCompressor() : ZstdCompressor(ZSTD_CLEVEL_DEFAULT) {}
 
-ZstdCompressor::ZstdCompressor(int level)
-    : cctx_(ZSTD_createCCtx()), dctx_(ZSTD_createDCtx()) {
-  if (!cctx_ || !dctx_) {
+ZstdCompressor::ZstdCompressor(int level) : cctx_(ZSTD_createCCtx()) {
+  if (!cctx_) {
     throw std::bad_alloc{};
   }
 
   Check(ZSTD_CCtx_setParameter(cctx_.get(), ZSTD_c_compressionLevel, level));
   Check(ZSTD_CCtx_setParameter(cctx_.get(), ZSTD_c_checksumFlag, 1));
-}
-
-ZstdCompressor::ZstdCompressor(DictionaryLoader load) : ZstdCompressor() {
-  load_ = std::move(load);
 }
 
 void ZstdCompressor::CompressWith(const ZstdDictionary& dictionary) {
@@ -58,7 +52,32 @@ auto ZstdCompressor::Compress(std::span<const std::byte> src,
                                         src.data(), src.size())));
 }
 
-auto ZstdCompressor::DecompressedSize(std::span<const std::byte> src) const
+void ZstdCompressor::Free::operator()(ZSTD_CCtx* ctx) const noexcept {
+  ZSTD_freeCCtx(ctx);
+}
+
+namespace detail {
+
+ZstdDecodeContext::ZstdDecodeContext() : dctx_(ZSTD_createDCtx()) {
+  if (!dctx_) {
+    throw std::bad_alloc{};
+  }
+}
+
+auto ZstdDecodeContext::DictionaryId(std::span<const std::byte> src)
+    -> std::uint32_t {
+  return ZSTD_getDictID_fromFrame(src.data(), src.size());
+}
+
+void ZstdDecodeContext::Prepare(const ZstdDictionary& dictionary) {
+  const auto bytes = dictionary.Bytes();
+  ddict_.reset(ZSTD_createDDict(bytes.data(), bytes.size()));
+  if (!ddict_) {
+    throw std::bad_alloc{};
+  }
+}
+
+auto ZstdDecodeContext::DecompressedSize(std::span<const std::byte> src)
     -> std::size_t {
   const std::uint64_t size = ZSTD_getFrameContentSize(src.data(), src.size());
   if (size == ZSTD_CONTENTSIZE_ERROR) {
@@ -72,27 +91,17 @@ auto ZstdCompressor::DecompressedSize(std::span<const std::byte> src) const
   return size;
 }
 
-auto ZstdCompressor::Decompress(std::span<const std::byte> src,
-                                std::span<std::byte> dst)
+auto ZstdDecodeContext::DecodeFrame(std::span<const std::byte> src,
+                                    std::span<std::byte> dst,
+                                    std::uint32_t dictionaryId)
     -> std::span<std::byte> {
-  const auto dictionary_id = ZSTD_getDictID_fromFrame(src.data(), src.size());
-  if (dictionary_id == 0) {
+  if (dictionaryId == 0) {
     return dst.first(Check(ZSTD_decompressDCtx(
         dctx_.get(), dst.data(), dst.size(), src.data(), src.size())));
   }
 
-  if (!ddict_ && load_) {
-    if (const auto dictionary = load_()) {
-      const auto bytes = dictionary->Bytes();
-      ddict_.reset(ZSTD_createDDict(bytes.data(), bytes.size()));
-      if (!ddict_) {
-        throw std::bad_alloc{};
-      }
-    }
-  }
-
-  if (!ddict_ || ZSTD_getDictID_fromDDict(ddict_.get()) != dictionary_id) {
-    throw ZstdError{std::format("missing zstd dictionary {}", dictionary_id)};
+  if (!ddict_ || ZSTD_getDictID_fromDDict(ddict_.get()) != dictionaryId) {
+    throw ZstdError{std::format("missing zstd dictionary {}", dictionaryId)};
   }
 
   return dst.first(
@@ -100,16 +109,14 @@ auto ZstdCompressor::Decompress(std::span<const std::byte> src,
                                        src.data(), src.size(), ddict_.get())));
 }
 
-void ZstdCompressor::Free::operator()(ZSTD_CCtx* ctx) const noexcept {
-  ZSTD_freeCCtx(ctx);
-}
-
-void ZstdCompressor::Free::operator()(ZSTD_DCtx* ctx) const noexcept {
+void ZstdDecodeContext::Free::operator()(ZSTD_DCtx* ctx) const noexcept {
   ZSTD_freeDCtx(ctx);
 }
 
-void ZstdCompressor::Free::operator()(ZSTD_DDict* dict) const noexcept {
+void ZstdDecodeContext::Free::operator()(ZSTD_DDict* dict) const noexcept {
   ZSTD_freeDDict(dict);
 }
+
+}  // namespace detail
 
 }  // namespace smolqlite
