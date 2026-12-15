@@ -78,8 +78,12 @@ void StepInSnapshot(FuzzedDataProvider& fdp, Twin& twin, Session& session) {
 }
 
 void StepWhileReading(FuzzedDataProvider& fdp, Twin& twin, Session& session) {
+  if (!session.Reading) {
+    return;
+  }
+
   const Connection& db = *session.Db;
-  OpenRead& read = *session.Reading;
+  OpenRead& read = session.Reading.value();
   enum class Kind : std::uint8_t { kAdvance, kRead, kService, kWrite };
   constexpr std::array kKinds = {
       Kind::kAdvance, Kind::kAdvance, Kind::kAdvance,

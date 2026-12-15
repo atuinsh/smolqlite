@@ -3,7 +3,6 @@
 #include <sqlite3.h>
 
 #include <algorithm>
-#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <new>
@@ -117,6 +116,7 @@ auto HasAllocationFailed() noexcept -> bool {
 // Replace every global allocation function, not just the throwing ones, so
 // that sanitizers never see memory from one family freed by the other.
 
+// NOLINTBEGIN(readability-inconsistent-declaration-parameter-name)
 auto operator new(std::size_t bytes) -> void* {
   return smolqlite::fuzz::Allocate(bytes);
 }
@@ -221,3 +221,4 @@ void operator delete[](void* allocation, std::align_val_t /*align*/,
                        const std::nothrow_t& /*tag*/) noexcept {
   std::free(allocation);
 }
+// NOLINTEND(readability-inconsistent-declaration-parameter-name)

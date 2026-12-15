@@ -86,6 +86,7 @@ class Cursor final {
  private:
   friend class Connection;
 
+  // IWYU pragma: no_forward_declare smolqlite::fuzz::Cursor::Finalize
   struct Finalize {
     void operator()(sqlite3_stmt* stmt) const noexcept {
       sqlite3_finalize(stmt);

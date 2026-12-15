@@ -5,8 +5,10 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
-#include <cstddef>
+#include <compare>
 #include <cstdint>
+#include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <iterator>
@@ -46,6 +48,7 @@ constexpr std::string_view kOptions = R"({
 constexpr int kBusyTimeoutMs = 60'000;
 constexpr int kGroupsPerWorker = 6;
 constexpr int kServiceTimeoutMs = 20;
+constexpr std::uint64_t kWorkerSeedStride = 1'000;
 
 using Key = std::pair<Value, std::int64_t>;
 using Rows = std::map<Key, Value>;
@@ -122,7 +125,8 @@ class Worker final {
  public:
   Worker(const Settings& settings, int index)
       : settings_(&settings),
-        rng_(settings.Seed * 1'000 + static_cast<std::uint64_t>(index)) {
+        rng_((settings.Seed * kWorkerSeedStride) +
+             static_cast<std::uint64_t>(index)) {
     for (int group = 0; group < kGroupsPerWorker; ++group) {
       groups_.push_back(
           group % 2 == 0
@@ -146,33 +150,52 @@ class Worker final {
 
  private:
   void Step() {
-    switch (std::uniform_int_distribution{0, 15}(rng_)) {
-      case 0:
-      case 1:
-      case 2:
-      case 3:
-        return Write([this](Rows& rows) { return Insert(rows); });
-      case 4:
-      case 5:
-        return Write([this](Rows& rows) { return Update(rows); });
-      case 6:
-        return Write([this](Rows& rows) { return Delete(rows); });
-      case 7:
-      case 8:
-        return ReadOne();
-      case 9:
-      case 10:
-        return ReadGroup();
-      case 11:
-      case 12:
-        return Service();
-      case 13:
+    enum class Kind : std::uint8_t {
+      kInsert,
+      kUpdate,
+      kDelete,
+      kReadOne,
+      kReadGroup,
+      kService,
+      kReopen,
+      kCheckpoint,
+      kReadAll,
+    };
+    constexpr std::array kKinds = {
+        Kind::kInsert,  Kind::kInsert,    Kind::kInsert,     Kind::kInsert,
+        Kind::kUpdate,  Kind::kUpdate,    Kind::kDelete,     Kind::kReadOne,
+        Kind::kReadOne, Kind::kReadGroup, Kind::kReadGroup,  Kind::kService,
+        Kind::kService, Kind::kReopen,    Kind::kCheckpoint, Kind::kReadAll,
+    };
+    switch (kKinds.at(std::uniform_int_distribution<std::size_t>{
+        0, kKinds.size() - 1}(rng_))) {
+      case Kind::kInsert:
+        Write([this](Rows& rows) -> Outcome { return Insert(rows); });
+        break;
+      case Kind::kUpdate:
+        Write([this](Rows& rows) -> Outcome { return Update(rows); });
+        break;
+      case Kind::kDelete:
+        Write([this](Rows& rows) -> Outcome { return Delete(rows); });
+        break;
+      case Kind::kReadOne:
+        ReadOne();
+        break;
+      case Kind::kReadGroup:
+        ReadGroup();
+        break;
+      case Kind::kService:
+        Service();
+        break;
+      case Kind::kReopen:
         db_ = Open(*settings_);
-        return;
-      case 14:
-        return Checkpoint();
-      default:
-        return ReadAll();
+        break;
+      case Kind::kCheckpoint:
+        Checkpoint();
+        break;
+      case Kind::kReadAll:
+        ReadAll();
+        break;
     }
   }
 
@@ -195,14 +218,15 @@ class Worker final {
   [[nodiscard]] auto Body(const Value& group, std::int64_t ord) -> Value {
     constexpr std::size_t kLargeBytes = 64UZ * 1024;
     constexpr std::size_t kSmallBytes = 2048;
+    constexpr std::string_view kFill = "abcdefg";
     std::string bytes = std::format("{}{}#", Prefix(group, ord), ++version_);
     const bool large = std::uniform_int_distribution{0, 31}(rng_) == 0;
     const auto size = std::uniform_int_distribution<std::size_t>{
         0, large ? kLargeBytes : kSmallBytes}(rng_);
     const bool random = std::uniform_int_distribution{0, 3}(rng_) == 0;
     for (std::size_t index = 0; index < size; ++index) {
-      bytes += random ? static_cast<char>(rng_())
-                      : static_cast<char>('a' + (index % 7));
+      bytes +=
+          random ? static_cast<char>(rng_()) : kFill.at(index % kFill.size());
     }
 
     return random ? Value{Blob{std::move(bytes)}}
@@ -289,9 +313,12 @@ class Worker final {
     }
 
     const auto span = std::uniform_int_distribution<std::int64_t>{0, 8}(rng_);
-    const std::array<Value, 3> params = {key->first, Value{key->second},
-                                         Value{key->second + span}};
-    std::erase_if(rows, [&](const auto& row) {
+    const std::array<Value, 3> params = {
+        key->first,
+        Value{key->second},
+        Value{key->second + span},
+    };
+    std::erase_if(rows, [&](const auto& row) -> bool {
       return row.first.first == key->first && row.first.second >= key->second &&
              row.first.second <= key->second + span;
     });
@@ -448,7 +475,7 @@ void Verify(const Connection& db,
 
 [[nodiscard]] auto Parse(std::span<char*> arguments) -> Settings {
   Settings settings;
-  const auto number = [&](std::size_t index, auto& into) {
+  const auto number = [&](std::size_t index, auto& into) -> void {
     if (index >= arguments.size()) {
       return;
     }
@@ -471,11 +498,7 @@ void Verify(const Connection& db,
   return settings;
 }
 
-}  // namespace
-
-/// Write, pack and read one merged table from several threads for a while,
-/// then check that every committed row reads back.
-auto main(int argc, char** argv) -> int {
+[[nodiscard]] auto Soak(int argc, char** argv) -> int {
   const Settings settings =
       Parse(std::span{argv, static_cast<std::size_t>(argc)});
   std::filesystem::create_directories(settings.Directory);
@@ -495,6 +518,7 @@ auto main(int argc, char** argv) -> int {
   }
 
   std::vector<std::unique_ptr<Worker>> workers;
+  workers.reserve(static_cast<std::size_t>(settings.Workers));
   for (int index = 0; index < settings.Workers; ++index) {
     workers.push_back(std::make_unique<Worker>(settings, index));
   }
@@ -503,11 +527,14 @@ auto main(int argc, char** argv) -> int {
   std::atomic<std::uint64_t> snapshots = 0;
   {
     std::vector<std::jthread> threads;
+    threads.reserve(workers.size() + 1);
     for (const auto& worker : workers) {
-      threads.emplace_back([&worker, deadline] { worker->Run(deadline); });
+      threads.emplace_back(
+          [&worker, deadline] -> void { worker->Run(deadline); });
     }
 
-    threads.emplace_back([&] { Observe(settings, deadline, snapshots); });
+    threads.emplace_back(
+        [&] -> void { Observe(settings, deadline, snapshots); });
   }
 
   const auto db = Open(settings);
@@ -528,4 +555,18 @@ auto main(int argc, char** argv) -> int {
                std::get<std::int64_t>(packed.Rows.at(0).at(0)));
   std::filesystem::remove_all(settings.Directory);
   return 0;
+}
+
+}  // namespace
+
+/// Write, pack and read one merged table from several threads for a while,
+/// then check that every committed row reads back.
+auto main(int argc, char** argv) -> int {
+  try {
+    return Soak(argc, argv);
+  } catch (const std::exception& err) {
+    std::fputs(err.what(), stderr);
+    std::fputc('\n', stderr);
+    return 1;
+  }
 }

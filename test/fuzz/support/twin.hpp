@@ -37,7 +37,7 @@ struct BodyColumn {
 };
 
 /// A table layout, its smolqlite options, and the database settings around it.
-struct Schema {
+struct Schema {  // NOLINT(clang-analyzer-optin.performance.Padding)
   enum class Layout : std::uint8_t { kRowid, kOrderIsRowid, kWithoutRowid };
 
   Hazards Risk;

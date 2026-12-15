@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -11,6 +12,7 @@
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -27,6 +29,7 @@ using Tier = Options::Tier;
 constexpr std::uint64_t kMaxU64 = std::numeric_limits<std::uint64_t>::max();
 constexpr std::uint64_t kMaxIdleTimeMs =
     std::numeric_limits<std::int64_t>::max();
+constexpr int kRareOdds = 16;
 
 /// What `Options::FromJson` must do with a generated document, worst last.
 enum class Verdict : std::uint8_t { kAccept, kUnsure, kReject };
@@ -45,24 +48,36 @@ struct Name {
 };
 
 constexpr std::array kNames = {
-    Name{"grp", R"("grp")", Verdict::kAccept},
-    Name{"ord", R"("ord")", Verdict::kAccept},
-    Name{"rowid", R"("rowid")", Verdict::kAccept},
-    Name{"", R"("")", Verdict::kAccept},
-    Name{R"(say "hi")", R"("say \"hi\"")", Verdict::kAccept},
-    Name{R"(back\slash)", R"("back\\slash")", Verdict::kAccept},
-    Name{"tab\there", R"("tab\there")", Verdict::kAccept},
-    Name{"a", R"("a")", Verdict::kAccept},
-    Name{"ünï", "\"ünï\"", Verdict::kAccept},
-    Name{"ünï", R"("ünï")", Verdict::kAccept},
-    Name{"\U0001F600", R"("😀")", Verdict::kAccept},
-    Name{"", R"("a\u0000b")", Verdict::kReject},
-    Name{"", R"("\ud800")", Verdict::kUnsure},
-    Name{"", "\"\xff\"", Verdict::kUnsure},
-    Name{"", "1", Verdict::kReject},
-    Name{"", "null", Verdict::kReject},
-    Name{"", "[]", Verdict::kReject},
-    Name{"", R"({"a": "b"})", Verdict::kReject},
+    Name{.Value = "grp", .Json = R"("grp")", .Expect = Verdict::kAccept},
+    Name{.Value = "ord", .Json = R"("ord")", .Expect = Verdict::kAccept},
+    Name{.Value = "rowid", .Json = R"("rowid")", .Expect = Verdict::kAccept},
+    Name{.Value = "", .Json = R"("")", .Expect = Verdict::kAccept},
+    Name{
+        .Value = R"(say "hi")",
+        .Json = R"("say \"hi\"")",
+        .Expect = Verdict::kAccept,
+    },
+    Name{
+        .Value = R"(back\slash)",
+        .Json = R"("back\\slash")",
+        .Expect = Verdict::kAccept,
+    },
+    Name{
+        .Value = "tab\there",
+        .Json = R"("tab\there")",
+        .Expect = Verdict::kAccept,
+    },
+    Name{.Value = "a", .Json = R"("a")", .Expect = Verdict::kAccept},
+    Name{.Value = "ünï", .Json = "\"ünï\"", .Expect = Verdict::kAccept},
+    Name{.Value = "ünï", .Json = R"("ünï")", .Expect = Verdict::kAccept},
+    Name{.Value = "\U0001F600", .Json = R"("😀")", .Expect = Verdict::kAccept},
+    Name{.Value = "", .Json = R"("a\u0000b")", .Expect = Verdict::kReject},
+    Name{.Value = "", .Json = R"("\ud800")", .Expect = Verdict::kUnsure},
+    Name{.Value = "", .Json = "\"\xff\"", .Expect = Verdict::kUnsure},
+    Name{.Value = "", .Json = "1", .Expect = Verdict::kReject},
+    Name{.Value = "", .Json = "null", .Expect = Verdict::kReject},
+    Name{.Value = "", .Json = "[]", .Expect = Verdict::kReject},
+    Name{.Value = "", .Json = R"({"a": "b"})", .Expect = Verdict::kReject},
 };
 
 /// A generated field: its JSON and, when the parser must accept it, its value.
@@ -83,19 +98,21 @@ template <typename T, std::size_t N>
 }
 
 [[nodiscard]] auto Space(FuzzedDataProvider& fdp) -> std::string_view {
-  constexpr std::array<std::string_view, 5> kSpaces = {"", "", " ", "\n\t",
-                                                       "\r\n "};
+  constexpr std::array<std::string_view, 5> kSpaces = {
+      "", "", " ", "\n\t", "\r\n ",
+  };
   return Pick(fdp, kSpaces);
 }
 
 [[nodiscard]] auto Escaped(std::string_view text) -> std::string {
+  constexpr unsigned char kLastControl = 0x1f;
   std::string json = "\"";
   for (const char byte : text) {
     const auto code = static_cast<unsigned char>(byte);
     if (byte == '"' || byte == '\\') {
       json += '\\';
       json += byte;
-    } else if (code < 0x20) {
+    } else if (code <= kLastControl) {
       json += std::format("\\u{:04x}", code);
     } else {
       json += byte;
@@ -110,14 +127,20 @@ template <typename T, std::size_t N>
   constexpr std::size_t kMaxNameBytes = 24;
   constexpr char kFirstPrintable = ' ';
   constexpr char kLastPrintable = '~';
-  switch (fdp.ConsumeIntegralInRange(0, 7)) {
+  constexpr int kChoices = 8;
+  switch (fdp.ConsumeIntegralInRange(0, kChoices - 1)) {
     case 0: {
-      std::string name = fdp.ConsumeRandomLengthString(kMaxNameBytes);
+      const std::string name = fdp.ConsumeRandomLengthString(kMaxNameBytes);
       // Arbitrary bytes may not be UTF-8, which is the parser's to judge.
-      return {.Text = {.Json = Escaped(name),
-                       .Expect = name.contains('\0') ? Verdict::kReject
-                                                     : Verdict::kUnsure},
-              .Value = std::nullopt};
+      return {
+          .Text =
+              {
+                  .Json = Escaped(name),
+                  .Expect =
+                      name.contains('\0') ? Verdict::kReject : Verdict::kUnsure,
+              },
+          .Value = std::nullopt,
+      };
     }
     case 1:
     case 2:
@@ -129,8 +152,10 @@ template <typename T, std::size_t N>
                                   (kLastPrintable - kFirstPrintable + 1)));
       }
 
-      return {.Text = {.Json = Escaped(name), .Expect = Verdict::kAccept},
-              .Value = sqlextpp::Identifier{name}};
+      return {
+          .Text = {.Json = Escaped(name), .Expect = Verdict::kAccept},
+          .Value = sqlextpp::Identifier{name},
+      };
     }
     default:
       break;
@@ -154,43 +179,66 @@ template <typename T, std::size_t N>
   const auto accepted = [](std::uint64_t value) -> Field<std::uint64_t> {
     return {
         .Text = {.Json = std::format("{}", value), .Expect = Verdict::kAccept},
-        .Value = value};
+        .Value = value,
+    };
   };
   const auto refused = [](std::string json) -> Field<std::uint64_t> {
-    return {.Text = {.Json = std::move(json), .Expect = Verdict::kReject},
-            .Value = std::nullopt};
+    return {
+        .Text = {.Json = std::move(json), .Expect = Verdict::kReject},
+        .Value = std::nullopt,
+    };
   };
 
-  constexpr int kRefusals = 11;
-  switch (fdp.ConsumeIntegralInRange(0, 4 * kRefusals)) {
-    case 0:
+  enum class Edge : std::uint8_t {
+    kMin,
+    kMax,
+    kBelowMin,
+    kAboveMax,
+    kFraction,
+    kExponent,
+    kPointZero,
+    kLeadingZeros,
+    kQuoted,
+    kLiteral,
+    kNegativeZero,
+  };
+  constexpr int kEdges = static_cast<int>(Edge::kNegativeZero) + 1;
+  const int choice = fdp.ConsumeIntegralInRange(0, 4 * kEdges);
+  if (choice >= kEdges) {
+    return accepted(
+        fdp.ConsumeIntegralInRange(std::clamp(floor, min, max), max));
+  }
+
+  switch (static_cast<Edge>(choice)) {
+    case Edge::kMin:
       return accepted(min);
-    case 1:
+    case Edge::kMax:
       return accepted(max);
-    case 2:
+    case Edge::kBelowMin:
       return min == 0 ? refused("-1") : refused(std::format("{}", min - 1));
-    case 3:
+    case Edge::kAboveMax:
       return max == kMaxU64 ? refused("18446744073709551616")
                             : refused(std::format("{}", max + 1));
-    case 4:
+    case Edge::kFraction:
       return refused("1.5");
-    case 5:
+    case Edge::kExponent:
       return refused("1e3");
-    case 6:
+    case Edge::kPointZero:
       return refused(std::format("{}.0", min));
-    case 7:
+    case Edge::kLeadingZeros:
       return refused("007");
-    case 8:
+    case Edge::kQuoted:
       return refused(R"("4096")");
-    case 9:
+    case Edge::kLiteral:
       return refused(fdp.ConsumeBool() ? "null" : "true");
-    case 10:
-      return {.Text = {.Json = "-0", .Expect = Verdict::kUnsure},
-              .Value = std::nullopt};
-    default:
-      return accepted(
-          fdp.ConsumeIntegralInRange(std::clamp(floor, min, max), max));
+    case Edge::kNegativeZero:
+      return {
+          .Text = {.Json = "-0", .Expect = Verdict::kUnsure},
+          .Value = std::nullopt,
+      };
   }
+
+  std::unreachable();
 }
 
 /// Join `members` into an object in an order the input picks, perhaps with
@@ -199,12 +247,12 @@ template <typename T, std::size_t N>
                           std::vector<std::pair<std::string, Piece>> members)
     -> Piece {
   Verdict expect = Verdict::kAccept;
-  if (fdp.ConsumeIntegralInRange(0, 15) == 0) {
+  if (fdp.ConsumeIntegralInRange(0, kRareOdds - 1) == 0) {
     members.emplace_back(R"("extra")",
                          Piece{.Json = "1", .Expect = Verdict::kReject});
   }
 
-  if (!members.empty() && fdp.ConsumeIntegralInRange(0, 15) == 0) {
+  if (!members.empty() && fdp.ConsumeIntegralInRange(0, kRareOdds - 1) == 0) {
     auto twice = members.front();
     twice.second.Expect = Verdict::kReject;
     members.push_back(std::move(twice));
@@ -229,7 +277,8 @@ template <typename T, std::size_t N>
 /// A key as JSON spells it, sometimes with an escape that decodes to it.
 [[nodiscard]] auto Key(FuzzedDataProvider& fdp, std::string_view key)
     -> std::string {
-  if (fdp.ConsumeIntegralInRange(0, 7) == 0) {
+  constexpr int kEscapeOdds = 8;
+  if (fdp.ConsumeIntegralInRange(0, kEscapeOdds - 1) == 0) {
     return std::format(R"("\u{:04x}{}")", key.front(), key.substr(1));
   }
 
@@ -257,7 +306,7 @@ template <typename T, std::size_t N>
            std::pair{std::string_view{"chunk_size_bytes"}, &chunk},
            std::pair{std::string_view{"level"}, &level},
        }) {
-    if (fdp.ConsumeIntegralInRange(0, 15) == 0) {
+    if (fdp.ConsumeIntegralInRange(0, kRareOdds - 1) == 0) {
       missing = Verdict::kReject;
       continue;
     }
@@ -267,24 +316,31 @@ template <typename T, std::size_t N>
 
   Piece object = Object(fdp, std::move(members));
   object.Expect = Worse(object.Expect, missing);
-  if (object.Expect != Verdict::kAccept) {
+  if (object.Expect != Verdict::kAccept || !idle.Value || !chunk.Value ||
+      !level.Value) {
     return {.Text = std::move(object), .Value = std::nullopt};
   }
 
-  return {.Text = std::move(object),
-          .Value = Tier{
+  return {
+      .Text = std::move(object),
+      .Value =
+          Tier{
               .IdleTime =
                   std::chrono::milliseconds{
-                      static_cast<std::chrono::milliseconds::rep>(*idle.Value)},
-              .ChunkSizeBytes = static_cast<std::size_t>(*chunk.Value),
-              .Level = static_cast<std::int8_t>(*level.Value),
-          }};
+                      static_cast<std::chrono::milliseconds::rep>(
+                          idle.Value.value())},
+              .ChunkSizeBytes = static_cast<std::size_t>(chunk.Value.value()),
+              .Level = static_cast<std::int8_t>(level.Value.value()),
+          },
+  };
 }
 
 [[nodiscard]] auto Tiers(FuzzedDataProvider& fdp) -> Field<std::vector<Tier>> {
-  if (fdp.ConsumeIntegralInRange(0, 15) == 0) {
-    return {.Text = {.Json = R"({"level": 1})", .Expect = Verdict::kReject},
-            .Value = std::nullopt};
+  if (fdp.ConsumeIntegralInRange(0, kRareOdds - 1) == 0) {
+    return {
+        .Text = {.Json = R"({"level": 1})", .Expect = Verdict::kReject},
+        .Value = std::nullopt,
+    };
   }
 
   const auto count =
@@ -305,8 +361,10 @@ template <typename T, std::size_t N>
   }
 
   if (expect != Verdict::kAccept) {
-    return {.Text = {.Json = json + "]", .Expect = expect},
-            .Value = std::nullopt};
+    return {
+        .Text = {.Json = json + "]", .Expect = expect},
+        .Value = std::nullopt,
+    };
   }
 
   const bool ordered = std::ranges::all_of(
@@ -315,19 +373,29 @@ template <typename T, std::size_t N>
         return current.IdleTime > previous.IdleTime &&
                current.ChunkSizeBytes >= previous.ChunkSizeBytes;
       });
-  return {.Text = {.Json = json + "]",
-                   .Expect = ordered ? Verdict::kAccept : Verdict::kReject},
-          .Value = ordered ? std::optional{std::move(tiers)} : std::nullopt};
+  return {
+      .Text =
+          {
+              .Json = json + "]",
+              .Expect = ordered ? Verdict::kAccept : Verdict::kReject,
+          },
+      .Value = ordered ? std::optional{std::move(tiers)} : std::nullopt,
+  };
 }
 
 /// Options built from the input's choices, with the verdict the parser must
 /// reach and, when it must accept them, what it must read.
 [[nodiscard]] auto Document(FuzzedDataProvider& fdp)
     -> std::pair<Piece, std::optional<Options>> {
-  if (fdp.ConsumeIntegralInRange(0, 31) == 0) {
-    return {{.Json = R"([{"group": "g", "order": "o"}])",
-             .Expect = Verdict::kReject},
-            std::nullopt};
+  constexpr int kArrayOdds = 32;
+  if (fdp.ConsumeIntegralInRange(0, kArrayOdds - 1) == 0) {
+    return {
+        {
+            .Json = R"([{"group": "g", "order": "o"}])",
+            .Expect = Verdict::kReject,
+        },
+        std::nullopt,
+    };
   }
 
   const auto group = Identifier(fdp);
@@ -341,7 +409,7 @@ template <typename T, std::size_t N>
            std::pair{std::string_view{"group"}, &group},
            std::pair{std::string_view{"order"}, &order},
        }) {
-    if (fdp.ConsumeIntegralInRange(0, 15) == 0) {
+    if (fdp.ConsumeIntegralInRange(0, kRareOdds - 1) == 0) {
       missing = Verdict::kReject;
     } else {
       members.emplace_back(Key(fdp, key), field->Text);
@@ -366,22 +434,24 @@ template <typename T, std::size_t N>
   Piece document = Object(fdp, std::move(members));
   document.Json = std::format("{}{}{}", Space(fdp), document.Json, Space(fdp));
   document.Expect = Worse(document.Expect, missing);
-  if (document.Expect != Verdict::kAccept) {
+  if (document.Expect != Verdict::kAccept || !group.Value || !order.Value) {
     return {std::move(document), std::nullopt};
   }
 
   return {
       std::move(document),
       Options{
-          .Group = *group.Value,
-          .Order = *order.Value,
-          .Counter = counter ? *counter->Value
-                             : sqlextpp::Identifier{std::string{
-                                   Options::kDefaultCounter}},
-          .Tiers = tiers ? *tiers->Value
-                         : std::ranges::to<std::vector>(Options::kDefaultTiers),
-          .CacheSizeBytes = cache ? static_cast<std::size_t>(*cache->Value)
-                                  : Options::kDefaultCacheSizeBytes,
+          .Group = group.Value.value(),
+          .Order = order.Value.value(),
+          .Counter = counter.and_then(&Field<sqlextpp::Identifier>::Value)
+                         .value_or(sqlextpp::Identifier{
+                             std::string{Options::kDefaultCounter}}),
+          .Tiers = tiers.and_then(&Field<std::vector<Tier>>::Value)
+                       .value_or(std::ranges::to<std::vector>(
+                           Options::kDefaultTiers)),
+          .CacheSizeBytes = static_cast<std::size_t>(
+              cache.and_then(&Field<std::uint64_t>::Value)
+                  .value_or(Options::kDefaultCacheSizeBytes)),
       },
   };
 }
@@ -406,8 +476,10 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
   FuzzedDataProvider fdp{data, size};
   const auto [document, expected] =
       fdp.ConsumeBool()
-          ? std::pair{Piece{.Json = fdp.ConsumeRemainingBytesAsString(),
-                            .Expect = Verdict::kUnsure},
+          ? std::pair{Piece{
+                          .Json = fdp.ConsumeRemainingBytesAsString(),
+                          .Expect = Verdict::kUnsure,
+                      },
                       std::optional<Options>{}}
           : Document(fdp);
   const auto [parsed, error] = Parse(document.Json);
@@ -418,7 +490,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
                                    std::format("{}\n{}", document.Json, error));
       }
 
-      if (*parsed != *expected) {
+      if (parsed != expected) {
         smolqlite::fuzz::Violation("options parse to the values they spell",
                                    document.Json);
       }
