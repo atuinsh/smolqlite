@@ -17,6 +17,7 @@
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "tables/chunks.hpp"
+#include "tables/config.hpp"
 
 namespace smolqlite {
 
@@ -40,9 +41,9 @@ class ChunkCache {
     Caches& caches_;
   };
 
-  [[nodiscard]] ChunkCache(sqlextpp::Sqlite3 db, std::int64_t configId);
+  [[nodiscard]] ChunkCache(sqlextpp::Sqlite3 db, ConfigId configId);
 
-  [[nodiscard]] static auto Of(sqlextpp::Sqlite3 db, std::int64_t configId)
+  [[nodiscard]] static auto Of(sqlextpp::Sqlite3 db, ConfigId configId)
       -> std::optional<ChunkCache&>;
 
   [[nodiscard]] auto Find(const sqlextpp::AnyValue& group, std::int64_t ord)
@@ -95,7 +96,7 @@ class ChunkCache {
   };
 
   [[nodiscard]] ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
-                           std::int64_t configId);
+                           ConfigId configId);
 
   void Refresh();
 
@@ -112,7 +113,7 @@ class ChunkCache {
 
   sqlextpp::Sqlite3 db_;
   tables::Chunks chunks_;
-  std::int64_t config_id_;
+  ConfigId config_id_;
   SeenWrites seen_writes_;
   bool rollback_can_change_chunks_ = false;
   LruCache<GroupKey, GroupExtents, GroupKey::Hash> extents_;

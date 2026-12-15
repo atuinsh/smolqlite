@@ -162,7 +162,7 @@ enum class NameColumn : std::uint8_t {
 
 }  // namespace
 
-Merged::Merged(sqlextpp::Sqlite3 db, std::int64_t configId, const Names& names)
+Merged::Merged(sqlextpp::Sqlite3 db, ConfigId configId, const Names& names)
     : db_(db),
       idle_groups_sql_(std::format(
           kIdleGroupsSql, configId, names.Table.Quoted(), names.Group.Quoted(),
@@ -187,7 +187,7 @@ auto Merged::PackablePredicate(const sqlextpp::Identifier& inlineColumn)
   return std::format(kPackablePredicate, inlineColumn.Quoted(), kPackedMarker);
 }
 
-void Merged::CreateObjects(sqlextpp::Sqlite3 db, std::int64_t configId,
+void Merged::CreateObjects(sqlextpp::Sqlite3 db, ConfigId configId,
                            const Names& names) {
   const std::string counter = IsColumn(db, names.Table, names.Counter)
                                   ? std::format(", {}", names.Counter.Quoted())
@@ -201,15 +201,15 @@ void Merged::CreateObjects(sqlextpp::Sqlite3 db, std::int64_t configId,
               .c_str());
 }
 
-auto Merged::HasObjects(sqlextpp::Sqlite3 db, std::int64_t configId,
+auto Merged::HasObjects(sqlextpp::Sqlite3 db, ConfigId configId,
                         const sqlextpp::Identifier& table) -> bool {
   auto objects = db.Prepare(std::format(kObjectsSql, configId));
   auto found = objects.Open(table);
   return found.Step() && found.Int(0) >= kObjects;
 }
 
-auto Merged::CurrentNames(sqlextpp::Sqlite3 db, std::int64_t configId,
-                          Names stored) -> Names {
+auto Merged::CurrentNames(sqlextpp::Sqlite3 db, ConfigId configId, Names stored)
+    -> Names {
   const auto index = std::format("_smolqlite_{}_names", configId);
   auto current = db.Prepare(kCurrentNamesSql);
   auto found = current.Open(index);

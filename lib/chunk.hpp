@@ -18,6 +18,7 @@
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
 #include "sqlextpp/sql3/string.hpp"
+#include "tables/config.hpp"
 #include "tpac/bits.hpp"
 #include "tpac/endian.hpp"
 #include "tpac/opaque.hpp"
@@ -169,7 +170,7 @@ struct CorruptChunk final : public sqlextpp::exception::Base {
   [[nodiscard]] explicit CorruptChunk(std::string_view reason)
       : sqlextpp::exception::Base(std::string{reason}) {}
 
-  [[nodiscard]] CorruptChunk(std::int64_t config, std::int64_t chunk,
+  [[nodiscard]] CorruptChunk(ConfigId config, std::int64_t chunk,
                              const CorruptChunk& cause)
       : sqlextpp::exception::Base(
             std::format("chunk {} of _smolqlite_{}_chunks is corrupt: {}",
@@ -182,7 +183,7 @@ struct OversizedChunk final : public sqlextpp::exception::Base {
             std::format("it decodes to {} bytes, over the {} byte limit", size,
                         Chunk::kMaxDecodedBytes)) {}
 
-  [[nodiscard]] OversizedChunk(std::int64_t config, std::int64_t chunk,
+  [[nodiscard]] OversizedChunk(ConfigId config, std::int64_t chunk,
                                const OversizedChunk& cause)
       : sqlextpp::exception::Base(std::format(
             "chunk {} of _smolqlite_{}_chunks is too large to read: {}", chunk,
@@ -190,7 +191,7 @@ struct OversizedChunk final : public sqlextpp::exception::Base {
 };
 
 struct MissingChunk final : public sqlextpp::exception::Base {
-  [[nodiscard]] MissingChunk(std::int64_t config, std::int64_t chunk)
+  [[nodiscard]] MissingChunk(ConfigId config, std::int64_t chunk)
       : sqlextpp::exception::Base(std::format(
             "chunk {} of _smolqlite_{}_chunks is missing", chunk, config)) {}
 };

@@ -31,7 +31,7 @@ namespace {
 
 constexpr auto kChunkCaches = "smolqlite_chunk_caches";
 
-[[nodiscard]] auto CacheSizeBytes(sqlextpp::Sqlite3 db, std::int64_t configId)
+[[nodiscard]] auto CacheSizeBytes(sqlextpp::Sqlite3 db, ConfigId configId)
     -> std::size_t {
   return tables::Config{db}
       .Options(configId)
@@ -70,11 +70,11 @@ auto ChunkCache::GroupKey::Of(const sqlextpp::AnyValue& group) -> GroupKey {
   return GroupKey{std::move(bytes)};
 }
 
-ChunkCache::ChunkCache(sqlextpp::Sqlite3 db, std::int64_t configId)
+ChunkCache::ChunkCache(sqlextpp::Sqlite3 db, ConfigId configId)
     : ChunkCache(CacheSizeBytes(db, configId), db, configId) {}
 
 ChunkCache::ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
-                       std::int64_t configId)
+                       ConfigId configId)
     : db_(db),
       chunks_(db, configId),
       config_id_(configId),
@@ -84,7 +84,7 @@ ChunkCache::ChunkCache(std::size_t budgetBytes, sqlextpp::Sqlite3 db,
       verified_(budgetBytes) {}
 
 struct ChunkCache::Caches {
-  std::unordered_map<std::int64_t, ChunkCache> ByConfig;
+  std::unordered_map<ConfigId, ChunkCache> ByConfig;
   bool RollbackCanChangeChunks = false;
 
   void Clear() noexcept {
@@ -105,7 +105,7 @@ ChunkCache::ChunkWriteScope::~ChunkWriteScope() {
   caches_.RollbackCanChangeChunks = !db_.IsAutocommit();
 }
 
-auto ChunkCache::Of(sqlextpp::Sqlite3 db, std::int64_t configId)
+auto ChunkCache::Of(sqlextpp::Sqlite3 db, ConfigId configId)
     -> std::optional<ChunkCache&> {
   auto& caches = db.ClientData().TryEmplace<Caches>(kChunkCaches).first;
   if (caches.RollbackCanChangeChunks && db.IsAutocommit()) {

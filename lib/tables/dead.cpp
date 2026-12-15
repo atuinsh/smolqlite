@@ -22,14 +22,14 @@ constexpr std::string_view kForgetSql =
 
 }  // namespace
 
-Dead::Dead(sqlextpp::Sqlite3 db, std::int64_t configId)
+Dead::Dead(sqlextpp::Sqlite3 db, ConfigId configId)
     : db_(db), config_id_(configId) {}
 
 auto Dead::Name() const -> std::string {
   return std::format("_smolqlite_{}_dead", config_id_);
 }
 
-auto Dead::Create(sqlextpp::Sqlite3 db, std::int64_t configId) -> Dead {
+auto Dead::Create(sqlextpp::Sqlite3 db, ConfigId configId) -> Dead {
   const Dead table{db, configId};
   db.Exec(std::format(kCreateSql, table.Name()).c_str());
   return table;

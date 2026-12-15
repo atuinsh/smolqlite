@@ -47,14 +47,14 @@ RETURNING id)";
 
 }  // namespace
 
-Chunks::Chunks(sqlextpp::Sqlite3 db, std::int64_t configId)
+Chunks::Chunks(sqlextpp::Sqlite3 db, ConfigId configId)
     : db_(db), config_id_(configId) {}
 
 auto Chunks::Name() const -> std::string {
   return std::format("_smolqlite_{}_chunks", config_id_);
 }
 
-auto Chunks::Create(sqlextpp::Sqlite3 db, std::int64_t configId) -> Chunks {
+auto Chunks::Create(sqlextpp::Sqlite3 db, ConfigId configId) -> Chunks {
   const Chunks table{db, configId};
   db.Exec(std::format(kCreateSql, table.Name()).c_str());
   return table;

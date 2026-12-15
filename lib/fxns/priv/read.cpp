@@ -10,6 +10,7 @@
 #include "smolqlite/algos.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/chunk_cache.hpp"
+#include "smolqlite/tables/config.hpp"
 #include "sqlextpp/sql3/aux_data.hpp"
 #include "sqlextpp/sql3/context.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -63,7 +64,7 @@ auto Read::operator()(sqlextpp::Context& ctx, std::int64_t configId,
     return inlineColumn;
   }
 
-  return ChunkCache::Of(ctx.Db(), configId)
+  return ChunkCache::Of(ctx.Db(), ConfigId{configId})
       .and_then([&](ChunkCache& cache) -> std::optional<Chunk::Row> {
         return cache.Find(*group, *order);
       })

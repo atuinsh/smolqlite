@@ -39,10 +39,10 @@ WHERE time_ms < (SELECT max(time_ms) FROM main.{0} WHERE time_ms <= ?1))";
 
 }  // namespace
 
-Checkpoints::Checkpoints(sqlextpp::Sqlite3 db, std::int64_t configId)
+Checkpoints::Checkpoints(sqlextpp::Sqlite3 db, ConfigId configId)
     : db_(db), config_id_(configId) {}
 
-auto Checkpoints::Create(sqlextpp::Sqlite3 db, std::int64_t configId)
+auto Checkpoints::Create(sqlextpp::Sqlite3 db, ConfigId configId)
     -> Checkpoints {
   const Checkpoints table{db, configId};
   db.Exec(std::format(kCreateSql, table.Name()).c_str());

@@ -1,7 +1,10 @@
 #ifndef SMOLQLITE_TABLES_CONFIG_HPP
 #define SMOLQLITE_TABLES_CONFIG_HPP
 
+#include <cstddef>
 #include <cstdint>
+#include <format>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -10,12 +13,47 @@
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
+namespace smolqlite {
+
+class ConfigId {
+ public:
+  [[nodiscard]] constexpr explicit ConfigId(std::int64_t value) noexcept
+      : value_(value) {}
+
+  [[nodiscard]] constexpr auto Value() const noexcept -> std::int64_t {
+    return value_;
+  }
+
+  [[nodiscard]] friend constexpr auto operator==(ConfigId, ConfigId) noexcept
+      -> bool = default;
+
+ private:
+  std::int64_t value_;
+};
+
+}  // namespace smolqlite
+
+template <>
+struct std::hash<smolqlite::ConfigId> {
+  [[nodiscard]] auto operator()(smolqlite::ConfigId configId) const noexcept
+      -> std::size_t {
+    return std::hash<std::int64_t>{}(configId.Value());
+  }
+};
+
+template <>
+struct std::formatter<smolqlite::ConfigId> : std::formatter<std::int64_t> {
+  constexpr auto format(smolqlite::ConfigId configId, auto& ctx) const {
+    return std::formatter<std::int64_t>::format(configId.Value(), ctx);
+  }
+};
+
 namespace smolqlite::tables {
 
 class Config {
  public:
   struct Entry {
-    std::int64_t Id;
+    ConfigId Id;
     sqlextpp::Identifier Table;
     sqlextpp::Identifier Column;
     sqlextpp::Identifier Inline;
@@ -29,15 +67,15 @@ class Config {
   [[nodiscard]] auto Exists() const -> bool;
 
   [[nodiscard]] auto Find(std::string_view table, std::string_view column) const
-      -> std::optional<std::int64_t>;
+      -> std::optional<ConfigId>;
 
-  [[nodiscard]] auto Options(std::int64_t configId) const
+  [[nodiscard]] auto Options(ConfigId configId) const
       -> std::optional<std::string>;
 
   [[nodiscard]] auto Insert(std::string_view table, std::string_view column,
                             std::string_view inlineColumn,
                             std::string_view options)
-      -> std::optional<std::int64_t>;
+      -> std::optional<ConfigId>;
 
   void Update(const Entry& entry);
 

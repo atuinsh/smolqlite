@@ -61,20 +61,19 @@ auto Config::Exists() const -> bool {
 }
 
 auto Config::Find(std::string_view table, std::string_view column) const
-    -> std::optional<std::int64_t> {
+    -> std::optional<ConfigId> {
   auto find = db_.Prepare(kFindSql);
   auto found = find.Open(table, column);
   if (!found.Step()) {
     return std::nullopt;
   }
 
-  return found.Int(0);
+  return ConfigId{found.Int(0)};
 }
 
-auto Config::Options(std::int64_t configId) const
-    -> std::optional<std::string> {
+auto Config::Options(ConfigId configId) const -> std::optional<std::string> {
   auto options = db_.Prepare(kOptionsSql);
-  auto found = options.Open(configId);
+  auto found = options.Open(configId.Value());
   if (!found.Step()) {
     return std::nullopt;
   }
@@ -85,19 +84,21 @@ auto Config::Options(std::int64_t configId) const
 
 auto Config::Insert(std::string_view table, std::string_view column,
                     std::string_view inlineColumn, std::string_view options)
-    -> std::optional<std::int64_t> {
+    -> std::optional<ConfigId> {
   auto insert = db_.Prepare(kInsertSql);
   auto inserted = insert.Open(table, column, inlineColumn, options);
   if (!inserted.Step()) {
     return std::nullopt;
   }
 
-  return inserted.Int(0);
+  return ConfigId{inserted.Int(0)};
 }
 
 void Config::Update(const Entry& entry) {
   auto update = db_.Prepare(kUpdateSql);
-  update.Open(entry.Id, entry.Table, entry.Column, entry.Inline, entry.Options)
+  update
+      .Open(entry.Id.Value(), entry.Table, entry.Column, entry.Inline,
+            entry.Options)
       .Exec();
 }
 
@@ -106,7 +107,7 @@ auto Config::All() const -> std::vector<Entry> {
   return all.Open() |
          std::views::transform([](const sqlextpp::Cursor& row) -> Entry {
            return {
-               .Id = row.Int(0),
+               .Id = ConfigId{row.Int(0)},
                .Table =
                    sqlextpp::Identifier{std::string{row.Text(1).value_or("")}},
                .Column =

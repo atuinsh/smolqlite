@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "chunks.hpp"
+#include "config.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/select.hpp"
@@ -42,7 +43,7 @@ class Merged {
     std::optional<std::span<const std::byte>> Bytes;
   };
 
-  Merged(sqlextpp::Sqlite3 db, std::int64_t configId, const Names& names);
+  Merged(sqlextpp::Sqlite3 db, ConfigId configId, const Names& names);
 
   [[nodiscard]] static auto InlineColumn(std::string_view column)
       -> sqlextpp::Identifier;
@@ -50,16 +51,15 @@ class Merged {
   [[nodiscard]] static auto PackablePredicate(
       const sqlextpp::Identifier& inlineColumn) -> std::string;
 
-  static void CreateObjects(sqlextpp::Sqlite3 db, std::int64_t configId,
+  static void CreateObjects(sqlextpp::Sqlite3 db, ConfigId configId,
                             const Names& names);
 
-  [[nodiscard]] static auto HasObjects(sqlextpp::Sqlite3 db,
-                                       std::int64_t configId,
+  [[nodiscard]] static auto HasObjects(sqlextpp::Sqlite3 db, ConfigId configId,
                                        const sqlextpp::Identifier& table)
       -> bool;
 
   [[nodiscard]] static auto CurrentNames(sqlextpp::Sqlite3 db,
-                                         std::int64_t configId, Names stored)
+                                         ConfigId configId, Names stored)
       -> Names;
 
   [[nodiscard]] auto IdleGroups(const sqlextpp::AnyValue& counter) const
