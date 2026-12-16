@@ -4,6 +4,7 @@
 #include <format>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -34,9 +35,8 @@ auto Bytes(sqlextpp::Cursor rows) -> std::size_t {
   return bytes;
 }
 
-void ReadGroup(benchmark::State& state, const Source& source,
-               const Table& table, const Db::Tier& tier) {
-  const Dataset& dataset = Dataset::Packed(source, tier);
+void ScanGroup(benchmark::State& state, const Dataset& dataset,
+               const Table& table) {
   auto query = dataset.Prepare(std::format(
       "SELECT body FROM {} WHERE grp = ?1 ORDER BY ord", table.Name));
   for ([[maybe_unused]] const auto iteration : state) {
@@ -44,15 +44,47 @@ void ReadGroup(benchmark::State& state, const Source& source,
   }
 }
 
-void ReadRow(benchmark::State& state, const Source& source, const Table& table,
-             const Db::Tier& tier) {
-  const Dataset& dataset = Dataset::Packed(source, tier);
+void LookupRow(benchmark::State& state, const Dataset& dataset,
+               const Table& table) {
   auto query = dataset.Prepare(std::format(
       "SELECT body FROM {} WHERE grp = ?1 AND ord = ?2", table.Name));
   for ([[maybe_unused]] const auto iteration : state) {
     benchmark::DoNotOptimize(
         Bytes(query.Open(dataset.MiddleGroup(), dataset.MiddleOrd())));
   }
+}
+
+void ReadGroup(benchmark::State& state, const Source& source,
+               const Table& table, const Db::Tier& tier) {
+  ScanGroup(state, Dataset::Packed(source, tier), table);
+}
+
+void ReadRow(benchmark::State& state, const Source& source, const Table& table,
+             const Db::Tier& tier) {
+  LookupRow(state, Dataset::Packed(source, tier), table);
+}
+
+void CheckInline(const Dataset& dataset) {
+  auto packed = dataset.Prepare(
+      "SELECT 1 FROM smolqlite WHERE body_inline IS x'' LIMIT 1");
+  if (packed.Open().Step()) {
+    throw std::logic_error{"inline read dataset contains packed rows"};
+  }
+  if (const auto mismatch = dataset.Mismatches()) {
+    throw std::logic_error{*mismatch};
+  }
+}
+
+void ReadInlineGroup(benchmark::State& state, const Source& source) {
+  const Dataset dataset{source, kDefaultTier};
+  CheckInline(dataset);
+  ScanGroup(state, dataset, kSmolqlite);
+}
+
+void ReadInlineRow(benchmark::State& state, const Source& source) {
+  const Dataset dataset{source, kDefaultTier};
+  CheckInline(dataset);
+  LookupRow(state, dataset, kSmolqlite);
 }
 
 }  // namespace
@@ -108,3 +140,14 @@ BENCHMARK_CAPTURE(ReadRow, blobs_plain, kBlobs, kPlain, kDefaultTier)
 BENCHMARK_CAPTURE(ReadRow, blobs_smolqlite_256KiB_zstd3, kBlobs, kSmolqlite,
                   Tier(256, 3))
     ->Unit(benchmark::kMicrosecond);
+
+BENCHMARK_CAPTURE(ReadInlineGroup, transcripts, kTranscripts)
+    ->Unit(benchmark::kMicrosecond);
+BENCHMARK_CAPTURE(ReadInlineGroup, chat, kChat)->Unit(benchmark::kMicrosecond);
+BENCHMARK_CAPTURE(ReadInlineGroup, blobs, kBlobs)
+    ->Unit(benchmark::kMicrosecond);
+
+BENCHMARK_CAPTURE(ReadInlineRow, transcripts, kTranscripts)
+    ->Unit(benchmark::kMicrosecond);
+BENCHMARK_CAPTURE(ReadInlineRow, chat, kChat)->Unit(benchmark::kMicrosecond);
+BENCHMARK_CAPTURE(ReadInlineRow, blobs, kBlobs)->Unit(benchmark::kMicrosecond);
