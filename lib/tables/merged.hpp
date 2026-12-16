@@ -89,6 +89,7 @@ class Merged {
     void MarkPacked(const sqlextpp::AnyValue& group, Chunks::Range orders);
 
    private:
+    // IWYU pragma: no_forward_declare smolqlite::tables::Merged::Writer::RowMarker
     struct RowMarker {
       explicit RowMarker(const Merged& table);
 
