@@ -229,7 +229,7 @@ jobs:
         include:
           - os: ubuntu-26.04
             cxx: g++-16
-          - os: macos-26
+          - os: xcode-27
             cxx: clang++
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
