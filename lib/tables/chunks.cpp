@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "checkpoints.hpp"
+#include "dead.hpp"
 #include "dictionaries.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/compressors/zstd.hpp"
@@ -71,6 +72,16 @@ constexpr std::string_view kSourcesSql = R"(
 SELECT id, first_ord, last_ord, tier, idle_since_ms, length(data) FROM main.{0}
  WHERE grp = ?1 ORDER BY first_ord, id)";
 
+constexpr std::string_view kDeadSourcesSql = R"(
+SELECT id, first_ord, last_ord, tier, idle_since_ms, length(data)
+  FROM main.{0} AS chunk
+ WHERE grp = ?1
+   AND EXISTS (
+         SELECT 1 FROM main.{1} AS dead
+          WHERE dead.grp = ?1
+            AND dead.ord BETWEEN chunk.first_ord AND chunk.last_ord)
+ ORDER BY first_ord, id)";
+
 constexpr std::string_view kInsertSql = R"(
 INSERT INTO main.{0}(grp, first_ord, last_ord, tier, idle_since_ms, data)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -80,6 +91,26 @@ constexpr std::string_view kDeleteSql = "DELETE FROM main.{0} WHERE id = ?1";
 
 [[nodiscard]] auto Orders(const sqlextpp::Cursor& row) -> Chunks::Range {
   return {.First = row.Int(1), .Last = row.Int(2)};
+}
+
+[[nodiscard]] auto ToSource(const sqlextpp::Cursor& row) -> Chunks::Source {
+  enum Field : std::uint8_t {
+    kId,
+    kFirst,
+    kLast,
+    kTier,
+    kIdleSince,
+    kStoredBytes,
+  };
+
+  return {
+      .Chunk = {.Id = row.Int(kId), .Orders = Orders(row)},
+      .Tier = TierId{row.Int(kTier)},
+      .IdleSince =
+          std::chrono::sys_time<std::chrono::milliseconds>{
+              std::chrono::milliseconds{row.Int(kIdleSince)}},
+      .StoredBytes = static_cast<std::size_t>(row.Int(kStoredBytes)),
+  };
 }
 
 }  // namespace
@@ -178,35 +209,16 @@ auto Chunks::Extents(const sqlextpp::AnyValue& group) const
 
 auto Chunks::Sources(const sqlextpp::AnyValue& group) const
     -> std::vector<Source> {
-  enum Field : std::uint8_t {
-    kId,
-    kFirst,
-    kLast,
-    kTier,
-    kIdleSince,
-    kStoredBytes,
-  };
-
   auto sources = db_.Prepare(std::format(kSourcesSql, Name()));
-  return sources.Open(group) |
-         std::views::transform([](const sqlextpp::Cursor& row) -> Source {
-           return {
-               .Chunk =
-                   {
-                       .Id = row.Int(kId),
-                       .Orders =
-                           {
-                               .First = row.Int(kFirst),
-                               .Last = row.Int(kLast),
-                           },
-                   },
-               .Tier = TierId{row.Int(kTier)},
-               .IdleSince =
-                   std::chrono::sys_time<std::chrono::milliseconds>{
-                       std::chrono::milliseconds{row.Int(kIdleSince)}},
-               .StoredBytes = static_cast<std::size_t>(row.Int(kStoredBytes)),
-           };
-         }) |
+  return sources.Open(group) | std::views::transform(ToSource) |
+         std::ranges::to<std::vector>();
+}
+
+auto Chunks::DeadSources(const sqlextpp::AnyValue& group) const
+    -> std::vector<Source> {
+  const Dead dead{db_, config_id_};
+  auto sources = db_.Prepare(std::format(kDeadSourcesSql, Name(), dead.Name()));
+  return sources.Open(group) | std::views::transform(ToSource) |
          std::ranges::to<std::vector>();
 }
 

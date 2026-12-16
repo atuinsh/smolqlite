@@ -82,6 +82,10 @@ class Chunks {
   [[nodiscard]] auto Sources(const sqlextpp::AnyValue& group) const
       -> std::vector<Source>;
 
+  /// The group's chunks that still hold a deleted or overwritten row.
+  [[nodiscard]] auto DeadSources(const sqlextpp::AnyValue& group) const
+      -> std::vector<Source>;
+
   void Delete(std::int64_t chunkId);
 
   class Writer {

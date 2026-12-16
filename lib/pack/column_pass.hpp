@@ -10,6 +10,7 @@
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tables/merged.hpp"
+#include "sqlextpp/sql3/any_value.hpp"
 
 namespace sqlextpp {
 enum class TextEncoding : std::uint8_t;
@@ -47,6 +48,14 @@ struct ColumnPass {
 
   [[nodiscard]] auto MergedQueries() -> tables::Merged::Writer& {
     return MergedWrites ? *MergedWrites : MergedWrites.emplace(Merged);
+  }
+
+  /// Deletes a chunk along with the record of its dead rows.
+  void Retire(const sqlextpp::AnyValue& group,
+              const tables::Chunks::Source& source) {
+    Chunks.Delete(source.Chunk.Id);
+    Dictionary.Removed(source.StoredBytes);
+    DeadQueries().Forget(group, source.Chunk.Orders);
   }
 
   [[nodiscard]] auto Expired() const -> bool {
