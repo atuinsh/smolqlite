@@ -89,8 +89,16 @@ class Merged {
     void MarkPacked(const sqlextpp::AnyValue& group, Chunks::Range orders);
 
    private:
+    struct RowMarker {
+      explicit RowMarker(const Merged& table);
+
+      sqlextpp::Query Update;
+    };
+
+    const Merged& table_;
     sqlextpp::Query inline_rows_;
     sqlextpp::Query mark_packed_;
+    std::optional<RowMarker> row_marker_;
   };
 
  private:
@@ -100,6 +108,7 @@ class Merged {
   std::string packed_orders_sql_;
   std::string inline_rows_sql_;
   std::string mark_packed_sql_;
+  std::string mark_row_packed_sql_;
 };
 
 }  // namespace smolqlite::tables
