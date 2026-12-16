@@ -15,7 +15,6 @@ namespace smolqlite::pack {
 
 struct ColumnPass;
 
-/// Replaces chunks with new ones that hold only their live rows.
 class Repacker {
  public:
   Repacker(ColumnPass& pass, TierId target, const Tier& tier);

@@ -50,7 +50,6 @@ struct ColumnPass {
     return MergedWrites ? *MergedWrites : MergedWrites.emplace(Merged);
   }
 
-  /// Deletes a chunk along with the record of its dead rows.
   void Retire(const sqlextpp::AnyValue& group,
               const tables::Chunks::Source& source) {
     Chunks.Delete(source.Chunk.Id);

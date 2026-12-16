@@ -18,7 +18,6 @@ auto ColumnPacker::Pack(ColumnPass& pass, const Schedule& schedule) const
   const auto& cutoffs = schedule.Cutoffs;
   pass.Chunks.EnsureTiering(cutoffs.front());
 
-  // A dead chunk keeps rows written again at its keys from being packed.
   Reclaimer reclaimer{pass, tiers_};
   if (!reclaimer.ReclaimDeadRows()) {
     return false;

@@ -27,8 +27,6 @@ void Repacker::Repack(const sqlextpp::AnyValue& group,
                       ChunkBuilder& pending) {
   const auto& [id, orders] = source.Chunk;
 
-  // The user table is authoritative. Walk both ordered streams once, including
-  // across holes where a real empty blob happens to look like a marker.
   auto packed = pass_.Merged.PackedOrders(group, orders);
   auto live = packed.begin();
   if (live == packed.end()) {
@@ -43,8 +41,6 @@ void Repacker::Repack(const sqlextpp::AnyValue& group,
         std::format("chunk {} does not match its order range", id)};
   }
 
-  // The decoded chunk owns its rows. Retire the source before any flush
-  // so training never counts both the original bytes and their replacement.
   pass_.Retire(group, source);
 
   std::ranges::for_each(rows, [&](const Chunk::OrderedRow& row) -> void {

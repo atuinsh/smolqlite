@@ -12,7 +12,6 @@ namespace smolqlite::pack {
 
 struct ColumnPass;
 
-/// Removes deleted and overwritten rows from the chunks that still hold them.
 class Reclaimer {
  public:
   Reclaimer(ColumnPass& pass, std::span<const Tier> tiers)

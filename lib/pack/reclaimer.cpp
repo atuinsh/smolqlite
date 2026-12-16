@@ -34,7 +34,6 @@ auto Reclaimer::ReclaimGroup(const sqlextpp::AnyValue& group) -> bool {
 }
 
 auto Reclaimer::RepackerFor(TierId tier) -> Repacker& {
-  // The stored tier is data. Keep a damaged one from indexing past the config.
   const auto last = static_cast<std::int64_t>(tiers_.size()) - 1;
   const TierId known{std::clamp(tier.Value, std::int64_t{0}, last)};
   return repackers_
