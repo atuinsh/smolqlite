@@ -6,9 +6,11 @@
 #include <format>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "smolqlite/buffer.hpp"
 #include "smolqlite/chunk.hpp"
@@ -43,6 +45,38 @@ TEST_CASE("Chunk::Find handles gaps and the full range of SQLite orders") {
   CHECK_FALSE(chunk.Find(kFirst + 2));
   CHECK_FALSE(chunk.Find(kLast - 1));
   CHECK(chunk.Find(kLast).has_value());
+}
+
+TEST_CASE("Chunk::Find returns each row of a gapped chunk in any sequence") {
+  constexpr std::array kOrders = {
+      std::byte{10},
+      std::byte{25},
+      std::byte{26},
+      std::byte{90},
+  };
+  const auto sequence = GENERATE(as<std::vector<std::int64_t>>{},
+                                 std::vector<std::int64_t>{10, 25, 26, 90},
+                                 std::vector<std::int64_t>{90, 26, 25, 10},
+                                 std::vector<std::int64_t>{25, 25, 90, 10, 26});
+  CAPTURE(sequence);
+  const auto rows =
+      kOrders |
+      std::views::transform(
+          [](const std::byte& order) -> smolqlite::Chunk::OrderedRow {
+            return {
+                .Order = std::to_integer<std::int64_t>(order),
+                .Value = std::span{&order, 1},
+            };
+          }) |
+      std::ranges::to<std::vector>();
+  const auto chunk = smolqlite::Chunk::Of(rows);
+
+  for (const std::int64_t order : sequence) {
+    CAPTURE(order);
+    const auto row = chunk.Find(order);
+    CHECK((row && row->Bytes().front() == static_cast<std::byte>(order)));
+    CHECK_FALSE(chunk.Find(order + 2));
+  }
 }
 
 TEST_CASE("Chunk::Decode refuses a text encoding its format does not know") {
