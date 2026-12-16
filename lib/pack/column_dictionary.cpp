@@ -62,6 +62,15 @@ auto ColumnDictionary::ForWrite(const tables::Chunks& chunks)
   return dictionary_;
 }
 
+void ColumnDictionary::DropUnused(const tables::Chunks& chunks) {
+  if (!chunks.Empty()) {
+    return;
+  }
+
+  dictionaries_.Clear();
+  loaded_ = false;
+}
+
 void ColumnDictionary::Removed(std::size_t bytes) {
   if (bytes_until_training_) {
     *bytes_until_training_ += bytes;

@@ -30,18 +30,25 @@ constexpr std::string_view kLoadSql = "SELECT id, data FROM main.{0} LIMIT 1";
 constexpr std::string_view kInsertSql =
     "INSERT INTO main.{0}(id, data) VALUES (?1, ?2)";
 
+constexpr std::string_view kClearSql = "DELETE FROM main.{0}";
+
 }  // namespace
 
 auto Dictionaries::Name() const -> std::string {
   return std::format("_smolqlite_{}_dictionaries", config_id_);
 }
 
-auto Dictionaries::Load() const -> std::optional<ZstdDictionary> {
+auto Dictionaries::Exists() const -> bool {
   const auto name = Name();
-  if (!db_.Prepare(kExistsSql).Open(name).Step()) {
+  return db_.Prepare(kExistsSql).Open(name).Step();
+}
+
+auto Dictionaries::Load() const -> std::optional<ZstdDictionary> {
+  if (!Exists()) {
     return std::nullopt;
   }
 
+  const auto name = Name();
   auto load = db_.Prepare(std::format(kLoadSql, name));
   auto row = load.Open();
   if (!row.Step()) {
@@ -68,6 +75,12 @@ void Dictionaries::Insert(const ZstdDictionary& dictionary) {
   auto insert = db_.Prepare(std::format(kInsertSql, name));
   const auto bytes = dictionary.Bytes();
   insert.Open(std::int64_t{dictionary.Id()}, bytes).Exec();
+}
+
+void Dictionaries::Clear() {
+  if (Exists()) {
+    db_.Exec(std::format(kClearSql, Name()).c_str());
+  }
 }
 
 }  // namespace smolqlite::tables

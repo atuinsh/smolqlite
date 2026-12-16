@@ -51,6 +51,8 @@ CREATE INDEX main.{0}_tier
 constexpr std::string_view kExistsSql =
     "SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = ?1";
 
+constexpr std::string_view kAnySql = "SELECT 1 FROM main.{0} LIMIT 1";
+
 constexpr std::string_view kDataSql = "SELECT data FROM main.{0} WHERE id = ?1";
 
 constexpr std::string_view kNewestSql =
@@ -133,6 +135,10 @@ auto Chunks::Exists() const -> bool {
   const auto name = Name();
   auto exists = db_.Prepare(kExistsSql);
   return exists.Open(name).Step();
+}
+
+auto Chunks::Empty() const -> bool {
+  return !db_.Prepare(std::format(kAnySql, Name())).Open().Step();
 }
 
 void Chunks::EnsureTiering(const Checkpoints::Checkpoint& first) {

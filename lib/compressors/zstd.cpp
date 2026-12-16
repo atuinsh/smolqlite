@@ -69,6 +69,11 @@ auto ZstdDecodeContext::DictionaryId(std::span<const std::byte> src)
   return ZSTD_getDictID_fromFrame(src.data(), src.size());
 }
 
+auto ZstdDecodeContext::HasDictionary(std::uint32_t dictionaryId) const noexcept
+    -> bool {
+  return ddict_ && ZSTD_getDictID_fromDDict(ddict_.get()) == dictionaryId;
+}
+
 void ZstdDecodeContext::Prepare(const ZstdDictionary& dictionary) {
   const auto bytes = dictionary.Bytes();
   ddict_.reset(ZSTD_createDDict(bytes.data(), bytes.size()));
@@ -100,7 +105,7 @@ auto ZstdDecodeContext::DecodeFrame(std::span<const std::byte> src,
         dctx_.get(), dst.data(), dst.size(), src.data(), src.size())));
   }
 
-  if (!ddict_ || ZSTD_getDictID_fromDDict(ddict_.get()) != dictionaryId) {
+  if (!HasDictionary(dictionaryId)) {
     throw ZstdError{std::format("missing zstd dictionary {}", dictionaryId)};
   }
 

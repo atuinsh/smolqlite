@@ -61,9 +61,8 @@ class ZstdDecodeContext {
   [[nodiscard]] static auto DictionaryId(std::span<const std::byte> src)
       -> std::uint32_t;
 
-  [[nodiscard]] auto HasDictionary() const noexcept -> bool {
-    return ddict_ != nullptr;
-  }
+  [[nodiscard]] auto HasDictionary(std::uint32_t dictionaryId) const noexcept
+      -> bool;
 
   void Prepare(const ZstdDictionary& dictionary);
   void ClearDictionary() noexcept { ddict_.reset(); }
@@ -107,7 +106,7 @@ class ZstdDecoder {
                                 std::span<std::byte> dst)
       -> std::span<std::byte> {
     const auto dictionary_id = detail::ZstdDecodeContext::DictionaryId(src);
-    if (dictionary_id != 0 && !context_.HasDictionary()) {
+    if (dictionary_id != 0 && !context_.HasDictionary(dictionary_id)) {
       if (const auto dictionary = source_.Load()) {
         context_.Prepare(*dictionary);
       }

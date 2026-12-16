@@ -22,6 +22,7 @@ class ColumnDictionary {
   [[nodiscard]] auto ForWrite(const tables::Chunks& chunks)
       -> const std::optional<ZstdDictionary>&;
 
+  void DropUnused(const tables::Chunks& chunks);
   void Removed(std::size_t bytes);
   void Wrote(const tables::Chunks& chunks, std::size_t bytes);
 

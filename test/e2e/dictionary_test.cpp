@@ -201,3 +201,47 @@ TEST_CASE("training and the frames that depend on it roll back together") {
   CHECK(db.Int(kDictionaryCount) == 1);
   CHECK(db.Mismatches("plain", "merged") == std::nullopt);
 }
+
+TEST_CASE("the dictionary goes away with the last chunk") {
+  const smolqlite::sqlutils::Db db;
+  CreateTables(db);
+  InsertGroups(db, 0, kTrainingGroups);
+  db.Service();
+  REQUIRE(db.Int("SELECT count(*) FROM _smolqlite_1_dictionaries") == 1);
+  const auto first = db.Int("SELECT id FROM _smolqlite_1_dictionaries");
+
+  db.Exec("DELETE FROM plain WHERE grp > 0; DELETE FROM merged WHERE grp > 0");
+  db.Service();
+  CHECK(db.Int("SELECT id FROM _smolqlite_1_dictionaries") == first);
+  CHECK(db.Mismatches("plain", "merged") == std::nullopt);
+
+  db.Exec("DELETE FROM plain; DELETE FROM merged");
+  db.Service();
+  REQUIRE(db.Int("SELECT count(*) FROM _smolqlite_1_chunks") == 0);
+  CHECK(db.Int("SELECT count(*) FROM _smolqlite_1_dictionaries") == 0);
+
+  InsertGroups(db, 0, kTrainingGroups);
+  db.Service();
+  CHECK(db.Int("SELECT count(*) FROM _smolqlite_1_dictionaries") == 1);
+  CHECK(db.Int("SELECT id FROM _smolqlite_1_dictionaries") != first);
+  CHECK(db.Mismatches("plain", "merged") == std::nullopt);
+}
+
+TEST_CASE("rolling back a replaced dictionary keeps the old frames readable") {
+  const smolqlite::sqlutils::Db db;
+  CreateTables(db);
+  InsertGroups(db, 0, kTrainingGroups);
+  db.Service();
+  const auto first = db.Int("SELECT id FROM _smolqlite_1_dictionaries");
+
+  db.Exec("BEGIN; SAVEPOINT before_replacing");
+  db.Exec("DELETE FROM plain; DELETE FROM merged");
+  InsertGroups(db, 0, kTrainingGroups);
+  db.Service();
+  REQUIRE(db.Int("SELECT id FROM _smolqlite_1_dictionaries") != first);
+  CHECK(db.Mismatches("plain", "merged") == std::nullopt);
+
+  db.Exec("ROLLBACK TO before_replacing");
+  REQUIRE(db.Int("SELECT id FROM _smolqlite_1_dictionaries") == first);
+  CHECK(db.Mismatches("plain", "merged") == std::nullopt);
+}

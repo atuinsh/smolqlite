@@ -22,6 +22,7 @@ auto ColumnPacker::Pack(ColumnPass& pass, const Schedule& schedule) const
   if (!reclaimer.ReclaimDeadRows()) {
     return false;
   }
+  pass.Dictionary.DropUnused(pass.Chunks);
 
   InlinePacker inline_packer{pass, tiers_.front()};
   if (!inline_packer.PackIdleGroups(cutoffs.front())) {

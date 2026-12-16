@@ -17,9 +17,11 @@ class Dictionaries {
 
   [[nodiscard]] auto Load() const -> std::optional<ZstdDictionary>;
   void Insert(const ZstdDictionary& dictionary);
+  void Clear();
 
  private:
   [[nodiscard]] auto Name() const -> std::string;
+  [[nodiscard]] auto Exists() const -> bool;
 
   sqlextpp::Sqlite3 db_;
   ConfigId config_id_;

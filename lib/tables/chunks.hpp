@@ -57,6 +57,8 @@ class Chunks {
 
   [[nodiscard]] auto Exists() const -> bool;
 
+  [[nodiscard]] auto Empty() const -> bool;
+
   void EnsureTiering(const Checkpoints::Checkpoint& first);
 
   [[nodiscard]] auto Data(std::int64_t chunkId) const
