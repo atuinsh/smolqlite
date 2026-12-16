@@ -34,9 +34,16 @@ TEST_CASE("_smolqlite_read returns the inline value when there is one") {
 
 TEST_CASE("_smolqlite_read returns x'' for a key it cannot look up") {
   const auto key = GENERATE(as<std::string_view>{}, "NULL, 1", "'g', NULL",
-                            "'g', 1.5", "'g', '1'");
+                            "'g', 1.0", "'g', 1.5", "'g', '1'", "'g', x'31'");
   CAPTURE(key);
+
+  // Coercing a non-integer order to 1 would return the packed row.
   const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.Exec("INSERT INTO t (grp, ord, body) VALUES ('g', 1, 'packed')");
+  db.Merge("t", {kPackAll});
+  db.Service();
+  REQUIRE(db.Eval("_smolqlite_read(1, x'', 'g', 1)") == "'packed'");
   CHECK(db.Eval(std::format("_smolqlite_read(1, x'', {})", key)) == "X''");
 }
 
