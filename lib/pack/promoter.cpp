@@ -19,7 +19,6 @@
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/chunks.hpp"
-#include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tables/merged.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
@@ -83,7 +82,7 @@ auto Promoter::PromoteGroup(const sqlextpp::AnyValue& group) -> bool {
     }
 
     RepackSource(group, source, gap, pending);
-    pass_.Dead.Forget(group, source.Chunk.Orders);
+    pass_.DeadQueries().Forget(group, source.Chunk.Orders);
     return !pass_.Expired();
   };
   const bool finished = std::ranges::all_of(sources, promote);

@@ -37,9 +37,12 @@ auto Dead::Create(sqlextpp::Sqlite3 db, ConfigId configId) -> Dead {
   return table;
 }
 
-void Dead::Forget(const sqlextpp::AnyValue& group, Chunks::Range orders) {
-  auto forget = db_.Prepare(std::format(kForgetSql, Name()));
-  forget.Open(group, orders.First, orders.Last).Exec();
+Dead::Writer::Writer(const Dead& table)
+    : forget_(table.db_.Prepare(std::format(kForgetSql, table.Name()))) {}
+
+void Dead::Writer::Forget(const sqlextpp::AnyValue& group,
+                          Chunks::Range orders) {
+  forget_.Open(group, orders.First, orders.Last).Exec();
 }
 
 }  // namespace smolqlite::tables

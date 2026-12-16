@@ -15,6 +15,7 @@
 #include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
@@ -81,12 +82,21 @@ class Chunks {
   [[nodiscard]] auto Sources(const sqlextpp::AnyValue& group) const
       -> std::vector<Source>;
 
-  [[nodiscard]] auto Ranges(const sqlextpp::AnyValue& group) const
-      -> std::vector<Range>;
-
-  [[nodiscard]] auto Insert(const Entry& entry) -> std::int64_t;
-
   void Delete(std::int64_t chunkId);
+
+  class Writer {
+   public:
+    explicit Writer(const Chunks& table);
+
+    [[nodiscard]] auto Ranges(const sqlextpp::AnyValue& group)
+        -> std::vector<Range>;
+
+    [[nodiscard]] auto Insert(const Entry& entry) -> std::int64_t;
+
+   private:
+    sqlextpp::Query ranges_;
+    sqlextpp::Query insert_;
+  };
 
  private:
   sqlextpp::Sqlite3 db_;

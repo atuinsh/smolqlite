@@ -4,6 +4,7 @@
 #include <chrono>
 #include <compare>
 #include <cstdint>
+#include <optional>
 
 #include "column_dictionary.hpp"
 #include "smolqlite/tables/chunks.hpp"
@@ -29,6 +30,24 @@ struct ColumnPass {
   ChunkCache& Cache;
   sqlextpp::TextEncoding Encoding;
   std::chrono::steady_clock::time_point Deadline;
+
+  // Prepare only for tables this pass writes, after EnsureTiering has
+  // migrated the chunk table. Finalize all statements when the pass ends.
+  std::optional<tables::Chunks::Writer> ChunkWrites = std::nullopt;
+  std::optional<tables::Dead::Writer> DeadWrites = std::nullopt;
+  std::optional<tables::Merged::Writer> MergedWrites = std::nullopt;
+
+  [[nodiscard]] auto ChunkQueries() -> tables::Chunks::Writer& {
+    return ChunkWrites ? *ChunkWrites : ChunkWrites.emplace(Chunks);
+  }
+
+  [[nodiscard]] auto DeadQueries() -> tables::Dead::Writer& {
+    return DeadWrites ? *DeadWrites : DeadWrites.emplace(Dead);
+  }
+
+  [[nodiscard]] auto MergedQueries() -> tables::Merged::Writer& {
+    return MergedWrites ? *MergedWrites : MergedWrites.emplace(Merged);
+  }
 
   [[nodiscard]] auto Expired() const -> bool {
     return std::chrono::steady_clock::now() >= Deadline;

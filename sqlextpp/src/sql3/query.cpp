@@ -51,12 +51,14 @@ void Query::BindDouble(int index, double value) {
 }
 
 void Query::BindText(int index, std::string_view text) {
+  borrowed_ = true;
   ConsumeSqliteError(
       db_, sqlite3_bind_text64(inner_, index, text.empty() ? "" : text.data(),
                                text.size(), SQLITE_STATIC, SQLITE_UTF8));
 }
 
 void Query::BindBlob(int index, std::span<const std::byte> blob) {
+  borrowed_ = true;
   const void* const data =
       blob.empty() ? static_cast<const void*>("") : blob.data();
   ConsumeSqliteError(db_, sqlite3_bind_blob64(inner_, index, data, blob.size(),
@@ -85,6 +87,15 @@ void Cursor::Close() noexcept {
   }
 
   sqlite3_reset(query_->inner_);
+  // Reset retains SQLITE_STATIC bindings. Rebind to NULL before the borrowed
+  // bytes expire. sqlite3_clear_bindings can invalidate a reusable query plan.
+  if (query_->borrowed_) {
+    for (int index = sqlite3_bind_parameter_count(query_->inner_); index > 0;
+         --index) {
+      sqlite3_bind_null(query_->inner_, index);
+    }
+    query_->borrowed_ = false;
+  }
   query_->open_ = false;
   query_ = nullptr;
 }

@@ -78,6 +78,10 @@ RETURNING id)";
 
 constexpr std::string_view kDeleteSql = "DELETE FROM main.{0} WHERE id = ?1";
 
+[[nodiscard]] auto Orders(const sqlextpp::Cursor& row) -> Chunks::Range {
+  return {.First = row.Int(1), .Last = row.Int(2)};
+}
+
 }  // namespace
 
 Chunks::Chunks(sqlextpp::Sqlite3 db, ConfigId configId)
@@ -167,10 +171,7 @@ auto Chunks::Extents(const sqlextpp::AnyValue& group) const
   auto extents = db_.Prepare(std::format(kExtentsSql, Name()));
   return extents.Open(group) |
          std::views::transform([](const sqlextpp::Cursor& row) -> Extent {
-           return {
-               .Id = row.Int(0),
-               .Orders = {.First = row.Int(1), .Last = row.Int(2)},
-           };
+           return {.Id = row.Int(0), .Orders = Orders(row)};
          }) |
          std::ranges::to<std::vector>();
 }
@@ -209,15 +210,18 @@ auto Chunks::Sources(const sqlextpp::AnyValue& group) const
          std::ranges::to<std::vector>();
 }
 
-auto Chunks::Ranges(const sqlextpp::AnyValue& group) const
+Chunks::Writer::Writer(const Chunks& table)
+    : ranges_(table.db_.Prepare(std::format(kExtentsSql, table.Name()))),
+      insert_(table.db_.Prepare(std::format(kInsertSql, table.Name()))) {}
+
+auto Chunks::Writer::Ranges(const sqlextpp::AnyValue& group)
     -> std::vector<Range> {
-  return Extents(group) | std::views::transform(&Extent::Orders) |
+  return ranges_.Open(group) | std::views::transform(Orders) |
          std::ranges::to<std::vector>();
 }
 
-auto Chunks::Insert(const Entry& entry) -> std::int64_t {
-  auto insert = db_.Prepare(std::format(kInsertSql, Name()));
-  auto inserted = insert.Open(
+auto Chunks::Writer::Insert(const Entry& entry) -> std::int64_t {
+  auto inserted = insert_.Open(
       entry.Group, entry.Orders.First, entry.Orders.Last, entry.Tier.Value,
       static_cast<std::int64_t>(entry.IdleSince.time_since_epoch().count()),
       entry.Data);

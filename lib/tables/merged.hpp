@@ -12,6 +12,7 @@
 #include "chunks.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
+#include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
@@ -78,10 +79,19 @@ class Merged {
                                   Chunks::Range orders) const
       -> sqlextpp::Select<std::int64_t>;
 
-  [[nodiscard]] auto InlineRows(const sqlextpp::AnyValue& group) const
-      -> sqlextpp::Select<InlineRow>;
+  class Writer {
+   public:
+    explicit Writer(const Merged& table);
 
-  void MarkPacked(const sqlextpp::AnyValue& group, Chunks::Range orders);
+    [[nodiscard]] auto InlineRows(const sqlextpp::AnyValue& group)
+        -> sqlextpp::Select<InlineRow>::Rows;
+
+    void MarkPacked(const sqlextpp::AnyValue& group, Chunks::Range orders);
+
+   private:
+    sqlextpp::Query inline_rows_;
+    sqlextpp::Query mark_packed_;
+  };
 
  private:
   sqlextpp::Sqlite3 db_;

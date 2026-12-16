@@ -14,6 +14,7 @@ template <typename T>
 class Select {
  public:
   using Projection = auto (*)(const Cursor&) -> T;
+  using Rows = std::ranges::transform_view<Cursor, Projection>;
 
   template <Borrowable... Ts>
   [[nodiscard]] Select(Sqlite3 db, std::string_view sql, Projection projection,
@@ -33,7 +34,7 @@ class Select {
 
  private:
   Query query_;
-  std::ranges::transform_view<Cursor, Projection> rows_;
+  Rows rows_;
 };
 
 }  // namespace sqlextpp

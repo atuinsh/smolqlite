@@ -6,6 +6,7 @@
 #include "chunks.hpp"
 #include "config.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
+#include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
 namespace smolqlite::tables {
@@ -19,7 +20,15 @@ class Dead {
 
   [[nodiscard]] auto Name() const -> std::string;
 
-  void Forget(const sqlextpp::AnyValue& group, Chunks::Range orders);
+  class Writer {
+   public:
+    explicit Writer(const Dead& table);
+
+    void Forget(const sqlextpp::AnyValue& group, Chunks::Range orders);
+
+   private:
+    sqlextpp::Query forget_;
+  };
 
  private:
   sqlextpp::Sqlite3 db_;

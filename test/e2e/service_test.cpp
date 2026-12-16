@@ -16,6 +16,40 @@ constexpr smolqlite::sqlutils::Db::Tier kPackAll = {
 
 }  // namespace
 
+TEST_CASE("smolqlite_service prepares the chunk insert once across groups") {
+  int inserts = 0;
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body) VALUES "
+      "('a', 1, zeroblob(4096)), ('a', 2, 'second'), (x'61', 1, 'third')");
+  db.Merge("t", {kPackAll});
+
+  // SQLite calls the authorizer when it compiles a statement.
+  const auto count = [](void* data, int action, const char* table, const char*,
+                        const char*, const char*) -> int {
+    if (action == SQLITE_INSERT && table != nullptr &&
+        std::string_view{table} == "_smolqlite_1_chunks") {
+      ++*static_cast<int*>(data);
+    }
+    return SQLITE_OK;
+  };
+  REQUIRE(sqlite3_set_authorizer(db.Get(), count, &inserts) == SQLITE_OK);
+  db.Service();
+  REQUIRE(sqlite3_set_authorizer(db.Get(), nullptr, nullptr) == SQLITE_OK);
+
+  CHECK(inserts == 1);
+  REQUIRE(db.Int("SELECT count(*) FROM _smolqlite_1_chunks") == 3);
+  CHECK(db.Int("SELECT count(*) FROM t WHERE body_inline IS x''") == 3);
+  CHECK(
+      db.Int(
+          "SELECT body IS zeroblob(4096) FROM t WHERE grp = 'a' AND ord = 1") ==
+      1);
+  CHECK(db.Eval("(SELECT body FROM t WHERE grp = 'a' AND ord = 2)") ==
+        "'second'");
+  CHECK(db.Eval("(SELECT body FROM t WHERE grp = x'61')") == "'third'");
+}
+
 TEST_CASE("a write to a database another connection is writing fails busy") {
   const std::string sql =
       GENERATE("INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, 'x')",
