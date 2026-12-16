@@ -134,7 +134,11 @@ TEST_CASE("Chunk::Of reports the first duplicate or decreasing order") {
   using Row = smolqlite::Chunk::OrderedRow;
   const auto order = GENERATE(7, 6);
   const std::span<const std::byte> blob{};
-  const std::array rows = {Row{1, blob}, Row{7, blob}, Row{order, blob}};
+  const std::array rows = {
+      Row{.Order = 1, .Value = blob},
+      Row{.Order = 7, .Value = blob},
+      Row{.Order = order, .Value = blob},
+  };
   CHECK_THROWS_WITH(
       smolqlite::Chunk::Of(rows),
       std::format(
@@ -150,7 +154,7 @@ TEST_CASE("Chunk::Of counts the header and entries toward its size limit") {
   std::array<Chunk::OrderedRow, kCount> rows{};
   std::int64_t order = 0;
   for (auto& row : rows) {
-    row = {order++, std::span<const std::byte>{payload}};
+    row = {.Order = order++, .Value = std::span<const std::byte>{payload}};
   }
   CHECK_THROWS_WITH(
       Chunk::Of(rows),
@@ -161,16 +165,20 @@ TEST_CASE("Chunk::Of counts the header and entries toward its size limit") {
 }
 
 TEST_CASE("Chunk::Decompress rejects a decoder that returns a short result") {
+  constexpr std::size_t kFrameSize = 32;
   struct ShortDecoder {
-    static auto DecompressedSize(std::span<const std::byte>) -> std::size_t {
-      return 32;
+    static auto DecompressedSize(std::span<const std::byte> /*frame*/)
+        -> std::size_t {
+      return kFrameSize;
     }
-    static auto Decompress(std::span<const std::byte>, std::span<std::byte> dst)
-        -> std::span<std::byte> {
-      return dst.first(31);
+    static auto Decompress(std::span<const std::byte> /*frame*/,
+                           std::span<std::byte> dst) -> std::span<std::byte> {
+      return dst.first(kFrameSize - 1);
     }
   } decoder;
-  constexpr std::array stored = {std::byte{smolqlite::Chunk::kFormat}};
-  CHECK_THROWS_WITH(smolqlite::Chunk::Decompress(stored, decoder),
-                    "it decoded to 31 bytes, not the 32 its frame records");
+  constexpr std::array kStored = {std::byte{smolqlite::Chunk::kFormat}};
+  CHECK_THROWS_WITH(
+      smolqlite::Chunk::Decompress(kStored, decoder),
+      std::format("it decoded to {} bytes, not the {} its frame records",
+                  kFrameSize - 1, kFrameSize));
 }
