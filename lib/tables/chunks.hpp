@@ -81,13 +81,8 @@ class Chunks {
   [[nodiscard]] auto Extents(const sqlextpp::AnyValue& group) const
       -> std::vector<Extent>;
 
-  [[nodiscard]] auto Sources(const sqlextpp::AnyValue& group) const
-      -> std::vector<Source>;
-
   [[nodiscard]] auto DeadSources(const sqlextpp::AnyValue& group) const
       -> std::vector<Source>;
-
-  void Delete(std::int64_t chunkId);
 
   class Writer {
    public:
@@ -103,7 +98,29 @@ class Chunks {
     sqlextpp::Query insert_;
   };
 
+  class Rewriter {
+   public:
+    explicit Rewriter(const Chunks& table);
+
+    [[nodiscard]] auto Sources(const sqlextpp::AnyValue& group)
+        -> std::vector<Source>;
+
+    [[nodiscard]] auto Decode(std::int64_t chunkId,
+                              ZstdDecoder<Dictionaries>& decoder) -> Chunk;
+
+    void Delete(std::int64_t chunkId);
+
+   private:
+    const Chunks& table_;
+    sqlextpp::Query sources_;
+    sqlextpp::Query data_;
+    sqlextpp::Query delete_;
+  };
+
  private:
+  [[nodiscard]] auto Decode(std::int64_t chunkId, sqlextpp::Cursor stored,
+                            ZstdDecoder<Dictionaries>& decoder) const -> Chunk;
+
   sqlextpp::Sqlite3 db_;
   ConfigId config_id_;
 };

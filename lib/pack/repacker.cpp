@@ -13,10 +13,8 @@
 #include "column_pass.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/tables/chunks.hpp"
-#include "smolqlite/tables/merged.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
-#include "sqlextpp/sql3/select.hpp"
 
 namespace smolqlite::pack {
 
@@ -30,14 +28,14 @@ void Repacker::Repack(const sqlextpp::AnyValue& group,
                       ChunkBuilder& pending) {
   const auto& [id, orders] = source.Chunk;
 
-  auto packed = pass_.Merged.PackedOrders(group, orders);
+  auto packed = pass_.MergedRewriteQueries().PackedOrders(group, orders);
   auto live = packed.begin();
   if (live == packed.end()) {
     pass_.Retire(group, source);
     return;
   }
 
-  const auto chunk = pass_.Chunks.Decode(id, decoder_);
+  const auto chunk = pass_.ChunkRewriteQueries().Decode(id, decoder_);
   const auto rows = chunk.Rows();
   if (rows.front().Order != orders.First || rows.back().Order != orders.Last) {
     throw CorruptChunk{

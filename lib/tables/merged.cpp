@@ -303,19 +303,6 @@ auto Merged::IdleGroupsInTier(TierId tier,
   };
 }
 
-auto Merged::PackedOrders(const sqlextpp::AnyValue& group,
-                          Chunks::Range orders) const
-    -> sqlextpp::Select<std::int64_t> {
-  return {
-      db_,
-      packed_orders_sql_,
-      [](const sqlextpp::Cursor& row) -> std::int64_t { return row.Int(0); },
-      group,
-      orders.First,
-      orders.Last,
-  };
-}
-
 Merged::Writer::Writer(const Merged& table)
     : inline_rows_(table.db_.Prepare(table.inline_rows_sql_)),
       mark_packed_(table.db_.Prepare(table.mark_packed_sql_)) {}
@@ -338,6 +325,18 @@ auto Merged::Writer::InlineRows(const sqlextpp::AnyValue& group)
 void Merged::Writer::MarkPacked(const sqlextpp::AnyValue& group,
                                 Chunks::Range orders) {
   mark_packed_.Open(group, orders.First, orders.Last).Exec();
+}
+
+Merged::Rewriter::Rewriter(const Merged& table)
+    : packed_orders_(table.db_.Prepare(table.packed_orders_sql_)) {}
+
+auto Merged::Rewriter::PackedOrders(const sqlextpp::AnyValue& group,
+                                    Chunks::Range orders)
+    -> sqlextpp::Select<std::int64_t>::Rows {
+  return sqlextpp::Select<std::int64_t>::Rows{
+      packed_orders_.Open(group, orders.First, orders.Last),
+      [](const sqlextpp::Cursor& row) -> std::int64_t { return row.Int(0); },
+  };
 }
 
 }  // namespace smolqlite::tables

@@ -183,13 +183,17 @@ auto Chunks::Decoder() const -> ZstdDecoder<Dictionaries> {
 
 auto Chunks::Decode(std::int64_t chunkId,
                     ZstdDecoder<Dictionaries>& decoder) const -> Chunk {
-  auto stored = Data(chunkId);
-  const auto data = stored.begin();
-  if (data == stored.end()) {
+  auto data = db_.Prepare(std::format(kDataSql, Name()));
+  return Decode(chunkId, data.Open(chunkId), decoder);
+}
+
+auto Chunks::Decode(std::int64_t chunkId, sqlextpp::Cursor stored,
+                    ZstdDecoder<Dictionaries>& decoder) const -> Chunk {
+  if (!stored.Step()) {
     throw MissingChunk{config_id_, chunkId};
   }
 
-  return Decode(chunkId, *data, decoder);
+  return Decode(chunkId, DataBlob(stored), decoder);
 }
 
 auto Chunks::Decode(std::int64_t chunkId, std::span<const std::byte> stored,
@@ -210,13 +214,6 @@ auto Chunks::Extents(const sqlextpp::AnyValue& group) const
          std::views::transform([](const sqlextpp::Cursor& row) -> Extent {
            return {.Id = row.Int(0), .Orders = Orders(row)};
          }) |
-         std::ranges::to<std::vector>();
-}
-
-auto Chunks::Sources(const sqlextpp::AnyValue& group) const
-    -> std::vector<Source> {
-  auto sources = db_.Prepare(std::format(kSourcesSql, Name()));
-  return sources.Open(group) | std::views::transform(ToSource) |
          std::ranges::to<std::vector>();
 }
 
@@ -250,9 +247,25 @@ auto Chunks::Writer::Insert(const Entry& entry) -> std::int64_t {
   return inserted.Int(0);
 }
 
-void Chunks::Delete(std::int64_t chunkId) {
-  auto remove = db_.Prepare(std::format(kDeleteSql, Name()));
-  remove.Open(chunkId).Exec();
+Chunks::Rewriter::Rewriter(const Chunks& table)
+    : table_(table),
+      sources_(table.db_.Prepare(std::format(kSourcesSql, table.Name()))),
+      data_(table.db_.Prepare(std::format(kDataSql, table.Name()))),
+      delete_(table.db_.Prepare(std::format(kDeleteSql, table.Name()))) {}
+
+auto Chunks::Rewriter::Sources(const sqlextpp::AnyValue& group)
+    -> std::vector<Source> {
+  return sources_.Open(group) | std::views::transform(ToSource) |
+         std::ranges::to<std::vector>();
+}
+
+auto Chunks::Rewriter::Decode(std::int64_t chunkId,
+                              ZstdDecoder<Dictionaries>& decoder) -> Chunk {
+  return table_.Decode(chunkId, data_.Open(chunkId), decoder);
+}
+
+void Chunks::Rewriter::Delete(std::int64_t chunkId) {
+  delete_.Open(chunkId).Exec();
 }
 
 }  // namespace smolqlite::tables

@@ -35,11 +35,17 @@ struct ColumnPass {
   // Prepare only for tables this pass writes, after EnsureTiering has
   // migrated the chunk table. Finalize all statements when the pass ends.
   std::optional<tables::Chunks::Writer> ChunkWrites = std::nullopt;
+  std::optional<tables::Chunks::Rewriter> ChunkRewrites = std::nullopt;
   std::optional<tables::Dead::Writer> DeadWrites = std::nullopt;
   std::optional<tables::Merged::Writer> MergedWrites = std::nullopt;
+  std::optional<tables::Merged::Rewriter> MergedRewrites = std::nullopt;
 
   [[nodiscard]] auto ChunkQueries() -> tables::Chunks::Writer& {
     return ChunkWrites ? *ChunkWrites : ChunkWrites.emplace(Chunks);
+  }
+
+  [[nodiscard]] auto ChunkRewriteQueries() -> tables::Chunks::Rewriter& {
+    return ChunkRewrites ? *ChunkRewrites : ChunkRewrites.emplace(Chunks);
   }
 
   [[nodiscard]] auto DeadQueries() -> tables::Dead::Writer& {
@@ -50,9 +56,13 @@ struct ColumnPass {
     return MergedWrites ? *MergedWrites : MergedWrites.emplace(Merged);
   }
 
+  [[nodiscard]] auto MergedRewriteQueries() -> tables::Merged::Rewriter& {
+    return MergedRewrites ? *MergedRewrites : MergedRewrites.emplace(Merged);
+  }
+
   void Retire(const sqlextpp::AnyValue& group,
               const tables::Chunks::Source& source) {
-    Chunks.Delete(source.Chunk.Id);
+    ChunkRewriteQueries().Delete(source.Chunk.Id);
     Dictionary.Removed(source.StoredBytes);
     DeadQueries().Forget(group, source.Chunk.Orders);
   }
