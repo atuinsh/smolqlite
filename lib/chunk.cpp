@@ -278,6 +278,14 @@ auto Chunk::Decoded(std::span<const OrderedRow> rows) -> ByteBuffer {
 }
 
 auto Chunk::Find(std::int64_t ord) const -> std::optional<Row> {
+  // Orders often run consecutively. Unsigned subtraction also handles
+  // distances across the full range of signed SQLite integers.
+  const auto index = static_cast<std::uint64_t>(ord) -
+                     static_cast<std::uint64_t>(entries_.front().Order());
+  if (index < entries_.size() && entries_[index].Order() == ord) {
+    return entries_[index].Value();
+  }
+
   const auto found = std::ranges::lower_bound(entries_, ord, {}, &Entry::Order);
   if (found == entries_.end() || found->Order() != ord) {
     return std::nullopt;
