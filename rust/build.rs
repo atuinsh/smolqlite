@@ -22,12 +22,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         .warnings(false)
         .compile("smolqlite_yyjson");
 
-    if let Some(root) = llvm_root(&os) {
+    let llvm = llvm_root(&os);
+    if let Some(root) = &llvm {
         build.compiler(root.join("bin/clang++"));
         println!(
             "cargo:rustc-link-search=native={}",
             root.join("lib").display()
         );
+    }
+    let static_libcxx = llvm.is_some() && os == "linux";
+    if static_libcxx {
+        build.cpp_set_stdlib("c++").cpp_link_stdlib_static(true);
     }
     if env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_none() {
         build.define("NDEBUG", None);
@@ -41,14 +46,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         .collect::<Result<Vec<_>, _>>()?;
     build
         .cpp(true)
-        .cpp_set_stdlib("c++")
         .std("c++26")
         .include(headers)
         .includes(includes)
         .files(sources)
         .compile("smolqlite");
-    if os == "linux" {
-        println!("cargo:rustc-link-lib=c++abi");
+    if static_libcxx {
+        println!("cargo:rustc-link-lib=static:-bundle=c++abi");
     }
     Ok(())
 }
