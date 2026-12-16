@@ -212,6 +212,8 @@ jobs:
         os: *test-os
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.3"
     steps:
       - *checkout
       - *llvm
@@ -235,6 +237,7 @@ jobs:
     timeout-minutes: 30
     env:
       CXX: ${{ matrix.cxx }}
+      MACOSX_DEPLOYMENT_TARGET: "13.3"
     steps:
       - *checkout
       - if: runner.os == 'Linux'
