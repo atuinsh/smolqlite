@@ -60,7 +60,7 @@ auto Promoter::PromoteIdleGroups(const tables::Checkpoints::Checkpoint& cutoff)
 }
 
 auto Promoter::PromoteGroup(const sqlextpp::AnyValue& group) -> bool {
-  const auto sources = pass_.Chunks.Sources(group);
+  const auto sources = pass_.ChunkRewriteQueries().Sources(group);
   ValidateRanges(sources);
 
   auto pending = repacker_.NewChunk();

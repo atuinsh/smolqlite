@@ -213,13 +213,6 @@ auto Chunks::Extents(const sqlextpp::AnyValue& group) const
          std::ranges::to<std::vector>();
 }
 
-auto Chunks::Sources(const sqlextpp::AnyValue& group) const
-    -> std::vector<Source> {
-  auto sources = db_.Prepare(std::format(kSourcesSql, Name()));
-  return sources.Open(group) | std::views::transform(ToSource) |
-         std::ranges::to<std::vector>();
-}
-
 auto Chunks::DeadSources(const sqlextpp::AnyValue& group) const
     -> std::vector<Source> {
   const Dead dead{db_, config_id_};
@@ -250,9 +243,30 @@ auto Chunks::Writer::Insert(const Entry& entry) -> std::int64_t {
   return inserted.Int(0);
 }
 
-void Chunks::Delete(std::int64_t chunkId) {
-  auto remove = db_.Prepare(std::format(kDeleteSql, Name()));
-  remove.Open(chunkId).Exec();
+Chunks::Rewriter::Rewriter(const Chunks& table)
+    : table_(table),
+      sources_(table.db_.Prepare(std::format(kSourcesSql, table.Name()))),
+      data_(table.db_.Prepare(std::format(kDataSql, table.Name()))),
+      delete_(table.db_.Prepare(std::format(kDeleteSql, table.Name()))) {}
+
+auto Chunks::Rewriter::Sources(const sqlextpp::AnyValue& group)
+    -> std::vector<Source> {
+  return sources_.Open(group) | std::views::transform(ToSource) |
+         std::ranges::to<std::vector>();
+}
+
+auto Chunks::Rewriter::Decode(std::int64_t chunkId,
+                              ZstdDecoder<Dictionaries>& decoder) -> Chunk {
+  auto stored = data_.Open(chunkId);
+  if (!stored.Step()) {
+    throw MissingChunk{table_.config_id_, chunkId};
+  }
+
+  return table_.Decode(chunkId, DataBlob(stored), decoder);
+}
+
+void Chunks::Rewriter::Delete(std::int64_t chunkId) {
+  delete_.Open(chunkId).Exec();
 }
 
 }  // namespace smolqlite::tables

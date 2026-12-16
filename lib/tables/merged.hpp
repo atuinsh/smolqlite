@@ -75,10 +75,6 @@ class Merged {
       TierId tier, const Checkpoints::Checkpoint& cutoff) const
       -> sqlextpp::Select<sqlextpp::AnyValue>;
 
-  [[nodiscard]] auto PackedOrders(const sqlextpp::AnyValue& group,
-                                  Chunks::Range orders) const
-      -> sqlextpp::Select<std::int64_t>;
-
   class Writer {
    public:
     explicit Writer(const Merged& table);
@@ -91,6 +87,18 @@ class Merged {
    private:
     sqlextpp::Query inline_rows_;
     sqlextpp::Query mark_packed_;
+  };
+
+  class Rewriter {
+   public:
+    explicit Rewriter(const Merged& table);
+
+    [[nodiscard]] auto PackedOrders(const sqlextpp::AnyValue& group,
+                                    Chunks::Range orders)
+        -> sqlextpp::Select<std::int64_t>::Rows;
+
+   private:
+    sqlextpp::Query packed_orders_;
   };
 
  private:
