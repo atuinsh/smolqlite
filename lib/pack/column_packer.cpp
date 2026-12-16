@@ -8,6 +8,7 @@
 #include "column_pass.hpp"
 #include "inline_packer.hpp"
 #include "promoter.hpp"
+#include "reclaimer.hpp"
 #include "smolqlite/tier.hpp"
 
 namespace smolqlite::pack {
@@ -16,6 +17,13 @@ auto ColumnPacker::Pack(ColumnPass& pass, const Schedule& schedule) const
     -> bool {
   const auto& cutoffs = schedule.Cutoffs;
   pass.Chunks.EnsureTiering(cutoffs.front());
+
+  Reclaimer reclaimer{pass, tiers_};
+  if (!reclaimer.ReclaimDeadRows()) {
+    return false;
+  }
+  pass.Dictionary.DropUnused(pass.Chunks);
+
   InlinePacker inline_packer{pass, tiers_.front()};
   if (!inline_packer.PackIdleGroups(cutoffs.front())) {
     return false;

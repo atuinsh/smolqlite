@@ -57,6 +57,8 @@ class Chunks {
 
   [[nodiscard]] auto Exists() const -> bool;
 
+  [[nodiscard]] auto Empty() const -> bool;
+
   void EnsureTiering(const Checkpoints::Checkpoint& first);
 
   [[nodiscard]] auto Data(std::int64_t chunkId) const
@@ -80,6 +82,9 @@ class Chunks {
       -> std::vector<Extent>;
 
   [[nodiscard]] auto Sources(const sqlextpp::AnyValue& group) const
+      -> std::vector<Source>;
+
+  [[nodiscard]] auto DeadSources(const sqlextpp::AnyValue& group) const
       -> std::vector<Source>;
 
   void Delete(std::int64_t chunkId);

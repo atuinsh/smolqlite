@@ -7,6 +7,7 @@
 #include "config.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/query.hpp"
+#include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
 namespace smolqlite::tables {
@@ -19,6 +20,8 @@ class Dead {
       -> Dead;
 
   [[nodiscard]] auto Name() const -> std::string;
+
+  [[nodiscard]] auto Groups() const -> sqlextpp::Select<sqlextpp::AnyValue>;
 
   class Writer {
    public:

@@ -1,12 +1,14 @@
 #include "dead.hpp"
 
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "chunks.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/query.hpp"
+#include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
 namespace smolqlite::tables {
@@ -18,6 +20,8 @@ CREATE TABLE main.{0}(
   grp NOT NULL,
   ord INTEGER NOT NULL,
   PRIMARY KEY (grp, ord)) WITHOUT ROWID)";
+
+constexpr std::string_view kGroupsSql = "SELECT DISTINCT grp FROM main.{0}";
 
 constexpr std::string_view kForgetSql =
     "DELETE FROM main.{0} WHERE grp = ?1 AND ord BETWEEN ?2 AND ?3";
@@ -35,6 +39,16 @@ auto Dead::Create(sqlextpp::Sqlite3 db, ConfigId configId) -> Dead {
   const Dead table{db, configId};
   db.Exec(std::format(kCreateSql, table.Name()).c_str());
   return table;
+}
+
+auto Dead::Groups() const -> sqlextpp::Select<sqlextpp::AnyValue> {
+  return {
+      db_,
+      std::format(kGroupsSql, Name()),
+      [](const sqlextpp::Cursor& row) -> sqlextpp::AnyValue {
+        return row.Any(0).value();
+      },
+  };
 }
 
 Dead::Writer::Writer(const Dead& table)

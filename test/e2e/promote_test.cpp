@@ -168,13 +168,10 @@ TEST_CASE("promotion goes ahead once the newest rows are deleted") {
   const Sessions sessions{{kFresh, kWeek}};
   sessions.Write(kInsertSessionsSql);
   sessions.Service();
-  sessions.Write("DELETE FROM {0} WHERE grp = 'b'");
-  sessions.Service();
-  CHECK(sessions.Tiers() == "'a:0,0 b:0,0'");
-
+  sessions.Write("DELETE FROM {0} WHERE grp = 'b' AND ord > 20");
   sessions.Pass(kWeek.IdleTime());
   sessions.Service();
-  CHECK(sessions.Tiers() == "'a:1'");
+  CHECK(sessions.Tiers() == "'a:1 b:1'");
   CHECK(sessions.Mismatches() == std::nullopt);
 }
 

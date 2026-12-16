@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <span>
 #include <vector>
@@ -11,12 +12,45 @@
 
 namespace smolqlite {
 
+class DictionaryId {
+ public:
+  [[nodiscard]] static constexpr auto Of(std::uint32_t value) noexcept
+      -> std::optional<DictionaryId> {
+    return value == 0 ? std::nullopt : std::optional{DictionaryId{value}};
+  }
+
+  [[nodiscard]] constexpr auto Value() const noexcept -> std::uint32_t {
+    return value_;
+  }
+
+  [[nodiscard]] friend constexpr auto operator==(DictionaryId,
+                                                 DictionaryId) noexcept
+      -> bool = default;
+
+ private:
+  [[nodiscard]] constexpr explicit DictionaryId(std::uint32_t value) noexcept
+      : value_(value) {}
+
+  std::uint32_t value_;
+};
+
+}  // namespace smolqlite
+
+template <>
+struct std::formatter<smolqlite::DictionaryId> : std::formatter<std::uint32_t> {
+  constexpr auto format(smolqlite::DictionaryId dictionaryId, auto& ctx) const {
+    return std::formatter<std::uint32_t>::format(dictionaryId.Value(), ctx);
+  }
+};
+
+namespace smolqlite {
+
 /// The same trained bytes can be prepared at different compression levels.
 class ZstdDictionary {
  public:
   explicit ZstdDictionary(ByteBuffer bytes);
 
-  [[nodiscard]] auto Id() const noexcept -> std::uint32_t { return id_; }
+  [[nodiscard]] auto Id() const noexcept -> DictionaryId { return id_; }
 
   [[nodiscard]] auto Bytes() const noexcept -> std::span<const std::byte> {
     return bytes_;
@@ -24,7 +58,7 @@ class ZstdDictionary {
 
  private:
   ByteBuffer bytes_;
-  std::uint32_t id_;
+  DictionaryId id_;
 };
 
 /// zstd expects one contiguous buffer and a length for each sample.
