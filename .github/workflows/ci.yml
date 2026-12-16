@@ -219,6 +219,31 @@ jobs:
       - run: cargo clippy --features libsqlite3-sys/bundled -- -D warnings
       - run: cargo build --features libsqlite3-sys/bundled
 
+  cargo-cxx:
+    name: cargo (${{ matrix.os }}, ${{ matrix.cxx }})
+    needs: changes
+    if: needs.changes.outputs.cargo == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            cxx: g++-16
+          - os: xcode-27
+            cxx: clang++
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - *checkout
+      - if: runner.os == 'Linux'
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.{list,sources}
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-16
+      - run: cargo build --features libsqlite3-sys/bundled
+
   format:
     needs: changes
     if: needs.changes.outputs.build == 'true'

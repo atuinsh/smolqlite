@@ -33,9 +33,7 @@ auto String::release() -> char* {
 }
 
 auto String::Uninitialized(std::size_t len) -> String {
-  String result{sql3::Allocator<char>{}.allocate(
-                    std::saturating_add(len, std::size_t{1})),
-                len};
+  String result{sql3::Allocator<char>{}.allocate(std::max(len, len + 1)), len};
   result.ptr_[len] = '\0';
   return result;
 }
