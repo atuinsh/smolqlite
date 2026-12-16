@@ -4,16 +4,18 @@ The install is local rather than an `http_archive` of the release because LLVM d
 macOS build of every release (23.1.6 and 23.1.7 have none). Buck2 does not hash tools that live
 outside the repo, so run `buck2 clean` after upgrading LLVM.
 
-For major version N: Homebrew's `llvm@N` on macOS; on Linux, apt.llvm.org's `clang-N lld-N llvm-N
-clang-tidy-N clang-format-N libc++-N-dev libc++abi-N-dev`, plus `libclang-rt-N-dev` for
-`-m asan_ubsan`.
+For major version N: Homebrew's `llvm@N` on macOS; LLVM's own installer on Windows; on Linux,
+apt.llvm.org's `clang-N lld-N llvm-N clang-tidy-N clang-format-N libc++-N-dev libc++abi-N-dev`,
+plus `libclang-rt-N-dev` for `-m asan_ubsan`.
 """
 
 _TOOLS = [
   "clang",
   "clang++",
+  "lld-link",
   "llvm-ar",
   "llvm-cov",
+  "llvm-lib",
   "llvm-nm",
   "llvm-objcopy",
   "llvm-profdata",
@@ -52,7 +54,8 @@ def _llvm_impl(ctx: AnalysisContext) -> list[Provider]:
   version = ctx.actions.declare_output("version")
   ctx.actions.run(
     cmd_args(
-      "/bin/sh", ctx.attrs._check_version, ctx.attrs.root, ctx.attrs.version, version.as_output(),
+      "python.exe" if host_info().os.is_windows else "python3",
+      ctx.attrs._check_version, ctx.attrs.root, ctx.attrs.version, version.as_output(),
     ),
     category = "llvm_version",
     local_only = True,
@@ -70,7 +73,8 @@ def _llvm_impl(ctx: AnalysisContext) -> list[Provider]:
 
   sub_targets["clang-tidy"] = tool("clang-tidy", hidden = [ctx.attrs.clang_tidy_config])
 
-  sub_targets["include-what-you-use"] = _include_what_you_use(ctx, version)
+  if ctx.attrs.iwyu_root:
+    sub_targets["include-what-you-use"] = _include_what_you_use(ctx, version)
 
   return [DefaultInfo(default_output = version, sub_targets = sub_targets)]
 
@@ -80,11 +84,15 @@ llvm = rule(
     "clang_format_config": attrs.source(),
     "clang_tidy_config": attrs.source(),
     "iwyu_mapping_file": attrs.source(),
-    "iwyu_root": attrs.string(doc = "The include-what-you-use install prefix, holding `bin/include-what-you-use`."),
+    "iwyu_root": attrs.option(
+      attrs.string(),
+      default = None,
+      doc = "The include-what-you-use install prefix, holding `bin/include-what-you-use`.",
+    ),
     "root": attrs.string(doc = "The install prefix, holding `bin/clang`."),
     "version": attrs.string(doc = "The major version the install must have."),
     "_check_iwyu_version": attrs.source(default = "toolchains//:check_iwyu_version.sh"),
-    "_check_version": attrs.source(default = "toolchains//:check_llvm_version.sh"),
+    "_check_version": attrs.source(default = "toolchains//:check_llvm_version.py"),
     "_iwyu": attrs.source(default = "toolchains//:iwyu.py"),
   },
 )

@@ -18,10 +18,12 @@ llvm(
   iwyu_root = read_root_config("iwyu", "root") or select({
     "config//os:linux": "/usr/local",
     "config//os:macos": "/opt/homebrew/opt/include-what-you-use",
+    "config//os:windows": None,
   }),
   root = read_root_config("llvm", "root") or select({
     "config//os:linux": "/usr/lib/llvm-" + _LLVM_VERSION,
     "config//os:macos": "/opt/homebrew/opt/llvm@" + _LLVM_VERSION,
+    "config//os:windows": "C:/Program Files/LLVM",
   }),
   version = _LLVM_VERSION,
   visibility = ["third_party//codspeed:toolchain_info"],
@@ -39,7 +41,7 @@ llvm(
 
 export_file(name = "check_iwyu_version.sh")
 
-export_file(name = "check_llvm_version.sh")
+export_file(name = "check_llvm_version.py")
 
 export_file(name = "iwyu.py")
 
@@ -50,6 +52,16 @@ _WARNINGS = [
   "-Werror",
   "-Wno-unused-command-line-argument",
 ]
+
+_STDLIB = select({
+  "DEFAULT": ["-stdlib=libc++"],
+  "config//os:windows": [],
+})
+
+_CRT = select({
+  "DEFAULT": [],
+  "config//os:windows": ["-fms-runtime-lib=static", "-D_CRT_SECURE_NO_WARNINGS"],
+})
 
 _SANITIZE = select({
   "constraints//:sanitizer[none]": [],
@@ -88,7 +100,7 @@ _CXX = select({
   "DEFAULT": ":llvm[clang++]",
 })
 
-_COMPILE = ["-g"] + _DEBUG_INFO + _WARNINGS + _SANITIZE + _COVERAGE + _FUZZER + select({
+_COMPILE = ["-g"] + _CRT + _DEBUG_INFO + _WARNINGS + _SANITIZE + _COVERAGE + _FUZZER + select({
   "constraints//:build_mode[debug]": ["-O0"],
   "constraints//:build_mode[release]": ["-O2", "-DNDEBUG"],
 }) + select({
@@ -106,36 +118,71 @@ _COMPILE = ["-g"] + _DEBUG_INFO + _WARNINGS + _SANITIZE + _COVERAGE + _FUZZER + 
 
 cxx_toolchain(
   name = "cxx",
-  archiver = ":llvm[llvm-ar]",
+  archiver = select({
+    "DEFAULT": ":llvm[llvm-ar]",
+    "config//os:windows": ":llvm[llvm-lib]",
+  }),
   archiver_supports_argfiles = True,
-  archiver_type = "llvm",
+  archiver_type = select({
+    "DEFAULT": "llvm",
+    "config//os:windows": "windows_clang",
+  }),
   assembler = ":llvm[clang]",
+  binary_extension = select({
+    "DEFAULT": None,
+    "config//os:windows": "exe",
+  }),
   c_compiler = _CC,
   c_compiler_allow_cache_upload = True,
   c_compiler_flags = _COMPILE,
-  compiler_type = "clang",
+  compiler_type = select({
+    "DEFAULT": "clang",
+    "config//os:windows": "clang_windows",
+  }),
+  cpp_dep_tracking_mode = select({
+    "DEFAULT": "makefile",
+    "config//os:windows": "show_headers",
+  }),
   custom_tools = {"clang-tidy": ":llvm[clang-tidy]"},
   cxx_compiler = _CXX,
   cxx_compiler_allow_cache_upload = True,
-  cxx_compiler_flags = ["-std=c++26", "-stdlib=libc++"] + _COMPILE,
+  cxx_compiler_flags = ["-std=c++26"] + _STDLIB + _COMPILE,
   generate_linker_maps = False,
-  linker = _CXX,
-  linker_flags = ["-stdlib=libc++"] + _SANITIZE + _COVERAGE + select({
+  linker = select({
+    "DEFAULT": _CXX,
+    "config//os:windows": ":llvm[lld-link]",
+  }),
+  linker_flags = _STDLIB + _SANITIZE + _COVERAGE + select({
     "config//os:linux": ["-fuse-ld=lld"],
     "config//os:macos": [],
+    "config//os:windows": [],
   }),
   linker_type = select({
     "config//os:linux": "gnu",
     "config//os:macos": "darwin",
+    "config//os:windows": "windows",
   }),
   nm = ":llvm[llvm-nm]",
   objcopy_for_shared_library_interface = ":llvm[llvm-objcopy]",
+  object_file_extension = select({
+    "DEFAULT": "",
+    "config//os:windows": "obj",
+  }),
   pic_behavior = select({
     "config//os:linux": "supported",
     "config//os:macos": "always_enabled",
+    "config//os:windows": "not_supported",
   }),
   private_headers_symlinks_enabled = False,
   public_headers_symlinks_enabled = False,
+  shared_library_extension = select({
+    "DEFAULT": "",
+    "config//os:windows": "dll",
+  }),
+  static_library_extension = select({
+    "DEFAULT": "",
+    "config//os:windows": "lib",
+  }),
   strip = ":llvm[llvm-strip]",
   use_dep_files = True,
   use_header_map = True,

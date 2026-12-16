@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -44,7 +45,7 @@ class ChunkCache {
   [[nodiscard]] ChunkCache(sqlextpp::Sqlite3 db, ConfigId configId);
 
   [[nodiscard]] static auto Of(sqlextpp::Sqlite3 db, ConfigId configId)
-      -> std::optional<ChunkCache&>;
+      -> std::optional<std::reference_wrapper<ChunkCache>>;
 
   [[nodiscard]] auto Find(const sqlextpp::AnyValue& group, std::int64_t ord)
       -> std::optional<Chunk::Row>;

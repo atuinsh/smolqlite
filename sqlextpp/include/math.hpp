@@ -1,8 +1,13 @@
 #ifndef SQLEXTHPP_MATH_HPP
 #define SQLEXTHPP_MATH_HPP
 
+#include <concepts>
 #include <expected>
 #include <type_traits>
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <limits>
+#endif
 
 namespace sqlextpp {
 
@@ -25,16 +30,25 @@ using LargestTypeT = LargestType<Ts...>::Type;
 
 struct MulOverflowError {};
 
-template <typename T, typename U>
+template <std::unsigned_integral T, std::unsigned_integral U>
 [[nodiscard]] constexpr auto MulOverflow(T op1, U op2) noexcept
     -> std::expected<LargestTypeT<T, U>, MulOverflowError> {
-  LargestTypeT<T, U> result{};
+  using Result = LargestTypeT<T, U>;
 
+#if defined(_MSC_VER) && !defined(__clang__)
+  if (op1 != 0 && op2 > std::numeric_limits<Result>::max() / op1) [[unlikely]] {
+    return std::unexpected{MulOverflowError{}};
+  }
+
+  return static_cast<Result>(op1 * op2);
+#else
+  Result result{};
   if (__builtin_mul_overflow(op1, op2, &result)) [[unlikely]] {
     return std::unexpected{MulOverflowError{}};
   }
 
   return result;
+#endif
 }
 
 }  // namespace sqlextpp

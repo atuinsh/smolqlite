@@ -27,6 +27,7 @@ cxx_library(
   exported_linker_flags = select({
     "config//os:linux": ["-ldl", "-lpthread"],
     "config//os:macos": [],
+    "config//os:windows": [],
   }),
   preferred_linkage = "static",
   visibility = ["PUBLIC"],

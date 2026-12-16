@@ -100,7 +100,7 @@ class Cursor : public std::ranges::view_interface<Cursor> {
 
     auto operator++() -> Iterator&;
 
-    constexpr void operator++(int) { ++*this; }
+    void operator++(int) { ++*this; }
 
     [[nodiscard]] constexpr auto operator==(std::default_sentinel_t /*end*/
     ) const noexcept -> bool {

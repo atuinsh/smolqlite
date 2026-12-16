@@ -1,5 +1,7 @@
 #include <catch2/catch_amalgamated.hpp>
 
+#include <sqlite3ext.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <format>
@@ -14,9 +16,12 @@
 #include <utility>
 #include <vector>
 
+#include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/schema.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/testing/db.hpp"
+
+SQLITE_EXTENSION_INIT3
 
 namespace {
 
@@ -51,6 +56,21 @@ TEST_CASE("TableSchema::FromDb finds nothing for a missing table") {
   CHECK_FALSE(
       sqlextpp::TableSchema::FromDb(sqlextpp::Sqlite3{db.Get()}, "main", "t")
           .has_value());
+}
+
+TEST_CASE(
+    "TableSchema::FromDb throws when an authorizer hides a table's type") {
+  const sqlextpp::testing::Db db;
+  db.Exec("CREATE TABLE t (x)");
+  const auto hide_type = [](void* /*data*/, int action, const char* /*table*/,
+                            const char* column, const char* /*database*/,
+                            const char* /*trigger*/) -> int {
+    return action == SQLITE_READ && std::string_view{column} == "type"
+               ? SQLITE_IGNORE
+               : SQLITE_OK;
+  };
+  REQUIRE(sqlite3_set_authorizer(db.Get(), hide_type, nullptr) == SQLITE_OK);
+  CHECK_THROWS_AS(ReadTable(db, "t"), sqlextpp::exception::UnknownPragmaValue);
 }
 
 TEST_CASE("TableSchema::FromDb reads ordinary and generated columns") {
@@ -123,7 +143,7 @@ TEST_CASE("TableSchema::RowidAlias is the column that aliases the rowid") {
 
   const auto found = schema.RowidAlias();
   const auto name =
-      found ? std::optional<std::string_view>{found->Name} : std::nullopt;
+      found ? std::optional<std::string_view>{found->get().Name} : std::nullopt;
   CHECK(name == alias);
 }
 
@@ -159,7 +179,7 @@ TEST_CASE(
       columns |
       std::views::transform(
           [&schema](std::string_view name) -> sqlextpp::ColumnIdx {
-            return schema.Column(name).value().Idx;
+            return schema.Column(name).value().get().Idx;
           }) |
       std::ranges::to<std::vector>();
 

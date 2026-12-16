@@ -65,7 +65,9 @@ auto Sqlite3::Encoding() const -> TextEncoding {
   auto found = pragma.Open();
   const std::string_view name =
       found.Step() ? found.Text(0).value_or("") : std::string_view{};
-  const auto* const encoding = std::ranges::find(
+  // libc++ returns T* for std::array::iterator and msvc uses a custom type
+  // NOLINTNEXTLINE(readability-qualified-auto)
+  const auto encoding = std::ranges::find(
       kEncodings, name, &decltype(kEncodings)::value_type::first);
   if (encoding == kEncodings.end()) {
     throw exception::UnknownPragmaValue{"encoding", name};

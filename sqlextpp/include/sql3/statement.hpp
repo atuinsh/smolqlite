@@ -41,7 +41,7 @@ struct Statements : std::ranges::view_interface<Statements> {
 
     auto operator++() noexcept -> Iterator&;
 
-    constexpr auto operator++(int) noexcept -> Iterator {
+    auto operator++(int) noexcept -> Iterator {
       const Iterator previous = *this;
       ++*this;
       return previous;

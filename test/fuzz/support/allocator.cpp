@@ -66,11 +66,24 @@ struct Faults {
   const auto alignment = static_cast<std::size_t>(align);
   const std::size_t rounded =
       (std::max(bytes, 1UZ) + alignment - 1) & ~(alignment - 1);
-  if (void* allocation = std::aligned_alloc(alignment, rounded)) {
-    return allocation;
+#ifdef _WIN32
+  void* const allocation = _aligned_malloc(rounded, alignment);
+#else
+  void* const allocation = std::aligned_alloc(alignment, rounded);
+#endif
+  if (allocation == nullptr) {
+    throw std::bad_alloc{};
   }
 
-  throw std::bad_alloc{};
+  return allocation;
+}
+
+void FreeAligned(void* allocation) noexcept {
+#ifdef _WIN32
+  _aligned_free(allocation);
+#else
+  std::free(allocation);
+#endif
 }
 
 }  // namespace
@@ -195,30 +208,30 @@ void operator delete[](void* allocation,
 }
 
 void operator delete(void* allocation, std::align_val_t /*align*/) noexcept {
-  std::free(allocation);
+  smolqlite::fuzz::FreeAligned(allocation);
 }
 
 void operator delete[](void* allocation, std::align_val_t /*align*/) noexcept {
-  std::free(allocation);
+  smolqlite::fuzz::FreeAligned(allocation);
 }
 
 void operator delete(void* allocation, std::size_t /*bytes*/,
                      std::align_val_t /*align*/) noexcept {
-  std::free(allocation);
+  smolqlite::fuzz::FreeAligned(allocation);
 }
 
 void operator delete[](void* allocation, std::size_t /*bytes*/,
                        std::align_val_t /*align*/) noexcept {
-  std::free(allocation);
+  smolqlite::fuzz::FreeAligned(allocation);
 }
 
 void operator delete(void* allocation, std::align_val_t /*align*/,
                      const std::nothrow_t& /*tag*/) noexcept {
-  std::free(allocation);
+  smolqlite::fuzz::FreeAligned(allocation);
 }
 
 void operator delete[](void* allocation, std::align_val_t /*align*/,
                        const std::nothrow_t& /*tag*/) noexcept {
-  std::free(allocation);
+  smolqlite::fuzz::FreeAligned(allocation);
 }
 // NOLINTEND(readability-inconsistent-declaration-parameter-name)

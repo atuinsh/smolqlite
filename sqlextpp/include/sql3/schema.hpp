@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -72,6 +73,8 @@ struct ColumnSchema {
   }
 };
 
+using ColumnRef = std::reference_wrapper<const ColumnSchema>;
+
 struct IndexKey {
   /// `std::nullopt` for an expression.
   std::optional<ColumnIdx> Column;
@@ -106,10 +109,9 @@ struct TableSchema {
       -> std::optional<TableSchema>;
 
   [[nodiscard]] auto Column(std::string_view name) const noexcept
-      -> std::optional<const ColumnSchema&>;
+      -> std::optional<ColumnRef>;
 
-  [[nodiscard]] auto RowidAlias() const noexcept
-      -> std::optional<const ColumnSchema&>;
+  [[nodiscard]] auto RowidAlias() const noexcept -> std::optional<ColumnRef>;
 
   [[nodiscard]] auto EnforcesUnique(
       std::span<const ColumnIdx> columns) const noexcept -> bool;

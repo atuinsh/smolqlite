@@ -116,7 +116,7 @@ class ZstdDecoder {
   }
 
  private:
-  [[no_unique_address]] Source source_;
+  Source source_;
   detail::ZstdDecodeContext context_;
 };
 

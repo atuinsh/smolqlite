@@ -107,7 +107,7 @@ ChunkCache::ChunkWriteScope::~ChunkWriteScope() {
 }
 
 auto ChunkCache::Of(sqlextpp::Sqlite3 db, ConfigId configId)
-    -> std::optional<ChunkCache&> {
+    -> std::optional<std::reference_wrapper<ChunkCache>> {
   auto& caches = db.ClientData().TryEmplace<Caches>(kChunkCaches).first;
   if (caches.RollbackCanChangeChunks && db.IsAutocommit()) {
     caches.Clear();

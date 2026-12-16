@@ -31,13 +31,13 @@ struct String {
     return result;
   }
 
-  constexpr String(const String& other) : String(other.view()) {}
+  String(const String& other) : String(other.view()) {}
 
   constexpr String(String&& other) noexcept
       : ptr_(std::exchange(other.ptr_, nullptr)),
         len_(std::exchange(other.len_, 0)) {}
 
-  constexpr auto operator=(const String& other) -> String& {
+  auto operator=(const String& other) -> String& {
     String copy{other};
     swap(*this, copy);
     return *this;

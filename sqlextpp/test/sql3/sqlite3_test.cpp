@@ -1,5 +1,7 @@
 #include <catch2/catch_amalgamated.hpp>
 
+#include <sqlite3ext.h>
+
 #include <cstdint>
 #include <format>
 #include <optional>
@@ -17,6 +19,8 @@
 #include "sqlextpp/sql3/statement.hpp"
 #include "sqlextpp/sql3/string.hpp"
 #include "sqlextpp/testing/db.hpp"
+
+SQLITE_EXTENSION_INIT3
 
 namespace {
 
@@ -160,6 +164,20 @@ TEST_CASE("Sqlite3::Encoding reads the database's text encoding") {
   const sqlextpp::testing::Db db;
   db.Exec(std::format("PRAGMA encoding = '{}'", name).c_str());
   CHECK(sqlextpp::Sqlite3{db.Get()}.Encoding() == encoding);
+}
+
+TEST_CASE("Sqlite3::Encoding throws when an authorizer ignores the pragma") {
+  const sqlextpp::testing::Db db;
+  const auto ignore_pragmas =
+      [](void* /*data*/, int action, const char* /*pragma*/,
+         const char* /*argument*/, const char* /*database*/,
+         const char* /*trigger*/) -> int {
+    return action == SQLITE_PRAGMA ? SQLITE_IGNORE : SQLITE_OK;
+  };
+  REQUIRE(sqlite3_set_authorizer(db.Get(), ignore_pragmas, nullptr) ==
+          SQLITE_OK);
+  CHECK_THROWS_AS(sqlextpp::Sqlite3{db.Get()}.Encoding(),
+                  sqlextpp::exception::UnknownPragmaValue);
 }
 
 TEST_CASE("Sqlite3::HasAttachedDbs reports databases besides main and temp") {

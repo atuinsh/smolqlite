@@ -92,8 +92,12 @@ class Record {
   std::array<std::byte, kBytes> bytes_;
 };
 
+namespace detail {
+
 template <typename... Members>
-inline constexpr bool detail::kIsWire<Record<Members...>> = true;
+inline constexpr bool kIsWire<Record<Members...>> = true;
+
+}  // namespace detail
 
 }  // namespace tpac
 
