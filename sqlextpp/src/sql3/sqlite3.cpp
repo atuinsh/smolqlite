@@ -65,13 +65,15 @@ auto Sqlite3::Encoding() const -> TextEncoding {
   auto found = pragma.Open();
   const std::string_view name =
       found.Step() ? found.Text(0).value_or("") : std::string_view{};
-  for (const auto& [pragma_name, encoding] : kEncodings) {
-    if (pragma_name == name) {
-      return encoding;
-    }
+  // libc++ returns T* for std::array::iterator and msvc uses a custom type
+  // NOLINTNEXTLINE(readability-qualified-auto)
+  const auto encoding = std::ranges::find(
+      kEncodings, name, &decltype(kEncodings)::value_type::first);
+  if (encoding == kEncodings.end()) {
+    throw exception::UnknownPragmaValue{"encoding", name};
   }
 
-  throw exception::UnknownPragmaValue{"encoding", name};
+  return encoding->second;
 }
 
 void Sqlite3::Exec(const char* sql) {

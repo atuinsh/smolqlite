@@ -206,21 +206,28 @@ struct Target {
     }
 
     const std::array<sqlextpp::ColumnRef, 2> keys = {Group, Order};
-    for (const sqlextpp::ColumnSchema& key : keys) {
-      if (!key.NotNull && !is_rowid(key)) {
-        throw UnsupportedTable{
-            Table, "{} allows NULL; group and order must be NOT NULL",
-            key.Name};
-      }
+    // libc++ returns T* for std::array::iterator and msvc uses a custom type
+    // NOLINTNEXTLINE(readability-qualified-auto)
+    const auto nullable = std::ranges::find_if(
+        keys, [&is_rowid](const sqlextpp::ColumnSchema& key) -> bool {
+          return !key.NotNull && !is_rowid(key);
+        });
+
+    if (nullable != keys.end()) {
+      throw UnsupportedTable{Table,
+                             "{} allows NULL; group and order must be NOT NULL",
+                             nullable->get().Name};
     }
 
-    for (const sqlextpp::ColumnSchema& key : keys) {
-      if (key.IsGenerated()) {
-        throw UnsupportedTable{
-            Table,
-            "{} is generated; group and order cannot be generated columns",
-            key.Name};
-      }
+    // libc++ returns T* for std::array::iterator and msvc uses a custom type
+    // NOLINTNEXTLINE(readability-qualified-auto)
+    const auto generated =
+        std::ranges::find_if(keys, &sqlextpp::ColumnSchema::IsGenerated);
+
+    if (generated != keys.end()) {
+      throw UnsupportedTable{
+          Table, "{} is generated; group and order cannot be generated columns",
+          generated->get().Name};
     }
 
     if (!Table.EnforcesUnique(std::array{Group.Idx, Order.Idx})) {

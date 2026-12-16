@@ -62,13 +62,14 @@ constexpr std::array kTableKinds = {
 };
 
 [[nodiscard]] auto ParseTableKind(std::string_view type) -> TableKind {
-  for (const TableKind kind : kTableKinds) {
-    if (PragmaName(kind) == type) {
-      return kind;
-    }
+  // libc++ returns T* for std::array::iterator and msvc uses a custom type
+  // NOLINTNEXTLINE(readability-qualified-auto)
+  const auto kind = std::ranges::find(kTableKinds, type, &PragmaName);
+  if (kind == kTableKinds.end()) {
+    throw exception::UnknownPragmaValue{"pragma_table_list.type", type};
   }
 
-  throw exception::UnknownPragmaValue{"pragma_table_list.type", type};
+  return *kind;
 }
 
 [[nodiscard]] auto ParseColumnKind(std::int64_t hidden) -> ColumnKind {
