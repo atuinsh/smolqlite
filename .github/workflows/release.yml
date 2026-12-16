@@ -24,11 +24,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check that the tag matches the crate version
+      - name: Check that the tag matches the crate and extension versions
         run: |
-          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "tag $GITHUB_REF_NAME does not match version $version in Cargo.toml" >&2
+          crate=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          extension=$(sed -nE 's/.*kVersionStr = "(.*)";/\1/p' lib/fxns/version.cpp)
+          if [ "$GITHUB_REF_NAME" != "v$crate" ] || [ "$GITHUB_REF_NAME" != "v$extension" ]; then
+            echo "tag $GITHUB_REF_NAME must match Cargo.toml ($crate) and lib/fxns/version.cpp ($extension)" >&2
             exit 1
           fi
       - run: |
