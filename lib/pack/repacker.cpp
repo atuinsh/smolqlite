@@ -4,6 +4,9 @@
 #include <cstddef>
 #include <format>
 #include <functional>
+#include <ranges>
+#include <string>
+#include <tuple>
 #include <vector>
 
 #include "chunk_builder.hpp"

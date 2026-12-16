@@ -8,8 +8,12 @@
 #include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/dictionaries.hpp"
-#include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
+
+namespace smolqlite {
+class Tier;
+struct TierId;
+}  // namespace smolqlite
 
 namespace smolqlite::pack {
 

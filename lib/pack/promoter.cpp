@@ -10,10 +10,8 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <vector>
 
-#include "chunk_builder.hpp"
 #include "column_pass.hpp"
 #include "repacker.hpp"
 #include "smolqlite/chunk.hpp"
@@ -22,7 +20,6 @@
 #include "smolqlite/tables/merged.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
-#include "sqlextpp/sql3/select.hpp"
 
 namespace smolqlite::pack {
 

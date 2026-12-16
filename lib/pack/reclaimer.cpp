@@ -4,16 +4,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <vector>
+#include <ranges>
+#include <utility>
 
-#include "chunk_builder.hpp"
 #include "column_pass.hpp"
 #include "repacker.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
-#include "sqlextpp/sql3/select.hpp"
 
 namespace smolqlite::pack {
 
