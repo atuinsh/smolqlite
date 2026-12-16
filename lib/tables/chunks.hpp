@@ -118,6 +118,9 @@ class Chunks {
   };
 
  private:
+  [[nodiscard]] auto Decode(std::int64_t chunkId, sqlextpp::Cursor stored,
+                            ZstdDecoder<Dictionaries>& decoder) const -> Chunk;
+
   sqlextpp::Sqlite3 db_;
   ConfigId config_id_;
 };

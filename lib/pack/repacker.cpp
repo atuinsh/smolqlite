@@ -13,10 +13,8 @@
 #include "column_pass.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/tables/chunks.hpp"
-#include "smolqlite/tables/merged.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
-#include "sqlextpp/sql3/select.hpp"
 
 namespace smolqlite::pack {
 

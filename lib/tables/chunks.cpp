@@ -183,13 +183,17 @@ auto Chunks::Decoder() const -> ZstdDecoder<Dictionaries> {
 
 auto Chunks::Decode(std::int64_t chunkId,
                     ZstdDecoder<Dictionaries>& decoder) const -> Chunk {
-  auto stored = Data(chunkId);
-  const auto data = stored.begin();
-  if (data == stored.end()) {
+  auto data = db_.Prepare(std::format(kDataSql, Name()));
+  return Decode(chunkId, data.Open(chunkId), decoder);
+}
+
+auto Chunks::Decode(std::int64_t chunkId, sqlextpp::Cursor stored,
+                    ZstdDecoder<Dictionaries>& decoder) const -> Chunk {
+  if (!stored.Step()) {
     throw MissingChunk{config_id_, chunkId};
   }
 
-  return Decode(chunkId, *data, decoder);
+  return Decode(chunkId, DataBlob(stored), decoder);
 }
 
 auto Chunks::Decode(std::int64_t chunkId, std::span<const std::byte> stored,
@@ -257,12 +261,7 @@ auto Chunks::Rewriter::Sources(const sqlextpp::AnyValue& group)
 
 auto Chunks::Rewriter::Decode(std::int64_t chunkId,
                               ZstdDecoder<Dictionaries>& decoder) -> Chunk {
-  auto stored = data_.Open(chunkId);
-  if (!stored.Step()) {
-    throw MissingChunk{table_.config_id_, chunkId};
-  }
-
-  return table_.Decode(chunkId, DataBlob(stored), decoder);
+  return table_.Decode(chunkId, data_.Open(chunkId), decoder);
 }
 
 void Chunks::Rewriter::Delete(std::int64_t chunkId) {
