@@ -3,7 +3,6 @@
 
 #include <concepts>
 #include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
@@ -58,10 +57,10 @@ class ZstdDecodeContext {
 
   [[nodiscard]] static auto DecompressedSize(std::span<const std::byte> src)
       -> std::size_t;
-  [[nodiscard]] static auto DictionaryId(std::span<const std::byte> src)
-      -> std::uint32_t;
+  [[nodiscard]] static auto RequiredDictionary(std::span<const std::byte> src)
+      -> std::optional<DictionaryId>;
 
-  [[nodiscard]] auto HasDictionary(std::uint32_t dictionaryId) const noexcept
+  [[nodiscard]] auto HasDictionary(DictionaryId dictionaryId) const noexcept
       -> bool;
 
   void Prepare(const ZstdDictionary& dictionary);
@@ -69,7 +68,7 @@ class ZstdDecodeContext {
 
   [[nodiscard]] auto DecodeFrame(std::span<const std::byte> src,
                                  std::span<std::byte> dst,
-                                 std::uint32_t dictionaryId)
+                                 std::optional<DictionaryId> dictionaryId)
       -> std::span<std::byte>;
 
  private:
@@ -105,8 +104,9 @@ class ZstdDecoder {
   [[nodiscard]] auto Decompress(std::span<const std::byte> src,
                                 std::span<std::byte> dst)
       -> std::span<std::byte> {
-    const auto dictionary_id = detail::ZstdDecodeContext::DictionaryId(src);
-    if (dictionary_id != 0 && !context_.HasDictionary(dictionary_id)) {
+    const auto dictionary_id =
+        detail::ZstdDecodeContext::RequiredDictionary(src);
+    if (dictionary_id && !context_.HasDictionary(dictionary_id.value())) {
       if (const auto dictionary = source_.Load()) {
         context_.Prepare(*dictionary);
       }

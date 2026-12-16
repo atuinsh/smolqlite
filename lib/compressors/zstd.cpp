@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <format>
 #include <new>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -64,14 +65,15 @@ ZstdDecodeContext::ZstdDecodeContext() : dctx_(ZSTD_createDCtx()) {
   }
 }
 
-auto ZstdDecodeContext::DictionaryId(std::span<const std::byte> src)
-    -> std::uint32_t {
-  return ZSTD_getDictID_fromFrame(src.data(), src.size());
+auto ZstdDecodeContext::RequiredDictionary(std::span<const std::byte> src)
+    -> std::optional<DictionaryId> {
+  return DictionaryId::Of(ZSTD_getDictID_fromFrame(src.data(), src.size()));
 }
 
-auto ZstdDecodeContext::HasDictionary(std::uint32_t dictionaryId) const noexcept
+auto ZstdDecodeContext::HasDictionary(DictionaryId dictionaryId) const noexcept
     -> bool {
-  return ddict_ && ZSTD_getDictID_fromDDict(ddict_.get()) == dictionaryId;
+  return ddict_ && DictionaryId::Of(ZSTD_getDictID_fromDDict(ddict_.get())) ==
+                       dictionaryId;
 }
 
 void ZstdDecodeContext::Prepare(const ZstdDictionary& dictionary) {
@@ -98,15 +100,16 @@ auto ZstdDecodeContext::DecompressedSize(std::span<const std::byte> src)
 
 auto ZstdDecodeContext::DecodeFrame(std::span<const std::byte> src,
                                     std::span<std::byte> dst,
-                                    std::uint32_t dictionaryId)
+                                    std::optional<DictionaryId> dictionaryId)
     -> std::span<std::byte> {
-  if (dictionaryId == 0) {
+  if (!dictionaryId) {
     return dst.first(Check(ZSTD_decompressDCtx(
         dctx_.get(), dst.data(), dst.size(), src.data(), src.size())));
   }
 
-  if (!HasDictionary(dictionaryId)) {
-    throw ZstdError{std::format("missing zstd dictionary {}", dictionaryId)};
+  if (!HasDictionary(dictionaryId.value())) {
+    throw ZstdError{
+        std::format("missing zstd dictionary {}", dictionaryId.value())};
   }
 
   return dst.first(

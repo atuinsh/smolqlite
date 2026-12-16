@@ -61,7 +61,7 @@ auto Dictionaries::Load() const -> std::optional<ZstdDictionary> {
   }
 
   ZstdDictionary dictionary{std::ranges::to<ByteBuffer>(*data)};
-  if (dictionary.Id() != row.Int(0)) {
+  if (dictionary.Id().Value() != row.Int(0)) {
     throw ZstdError{std::format("dictionary id mismatch in {}", name)};
   }
 
@@ -74,7 +74,7 @@ void Dictionaries::Insert(const ZstdDictionary& dictionary) {
 
   auto insert = db_.Prepare(std::format(kInsertSql, name));
   const auto bytes = dictionary.Bytes();
-  insert.Open(std::int64_t{dictionary.Id()}, bytes).Exec();
+  insert.Open(std::int64_t{dictionary.Id().Value()}, bytes).Exec();
 }
 
 void Dictionaries::Clear() {

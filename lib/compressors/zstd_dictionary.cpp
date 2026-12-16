@@ -15,14 +15,23 @@
 
 namespace smolqlite {
 
-ZstdDictionary::ZstdDictionary(ByteBuffer bytes)
-    : bytes_(std::move(bytes)),
-      id_(ZDICT_getDictID(bytes_.data(), bytes_.size())) {
-  if (id_ == 0 ||
-      ZDICT_isError(ZDICT_getDictHeaderSize(bytes_.data(), bytes_.size()))) {
+namespace {
+
+[[nodiscard]] auto ReadId(std::span<const std::byte> bytes) -> DictionaryId {
+  const auto dictionary_id =
+      DictionaryId::Of(ZDICT_getDictID(bytes.data(), bytes.size()));
+  if (!dictionary_id ||
+      ZDICT_isError(ZDICT_getDictHeaderSize(bytes.data(), bytes.size()))) {
     throw ZstdError{"invalid zstd dictionary"};
   }
+
+  return dictionary_id.value();
 }
+
+}  // namespace
+
+ZstdDictionary::ZstdDictionary(ByteBuffer bytes)
+    : bytes_(std::move(bytes)), id_(ReadId(bytes_)) {}
 
 void ZstdTrainer::Add(std::span<const std::byte> sample) {
   samples_.append_range(sample);
