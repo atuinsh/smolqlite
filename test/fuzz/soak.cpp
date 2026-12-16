@@ -88,10 +88,15 @@ struct Settings {
   return {};
 }
 
+[[nodiscard]] auto Utf8(const std::filesystem::path& path) -> std::string {
+  const std::u8string text = path.u8string();
+  return {text.begin(), text.end()};
+}
+
 [[nodiscard]] auto Open(const Settings& settings)
     -> std::unique_ptr<Connection> {
   auto db = std::make_unique<Connection>(
-      (settings.Directory / "soak.db").string().c_str());
+      Utf8(settings.Directory / "soak.db").c_str());
   db->Exec(std::format("PRAGMA busy_timeout = {}; PRAGMA synchronous = NORMAL",
                        kBusyTimeoutMs));
   return db;
@@ -506,7 +511,7 @@ void Verify(const Connection& db,
   std::filesystem::create_directories(settings.Directory);
   std::println("soak: {} s, {} workers, seed {}, in {}",
                settings.Duration.count(), settings.Workers, settings.Seed,
-               settings.Directory.string());
+               Utf8(settings.Directory));
 
   smolqlite::fuzz::RegisterExtension();
   {
