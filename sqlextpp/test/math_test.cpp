@@ -14,7 +14,12 @@ TEST_CASE("MulOverflow multiplies in the wider operand's type") {
                               std::uint16_t>);
   STATIC_REQUIRE(sqlextpp::MulOverflow(std::uint8_t{200}, std::uint16_t{2}) ==
                  400);
-  STATIC_REQUIRE(sqlextpp::MulOverflow(std::uint8_t{0}, std::uint8_t{3}) == 0);
+}
+
+TEST_CASE("MulOverflow accepts a zero operand") {
+  constexpr std::size_t kMax = std::numeric_limits<std::size_t>::max();
+  CHECK(sqlextpp::MulOverflow(std::size_t{0}, kMax) == 0);
+  CHECK(sqlextpp::MulOverflow(kMax, std::size_t{0}) == 0);
 }
 
 TEST_CASE("MulOverflow reports a product that does not fit") {

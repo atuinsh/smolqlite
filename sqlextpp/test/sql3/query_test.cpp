@@ -214,3 +214,12 @@ TEST_CASE("moving a Cursor onto itself keeps it open") {
   REQUIRE(rows.Step());
   CHECK(rows.Int(0) == 1);
 }
+
+TEST_CASE("Cursor::Iterator steps to the next row on a postfix increment") {
+  const sqlextpp::testing::Db db;
+  auto query = sqlextpp::Sqlite3{db.Get()}.Prepare("VALUES (1), (2)");
+  auto rows = query.Open();
+  auto row = rows.begin();
+  row++;
+  CHECK((*row).Int(0) == 2);
+}
