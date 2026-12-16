@@ -153,3 +153,24 @@ TEST_CASE("Field<std::optional<T>> rejects a present value of the wrong type") {
       doc.Root<Object>().Field<std::optional<std::uint64_t>>("a"), Error,
       Catch::Matchers::Message("a: expected an integer"));
 }
+
+TEST_CASE("post-increment preserves array positions in nested object paths") {
+  const auto doc = Document::Parse(R"({"items":[{"a":1,"b":2},{}]})");
+  const auto items = doc.Root<Object>().Field<Array>("items");
+  auto item = items.begin();
+  const auto first = (*item++).As<Object>();
+  CHECK(first.Path() == "items[0]");
+  CHECK((*item).As<Object>().Path() == "items[1]");
+  auto member = first.begin();
+  CHECK((*member).Key == "a");
+  member++;
+  CHECK((*member).Key == "b");
+  member++;
+  CHECK(member == first.end());
+}
+
+TEST_CASE("Writer rejects invalid UTF-8 in a JSON string") {
+  smolqlite::json::Writer writer;
+  CHECK_THROWS_WITH(writer.Write(writer.String("bad\xff")),
+                    Catch::Matchers::ContainsSubstring("cannot write JSON:"));
+}

@@ -193,3 +193,11 @@ TEST_CASE(
   CHECK(changes[0].Before.Sql == "CREATE TABLE altered (x)");
   CHECK(changes[0].After.Sql == "CREATE TABLE altered (x, y)");
 }
+
+TEST_CASE("PragmaName uses the table_list spelling for each kind") {
+  using sqlextpp::TableKind;
+  CHECK(sqlextpp::PragmaName(TableKind::kTable) == "table");
+  CHECK(sqlextpp::PragmaName(TableKind::kView) == "view");
+  CHECK(sqlextpp::PragmaName(TableKind::kVirtual) == "virtual");
+  CHECK(sqlextpp::PragmaName(TableKind::kShadow) == "shadow");
+}
