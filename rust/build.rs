@@ -44,9 +44,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let sources = glob("lib/**/*.cpp")?
         .chain(glob("sqlextpp/src/**/*.cpp")?)
         .collect::<Result<Vec<_>, _>>()?;
+    build.cpp(true);
+    if build.try_get_compiler()?.is_like_msvc() {
+        build.std("c++latest").flag("/EHsc");
+    } else {
+        build.std("c++26");
+    }
     build
-        .cpp(true)
-        .std("c++26")
         .include(headers)
         .includes(includes)
         .files(sources)
