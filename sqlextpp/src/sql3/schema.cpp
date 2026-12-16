@@ -62,12 +62,13 @@ constexpr std::array kTableKinds = {
 };
 
 [[nodiscard]] auto ParseTableKind(std::string_view type) -> TableKind {
-  const auto* const kind = std::ranges::find(kTableKinds, type, &PragmaName);
-  if (kind == kTableKinds.end()) {
-    throw exception::UnknownPragmaValue{"pragma_table_list.type", type};
+  for (const TableKind kind : kTableKinds) {
+    if (PragmaName(kind) == type) {
+      return kind;
+    }
   }
 
-  return *kind;
+  throw exception::UnknownPragmaValue{"pragma_table_list.type", type};
 }
 
 [[nodiscard]] auto ParseColumnKind(std::int64_t hidden) -> ColumnKind {
@@ -236,7 +237,7 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
 }
 
 auto TableSchema::Column(std::string_view name) const noexcept
-    -> std::optional<const ColumnSchema&> {
+    -> std::optional<ColumnRef> {
   const auto found =
       std::ranges::find_if(Columns, [name](const ColumnSchema& column) -> bool {
         return EqualsNoCase(column.Name, name);
@@ -249,8 +250,7 @@ auto TableSchema::Column(std::string_view name) const noexcept
   return *found;
 }
 
-auto TableSchema::RowidAlias() const noexcept
-    -> std::optional<const ColumnSchema&> {
+auto TableSchema::RowidAlias() const noexcept -> std::optional<ColumnRef> {
   const bool has_rowid =
       (Kind == TableKind::kTable || Kind == TableKind::kShadow) &&
       !WithoutRowid;
@@ -299,7 +299,8 @@ auto TableSchema::EnforcesUnique(
   };
 
   const auto alias = RowidAlias();
-  return (alias.has_value() && std::ranges::contains(columns, alias->Idx)) ||
+  return (alias.has_value() &&
+          std::ranges::contains(columns, alias->get().Idx)) ||
          std::ranges::any_of(Indexes, covers);
 }
 

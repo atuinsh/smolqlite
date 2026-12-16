@@ -90,8 +90,8 @@ struct Settings {
 
 [[nodiscard]] auto Open(const Settings& settings)
     -> std::unique_ptr<Connection> {
-  auto db =
-      std::make_unique<Connection>((settings.Directory / "soak.db").c_str());
+  auto db = std::make_unique<Connection>(
+      (settings.Directory / "soak.db").string().c_str());
   db->Exec(std::format("PRAGMA busy_timeout = {}; PRAGMA synchronous = NORMAL",
                        kBusyTimeoutMs));
   return db;
@@ -481,7 +481,9 @@ void Verify(const Connection& db,
     }
 
     const std::string_view text = arguments[index];
-    if (std::from_chars(text.begin(), text.end(), into).ec != std::errc{}) {
+    if (std::from_chars(std::to_address(text.begin()),
+                        std::to_address(text.end()), into)
+            .ec != std::errc{}) {
       Violation("arguments are [seconds] [workers] [seed]", text);
     }
   };
@@ -537,7 +539,7 @@ void Verify(const Connection& db,
         [&] -> void { Observe(settings, deadline, snapshots); });
   }
 
-  const auto db = Open(settings);
+  auto db = Open(settings);
   Verify(*db, workers);
   Require(db->Run("SELECT smolqlite_service(10000)"), "a last service runs");
   Verify(*db, workers);
@@ -553,6 +555,8 @@ void Verify(const Connection& db,
   std::println("soak: {} steps, {} snapshots, {} packed rows", steps,
                snapshots.load(),
                std::get<std::int64_t>(packed.Rows.at(0).at(0)));
+  db.reset();
+  workers.clear();
   std::filesystem::remove_all(settings.Directory);
   return 0;
 }

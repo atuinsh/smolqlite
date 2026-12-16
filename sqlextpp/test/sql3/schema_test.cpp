@@ -123,7 +123,7 @@ TEST_CASE("TableSchema::RowidAlias is the column that aliases the rowid") {
 
   const auto found = schema.RowidAlias();
   const auto name =
-      found ? std::optional<std::string_view>{found->Name} : std::nullopt;
+      found ? std::optional<std::string_view>{found->get().Name} : std::nullopt;
   CHECK(name == alias);
 }
 
@@ -159,7 +159,7 @@ TEST_CASE(
       columns |
       std::views::transform(
           [&schema](std::string_view name) -> sqlextpp::ColumnIdx {
-            return schema.Column(name).value().Idx;
+            return schema.Column(name).value().get().Idx;
           }) |
       std::ranges::to<std::vector>();
 

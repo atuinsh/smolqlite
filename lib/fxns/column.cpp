@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <functional>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -75,8 +74,6 @@ constexpr std::string_view kNonIntegerOrderSql =
     "SELECT typeof({1}) FROM main.{0} WHERE typeof({1}) IS NOT 'integer' "
     "LIMIT 1";
 
-using ColumnRef = std::reference_wrapper<const sqlextpp::ColumnSchema>;
-
 struct Rowid {};
 
 struct Target {
@@ -84,7 +81,7 @@ struct Target {
   const sqlextpp::ColumnSchema& Merged;
   const sqlextpp::ColumnSchema& Group;
   const sqlextpp::ColumnSchema& Order;
-  std::variant<Rowid, ColumnRef> Counter;
+  std::variant<Rowid, sqlextpp::ColumnRef> Counter;
 
   [[nodiscard]] static auto Resolve(const sqlextpp::TableSchema& table,
                                     std::string_view column,
@@ -113,9 +110,9 @@ struct Target {
       return *found;
     };
 
-    const auto read_counter = [&] -> std::variant<Rowid, ColumnRef> {
+    const auto read_counter = [&] -> std::variant<Rowid, sqlextpp::ColumnRef> {
       if (const auto found = table.Column(options.Counter)) {
-        return std::cref(*found);
+        return *found;
       }
 
       if (sqlextpp::EqualsNoCase(options.Counter, kRowid)) {
@@ -141,7 +138,7 @@ struct Target {
   void RejectUnsupported() const {
     const auto alias = Table.RowidAlias();
     const auto is_rowid = [&alias](const sqlextpp::ColumnSchema& key) -> bool {
-      return alias.has_value() && alias->Idx == key.Idx;
+      return alias.has_value() && alias->get().Idx == key.Idx;
     };
 
     if (Merged.Idx == Group.Idx || Merged.Idx == Order.Idx) {
@@ -207,25 +204,22 @@ struct Target {
                              inline_column};
     }
 
-    const std::array<ColumnRef, 2> keys = {Group, Order};
-    const auto* const nullable = std::ranges::find_if(
-        keys, [&is_rowid](const sqlextpp::ColumnSchema& key) -> bool {
-          return !key.NotNull && !is_rowid(key);
-        });
-
-    if (nullable != keys.end()) {
-      throw UnsupportedTable{Table,
-                             "{} allows NULL; group and order must be NOT NULL",
-                             nullable->get().Name};
+    const std::array<sqlextpp::ColumnRef, 2> keys = {Group, Order};
+    for (const sqlextpp::ColumnSchema& key : keys) {
+      if (!key.NotNull && !is_rowid(key)) {
+        throw UnsupportedTable{
+            Table, "{} allows NULL; group and order must be NOT NULL",
+            key.Name};
+      }
     }
 
-    const auto* const generated =
-        std::ranges::find_if(keys, &sqlextpp::ColumnSchema::IsGenerated);
-
-    if (generated != keys.end()) {
-      throw UnsupportedTable{
-          Table, "{} is generated; group and order cannot be generated columns",
-          generated->get().Name};
+    for (const sqlextpp::ColumnSchema& key : keys) {
+      if (key.IsGenerated()) {
+        throw UnsupportedTable{
+            Table,
+            "{} is generated; group and order cannot be generated columns",
+            key.Name};
+      }
     }
 
     if (!Table.EnforcesUnique(std::array{Group.Idx, Order.Idx})) {
@@ -245,7 +239,7 @@ struct Target {
                              "that only increases"};
     }
 
-    if (const auto* column = std::get_if<ColumnRef>(&Counter);
+    if (const auto* column = std::get_if<sqlextpp::ColumnRef>(&Counter);
         column != nullptr && column->get().Idx == Merged.Idx) {
       throw UnsupportedTable{Table, "counter cannot be {}, the merged column",
                              Merged.Name};

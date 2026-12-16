@@ -25,8 +25,12 @@ class Opaque {
   std::array<std::byte, N> bytes_;
 };
 
+namespace detail {
+
 template <std::size_t N>
-inline constexpr bool detail::kIsWire<Opaque<N>> = true;
+inline constexpr bool kIsWire<Opaque<N>> = true;
+
+}  // namespace detail
 
 }  // namespace tpac
 

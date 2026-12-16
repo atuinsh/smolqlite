@@ -76,8 +76,12 @@ class Bits {
   Word word_;
 };
 
+namespace detail {
+
 template <typename Word, typename... Fields>
-inline constexpr bool detail::kIsWire<Bits<Word, Fields...>> = true;
+inline constexpr bool kIsWire<Bits<Word, Fields...>> = true;
+
+}  // namespace detail
 
 }  // namespace tpac
 

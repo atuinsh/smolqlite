@@ -35,8 +35,12 @@ class Endian {
   std::array<std::byte, sizeof(T)> bytes_;
 };
 
+namespace detail {
+
 template <std::integral T, std::endian Order>
-inline constexpr bool detail::kIsWire<Endian<T, Order>> = true;
+inline constexpr bool kIsWire<Endian<T, Order>> = true;
+
+}  // namespace detail
 
 template <std::integral T>
 using LE = Endian<T, std::endian::little>;
