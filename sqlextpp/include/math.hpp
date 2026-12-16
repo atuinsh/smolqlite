@@ -3,8 +3,11 @@
 
 #include <concepts>
 #include <expected>
-#include <limits>
 #include <type_traits>
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <limits>
+#endif
 
 namespace sqlextpp {
 
@@ -32,11 +35,20 @@ template <std::unsigned_integral T, std::unsigned_integral U>
     -> std::expected<LargestTypeT<T, U>, MulOverflowError> {
   using Result = LargestTypeT<T, U>;
 
+#if defined(_MSC_VER) && !defined(__clang__)
   if (op1 != 0 && op2 > std::numeric_limits<Result>::max() / op1) [[unlikely]] {
     return std::unexpected{MulOverflowError{}};
   }
 
   return static_cast<Result>(op1 * op2);
+#else
+  Result result{};
+  if (__builtin_mul_overflow(op1, op2, &result)) [[unlikely]] {
+    return std::unexpected{MulOverflowError{}};
+  }
+
+  return result;
+#endif
 }
 
 }  // namespace sqlextpp
