@@ -6,7 +6,6 @@
 #include <functional>
 #include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "buffer.hpp"
@@ -63,18 +62,21 @@ class ChunkCache {
           -> std::size_t;
     };
 
-    [[nodiscard]] static auto Of(const sqlextpp::AnyValue& group) -> GroupKey;
+    [[nodiscard]] explicit GroupKey(const sqlextpp::AnyValue& group);
 
     [[nodiscard]] auto operator==(const GroupKey& other) const
         -> bool = default;
+
+    [[nodiscard]] auto operator==(const sqlextpp::AnyValue& group) const
+        -> bool;
 
     [[nodiscard]] auto SizeBytes() const noexcept -> std::size_t {
       return bytes_.size();
     }
 
    private:
-    [[nodiscard]] explicit GroupKey(std::string bytes)
-        : bytes_(std::move(bytes)) {}
+    template <typename F>
+    static auto VisitBytes(const sqlextpp::AnyValue& group, const F& visit);
 
     std::string bytes_;
   };

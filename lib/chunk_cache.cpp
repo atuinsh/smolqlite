@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -48,26 +49,38 @@ auto ChunkCache::GroupKey::Hash::operator()(const GroupKey& key) const noexcept
   return std::hash<std::string>{}(key.bytes_);
 }
 
-auto ChunkCache::GroupKey::Of(const sqlextpp::AnyValue& group) -> GroupKey {
-  auto bytes = std::string(1, static_cast<char>(group.index()));
-  std::visit(
-      Overloaded{
-          [&bytes](std::int64_t integer) -> void {
-            bytes.append_range(
-                std::bit_cast<std::array<char, sizeof integer>>(integer));
-          },
-          [&bytes](double real) -> void {
-            bytes.append_range(
-                std::bit_cast<std::array<char, sizeof real>>(real));
-          },
-          [&bytes](std::string_view text) -> void { bytes.append(text); },
-          [&bytes](std::span<const std::byte> blob) -> void {
-            bytes.append(reinterpret_cast<const char*>(blob.data()),
-                         blob.size());
-          },
+template <typename F>
+auto ChunkCache::GroupKey::VisitBytes(const sqlextpp::AnyValue& group,
+                                      const F& visit) {
+  return std::visit(Overloaded{
+      [&visit]<typename T>
+        requires std::is_arithmetic_v<T>
+      (T number) -> auto {
+        const auto bytes =
+            std::bit_cast<std::array<char, sizeof number>>(number);
+        return visit(std::string_view{bytes});
+      },
+      [&visit](std::string_view text) -> auto { return visit(text); },
+      [&visit](std::span<const std::byte> blob) -> auto {
+        return visit(std::string_view{
+            reinterpret_cast<const char*>(blob.data()), blob.size()});
+      },
       },
       group);
-  return GroupKey{std::move(bytes)};
+}
+
+ChunkCache::GroupKey::GroupKey(const sqlextpp::AnyValue& group)
+    : bytes_(1, static_cast<char>(group.index())) {
+  VisitBytes(group,
+             [this](std::string_view bytes) -> void { bytes_.append(bytes); });
+}
+
+auto ChunkCache::GroupKey::operator==(const sqlextpp::AnyValue& group) const
+    -> bool {
+  return bytes_.front() == static_cast<char>(group.index()) &&
+         VisitBytes(group, [this](std::string_view bytes) -> bool {
+           return std::string_view{bytes_}.substr(1) == bytes;
+         });
 }
 
 ChunkCache::ChunkCache(sqlextpp::Sqlite3 db, ConfigId configId)
@@ -133,8 +146,7 @@ auto ChunkCache::Find(const sqlextpp::AnyValue& group, std::int64_t ord)
 
   // MarkPacked evaluates the generated column for the chunk just written.
   // Other orders in the same group still need the full extent lookup.
-  const auto key = GroupKey::Of(group);
-  if (recent_ && recent_->Group == key) {
+  if (recent_ && recent_->Group == group) {
     if (const auto row = Decoded(recent_->Id).Find(ord)) {
       return row;
     }
@@ -142,7 +154,7 @@ auto ChunkCache::Find(const sqlextpp::AnyValue& group, std::int64_t ord)
 
   const auto& extents =
       extents_
-          .GetOrInsert(key,
+          .GetOrInsert(group,
                        [this, &group] -> GroupExtents {
                          return {.Chunks = chunks_.Extents(group)};
                        })
@@ -175,7 +187,7 @@ void ChunkCache::Remember(const sqlextpp::AnyValue& group, std::int64_t chunkId,
 
   static_cast<void>(decoded_.GetOrInsert(
       chunkId, [&chunk] -> Chunk { return std::move(chunk); }));
-  recent_.emplace(GroupKey::Of(group), chunkId);
+  recent_.emplace(GroupKey{group}, chunkId);
 }
 
 void ChunkCache::Refresh() {
