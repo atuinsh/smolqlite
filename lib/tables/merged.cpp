@@ -84,6 +84,10 @@ UPDATE main.{1} INDEXED BY _smolqlite_{0}_inline SET {4} = {6}
  WHERE {2} = ?1 AND {2} = ?1 COLLATE BINARY AND {3} BETWEEN ?2 AND ?3
    AND {5})";
 
+constexpr std::string_view kMarkRowPackedSql = R"(
+UPDATE main.{0} SET {3} = {5}
+ WHERE {1} = ?1 AND {1} = ?1 COLLATE BINARY AND {2} = ?2 AND {4})";
+
 constexpr std::string_view kCreateObjectsSql = R"(
 CREATE INDEX IF NOT EXISTS main._smolqlite_{0}_names ON {1}({9}, {4}, {2}, {3}{10})
 WHERE 0;
@@ -215,6 +219,10 @@ Merged::Merged(sqlextpp::Sqlite3 db, ConfigId configId, const Names& names)
       mark_packed_sql_(std::format(
           kMarkPackedSql, configId, names.Table.Quoted(), names.Group.Quoted(),
           names.Order.Quoted(), names.Inline.Quoted(),
+          PackablePredicate(names.Inline), kPackedMarker)),
+      mark_row_packed_sql_(std::format(
+          kMarkRowPackedSql, names.Table.Quoted(), names.Group.Quoted(),
+          names.Order.Quoted(), names.Inline.Quoted(),
           PackablePredicate(names.Inline), kPackedMarker)) {}
 
 auto Merged::InlineColumn(std::string_view column) -> sqlextpp::Identifier {
@@ -317,8 +325,12 @@ auto Merged::PackedOrders(const sqlextpp::AnyValue& group,
 }
 
 Merged::Writer::Writer(const Merged& table)
-    : inline_rows_(table.db_.Prepare(table.inline_rows_sql_)),
+    : table_(table),
+      inline_rows_(table.db_.Prepare(table.inline_rows_sql_)),
       mark_packed_(table.db_.Prepare(table.mark_packed_sql_)) {}
+
+Merged::Writer::RowMarker::RowMarker(const Merged& table)
+    : Update(table.db_.Prepare(table.mark_row_packed_sql_)) {}
 
 auto Merged::Writer::InlineRows(const sqlextpp::AnyValue& group)
     -> sqlextpp::Select<InlineRow>::Rows {
@@ -337,6 +349,12 @@ auto Merged::Writer::InlineRows(const sqlextpp::AnyValue& group)
 
 void Merged::Writer::MarkPacked(const sqlextpp::AnyValue& group,
                                 Chunks::Range orders) {
+  if (orders.First == orders.Last) {
+    auto& marker = row_marker_ ? *row_marker_ : row_marker_.emplace(table_);
+    marker.Update.Open(group, orders.First).Exec();
+    return;
+  }
+
   mark_packed_.Open(group, orders.First, orders.Last).Exec();
 }
 
