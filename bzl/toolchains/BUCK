@@ -96,7 +96,12 @@ _COMPILE = ["-g"] + _DEBUG_INFO + _WARNINGS + _SANITIZE + _COVERAGE + _FUZZER + 
   "constraints//:sanitizer[asan_ubsan]": ["-fno-sanitize-recover=all", "-fno-omit-frame-pointer"],
 }) + select({
   "constraints//:coverage[none]": [],
-  "constraints//:coverage[llvm]": ["-fcoverage-mapping", "-fcoverage-compilation-dir=."],
+  "constraints//:coverage[llvm]": [
+    "-fcoverage-mapping",
+    "-fcoverage-compilation-dir=.",
+    # The soak test exercises the same counters from multiple threads.
+    "-fprofile-update=atomic",
+  ],
 })
 
 cxx_toolchain(
