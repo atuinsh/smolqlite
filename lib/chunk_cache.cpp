@@ -114,13 +114,15 @@ auto ChunkCache::Of(sqlextpp::Sqlite3 db, ConfigId configId)
     caches.RollbackCanChangeChunks = false;
   }
 
-  if (!caches.ByConfig.contains(configId) &&
-      !tables::Chunks{db, configId}.Exists()) {
-    return std::nullopt;
+  auto found = caches.ByConfig.find(configId);
+  if (found == caches.ByConfig.end()) {
+    if (!tables::Chunks{db, configId}.Exists()) {
+      return std::nullopt;
+    }
+    found = caches.ByConfig.try_emplace(configId, db, configId).first;
   }
 
-  auto& cache =
-      caches.ByConfig.try_emplace(configId, db, configId).first->second;
+  auto& cache = found->second;
   cache.rollback_can_change_chunks_ = caches.RollbackCanChangeChunks;
   return cache;
 }
