@@ -131,9 +131,18 @@ auto ChunkCache::Find(const sqlextpp::AnyValue& group, std::int64_t ord)
     -> std::optional<Chunk::Row> {
   Refresh();
 
+  // MarkPacked evaluates the generated column for the chunk just written.
+  // Other orders in the same group still need the full extent lookup.
+  const auto key = GroupKey::Of(group);
+  if (recent_ && recent_->Group == key) {
+    if (const auto row = Decoded(recent_->Id).Find(ord)) {
+      return row;
+    }
+  }
+
   const auto& extents =
       extents_
-          .GetOrInsert(GroupKey::Of(group),
+          .GetOrInsert(key,
                        [this, &group] -> GroupExtents {
                          return {.Chunks = chunks_.Extents(group)};
                        })
@@ -160,11 +169,13 @@ auto ChunkCache::Find(const sqlextpp::AnyValue& group, std::int64_t ord)
   return std::nullopt;
 }
 
-void ChunkCache::Remember(std::int64_t chunkId, Chunk chunk) {
+void ChunkCache::Remember(const sqlextpp::AnyValue& group, std::int64_t chunkId,
+                          Chunk chunk) {
   Refresh();
 
   static_cast<void>(decoded_.GetOrInsert(
       chunkId, [&chunk] -> Chunk { return std::move(chunk); }));
+  recent_.emplace(GroupKey::Of(group), chunkId);
 }
 
 void ChunkCache::Refresh() {
@@ -182,6 +193,7 @@ void ChunkCache::Clear() noexcept {
   extents_.Clear();
   decoded_.Clear();
   verified_.Clear();
+  recent_.reset();
   decoder_.ClearDictionary();
 }
 
