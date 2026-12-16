@@ -13,6 +13,7 @@
 #include "smolqlite/buffer.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/compressors/zstd.hpp"
+#include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
 #include "sqlextpp/sql3/string.hpp"
 
@@ -117,4 +118,59 @@ TEST_CASE("Chunk::Of refuses text rows in different encodings") {
 
   CHECK_THROWS_WITH(smolqlite::Chunk::Of(rows),
                     Catch::Matchers::ContainsSubstring("mixes text encodings"));
+}
+
+TEST_CASE("Chunk::Row only accepts text and blobs") {
+  const auto type =
+      GENERATE(sqlextpp::StorageClass::kInteger, sqlextpp::StorageClass::kReal,
+               sqlextpp::StorageClass::kNull);
+  CAPTURE(type);
+  CHECK_THROWS_AS(
+      smolqlite::Chunk::Row(type, {}, sqlextpp::TextEncoding::kUtf8),
+      sqlextpp::exception::TypeMismatch);
+}
+
+TEST_CASE("Chunk::Of reports the first duplicate or decreasing order") {
+  using Row = smolqlite::Chunk::OrderedRow;
+  const auto order = GENERATE(7, 6);
+  const std::span<const std::byte> blob{};
+  const std::array rows = {Row{1, blob}, Row{7, blob}, Row{order, blob}};
+  CHECK_THROWS_WITH(
+      smolqlite::Chunk::Of(rows),
+      std::format(
+          "cannot encode a chunk: row 2 has order {}, not above row 1's 7",
+          order));
+}
+
+TEST_CASE("Chunk::Of counts the header and entries toward its size limit") {
+  using smolqlite::Chunk;
+  // Reuse one payload so testing the limit needs only a small input buffer.
+  constexpr std::size_t kCount = 1024;
+  const smolqlite::ByteBuffer payload(Chunk::kMaxDecodedBytes / kCount);
+  std::array<Chunk::OrderedRow, kCount> rows{};
+  std::int64_t order = 0;
+  for (auto& row : rows) {
+    row = {order++, std::span<const std::byte>{payload}};
+  }
+  CHECK_THROWS_WITH(
+      Chunk::Of(rows),
+      std::format("cannot encode a chunk: it decodes to {} bytes, over the {} "
+                  "byte limit",
+                  Chunk::DecodedBytes(kCount, Chunk::kMaxDecodedBytes),
+                  Chunk::kMaxDecodedBytes));
+}
+
+TEST_CASE("Chunk::Decompress rejects a decoder that returns a short result") {
+  struct ShortDecoder {
+    static auto DecompressedSize(std::span<const std::byte>) -> std::size_t {
+      return 32;
+    }
+    static auto Decompress(std::span<const std::byte>, std::span<std::byte> dst)
+        -> std::span<std::byte> {
+      return dst.first(31);
+    }
+  } decoder;
+  constexpr std::array stored = {std::byte{smolqlite::Chunk::kFormat}};
+  CHECK_THROWS_WITH(smolqlite::Chunk::Decompress(stored, decoder),
+                    "it decoded to 31 bytes, not the 32 its frame records");
 }

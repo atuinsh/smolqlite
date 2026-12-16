@@ -271,3 +271,31 @@ TEST_CASE("a read decodes a chunk again when a rollback restores its bytes") {
 
   CHECK(db.Eval("(SELECT body = printf('%.64c', 'x') FROM merged)") == "1");
 }
+
+TEST_CASE("a packed read reports the chunk and the invalid frame size") {
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("merged");
+  db.Exec(
+      "INSERT INTO merged (grp, ord, body) VALUES ('a', 1, printf('%.64c', "
+      "'x'))");
+  db.Merge("merged", {kPackAll});
+  db.Service();
+  REQUIRE(db.Int("SELECT count(*) FROM _smolqlite_1_chunks") == 1);
+
+  SECTION("oversized content") {
+    // Format 1, Zstd magic, single-segment header with a little-endian
+    // content size of 64 MiB + 1. Reject the size before decoding any blocks.
+    db.Exec("UPDATE _smolqlite_1_chunks SET data = x'0128b52ffda001000004'");
+    CHECK_THROWS_WITH(
+        db.Eval("(SELECT body FROM merged)"),
+        "chunk 1 of _smolqlite_1_chunks is too large to read: "
+        "it decodes to 67108865 bytes, over the 67108864 byte limit");
+  }
+  SECTION("unknown content size") {
+    // Format 1, Zstd magic, no content size, minimum window, empty final block.
+    db.Exec("UPDATE _smolqlite_1_chunks SET data = x'0128b52ffd0000010000'");
+    CHECK_THROWS_WITH(db.Eval("(SELECT body FROM merged)"),
+                      "chunk 1 of _smolqlite_1_chunks is corrupt: "
+                      "zstd frame does not record its decompressed size");
+  }
+}

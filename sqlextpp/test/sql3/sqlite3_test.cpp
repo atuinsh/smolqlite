@@ -174,3 +174,21 @@ TEST_CASE("Sqlite3::HasAttachedDbs reports databases besides main and temp") {
   db.Exec("DETACH b");
   CHECK_FALSE(sqlite.HasAttachedDbs());
 }
+
+TEST_CASE("Statements exposes a prepared query until it is finalized") {
+  const sqlextpp::testing::Db db;
+  const sqlextpp::Sqlite3 sqlite{db.Get()};
+  const auto statements = sqlite.Statements();
+  CHECK(statements.empty());
+  {
+    const auto query = sqlite.Prepare("SELECT 42");
+    auto current = statements.begin();
+    REQUIRE(current != statements.end());
+    const auto previous = current++;
+    CHECK(current == statements.end());
+    CHECK((*previous).Sql() == "SELECT 42");
+    CHECK((*previous).IsReadOnly());
+    CHECK_FALSE((*previous).IsBusy());
+  }
+  CHECK(statements.empty());
+}

@@ -143,3 +143,59 @@ TEST_CASE(
                   "reserved for smolqlite's own tables",
                   reported));
 }
+
+TEST_CASE("smolqlite_column rejects unsupported targets before merging") {
+  const auto [sql, reason] = GENERATE(table<const char*, std::string_view>({
+      {"CREATE VIEW t(g, o, x) AS SELECT 1, 2, 3",
+       "its type is 'view', not 'table'"},
+      {"CREATE TABLE t(g, o)", "no column named x"},
+      {"CREATE TABLE t(o, x)", "no column named g"},
+      {"CREATE TABLE t(g, x)", "no column named o"},
+      {"CREATE TABLE t(g NOT NULL, o NOT NULL, x, PRIMARY KEY(g, x), UNIQUE(g, "
+       "o))",
+       "x is part of the primary key"},
+      {"CREATE TABLE t(g NOT NULL, o NOT NULL, x, X_INLINE, UNIQUE(g, o))",
+       "a column named x_inline already exists"},
+      {"CREATE TABLE t(g AS (o % 2) VIRTUAL NOT NULL, o NOT NULL, x, UNIQUE(g, "
+       "o))",
+       "g is generated; group and order cannot be generated columns"},
+      {"CREATE TABLE t(g NOT NULL, o AS (g + 1) STORED NOT NULL, x, UNIQUE(g, "
+       "o))",
+       "o is generated; group and order cannot be generated columns"},
+  }));
+  CAPTURE(sql);
+  const smolqlite::sqlutils::Db db;
+  db.Exec(sql);
+  CHECK_THROWS_WITH(db.Eval(kColumn),
+                    std::format("cannot merge a column of t: {}", reason));
+}
+
+TEST_CASE(
+    "a failed merge leaves the original schema and configuration intact") {
+  const smolqlite::sqlutils::Db db;
+  db.Exec(
+      "CREATE TABLE t(g NOT NULL, o NOT NULL, x, UNIQUE(g, o));"
+      "INSERT INTO t VALUES (1, 2, 'original')");
+  db.Exec(
+      "CREATE TABLE seed(g NOT NULL, o NOT NULL, x, UNIQUE(g, o));"
+      R"(SELECT smolqlite_column('seed','x','{"group":"g","order":"o"}');)");
+  SECTION("another table references the column") {
+    db.Exec("CREATE TABLE child(parent REFERENCES t(x))");
+    CHECK_THROWS_WITH(db.Eval(kColumn),
+                      "cannot merge a column of t: table main.child uses x");
+    CHECK(db.Eval("(SELECT \"to\" FROM pragma_foreign_key_list('child'))") ==
+          "'x'");
+  }
+  SECTION("a trigger ignores the configuration insert") {
+    db.Exec(
+        "CREATE TRIGGER skip BEFORE INSERT ON _smolqlite_config "
+        "BEGIN SELECT RAISE(IGNORE); END");
+    CHECK_THROWS_WITH(db.Eval(kColumn),
+                      "cannot merge a column of t: a trigger on "
+                      "_smolqlite_config ignored the insert");
+  }
+  CHECK(db.Eval("(SELECT x FROM t)") == "'original'");
+  CHECK(db.Int("SELECT count(*) FROM pragma_table_xinfo('t') WHERE "
+               "name='x_inline'") == 0);
+  CHECK(db.Int("SELECT count(*) FROM _smolqlite_config WHERE tbl='t'") == 0);
+}
