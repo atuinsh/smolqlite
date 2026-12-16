@@ -172,6 +172,7 @@ struct Chunk {
 
   ByteBuffer decoded_;
   std::vector<Entry> entries_;
+  mutable std::size_t last_found_ = 0;
 };
 
 struct CorruptChunk final : public sqlextpp::exception::Base {
