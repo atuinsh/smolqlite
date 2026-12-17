@@ -122,7 +122,7 @@ void Object::RequireKeys(std::span<const std::string_view> known) const {
     return;
   }
 
-  throw Error{path_, "unknown key {:?}", (*unknown).Key};
+  throw Error{path_, "unknown key \"{}\"", (*unknown).Key};
 }
 
 auto Object::Path() const noexcept -> const std::string& {
@@ -141,7 +141,7 @@ auto Object::Find(std::string_view key) const -> std::optional<Value> {
     }
 
     if (found) {
-      throw Error{path_, "duplicate key {:?}", key};
+      throw Error{path_, "duplicate key \"{}\"", key};
     }
 
     found = member.Val;
@@ -153,7 +153,7 @@ auto Object::Find(std::string_view key) const -> std::optional<Value> {
 auto Object::Require(std::string_view key) const -> Value {
   std::optional<Value> value = Find(key);
   if (!value) {
-    throw Error{path_, "missing key {:?}", key};
+    throw Error{path_, "missing key \"{}\"", key};
   }
 
   return *std::move(value);

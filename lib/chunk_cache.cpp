@@ -54,12 +54,12 @@ auto ChunkCache::GroupKey::Of(const sqlextpp::AnyValue& group) -> GroupKey {
   std::visit(
       Overloaded{
           [&bytes](std::int64_t integer) -> void {
-            bytes.append_range(
-                std::bit_cast<std::array<char, sizeof integer>>(integer));
+            AppendRange(bytes, std::bit_cast<std::array<char, sizeof integer>>(
+                                   integer));
           },
           [&bytes](double real) -> void {
-            bytes.append_range(
-                std::bit_cast<std::array<char, sizeof real>>(real));
+            AppendRange(bytes,
+                        std::bit_cast<std::array<char, sizeof real>>(real));
           },
           [&bytes](std::string_view text) -> void { bytes.append(text); },
           [&bytes](std::span<const std::byte> blob) -> void {
