@@ -7,6 +7,7 @@
 #include <variant>
 #include <vector>
 
+#include "smolqlite/algos.hpp"
 #include "smolqlite/chunk.hpp"
 #include "sqlextpp/sql3/string.hpp"
 
@@ -41,7 +42,7 @@ void ChunkBuilder::Append(const Row& row) {
       .Offset = bytes_.size(),
       .Size = bytes.size(),
   });
-  bytes_.append_range(bytes);
+  AppendRange(bytes_, bytes);
 }
 
 auto ChunkBuilder::Build() const -> Chunk {

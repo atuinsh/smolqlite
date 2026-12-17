@@ -260,18 +260,19 @@ auto Chunk::Decoded(std::span<const OrderedRow> rows) -> ByteBuffer {
 
   ByteBuffer decoded;
   decoded.reserve(size);
-  decoded.append_range(
-      Header::Encode(static_cast<std::uint32_t>(rows.size()), encoding));
+  AppendRange(decoded, Header::Encode(static_cast<std::uint32_t>(rows.size()),
+                                      encoding));
 
   std::size_t offset = 0;
   for (const OrderedRow& row : rows) {
-    decoded.append_range(Entry::Encode(
-        row.Order, static_cast<std::uint32_t>(offset), row.Value));
+    AppendRange(decoded,
+                Entry::Encode(row.Order, static_cast<std::uint32_t>(offset),
+                              row.Value));
     offset += row.Value.Bytes().size();
   }
 
   for (const OrderedRow& row : rows) {
-    decoded.append_range(row.Value.Bytes());
+    AppendRange(decoded, row.Value.Bytes());
   }
 
   return decoded;

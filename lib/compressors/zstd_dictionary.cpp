@@ -10,6 +10,7 @@
 #include <span>
 #include <utility>
 
+#include "smolqlite/algos.hpp"
 #include "smolqlite/buffer.hpp"
 #include "zstd.hpp"
 
@@ -34,7 +35,7 @@ ZstdDictionary::ZstdDictionary(ByteBuffer bytes)
     : bytes_(std::move(bytes)), id_(ReadId(bytes_)) {}
 
 void ZstdTrainer::Add(std::span<const std::byte> sample) {
-  samples_.append_range(sample);
+  AppendRange(samples_, sample);
   sizes_.push_back(sample.size());
 }
 
