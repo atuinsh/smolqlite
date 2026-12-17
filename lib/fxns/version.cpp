@@ -2,9 +2,9 @@
 
 namespace smolqlite::fxns {
 
-constexpr auto kVersionStr = "0.1.1";
+constexpr auto kVersionStr = "0.1.2";
 // TODO(markovejnovic): remove
-[[maybe_unused]] constexpr auto kVersionNum = 0'000'001'001;
+[[maybe_unused]] constexpr auto kVersionNum = 0'000'001'002;
 
 auto Version::operator()() const noexcept -> std::string_view {
   return kVersionStr;
