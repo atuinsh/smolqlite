@@ -263,6 +263,8 @@ jobs:
       matrix:
         include:
           - os: ubuntu-26.04
+            cxx: g++-15
+          - os: ubuntu-26.04
             cxx: g++-16
           - os: xcode-27
             cxx: clang++
@@ -277,7 +279,7 @@ jobs:
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.{list,sources}
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends g++-16
+          sudo apt-get install -y --no-install-recommends ${{ matrix.cxx }}
       - run: cargo build --features libsqlite3-sys/bundled
 
   cargo-msvc:
