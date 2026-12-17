@@ -33,8 +33,9 @@ constexpr auto kChunkCaches = "smolqlite_chunk_caches";
 
 [[nodiscard]] auto CacheSizeBytes(sqlextpp::Sqlite3 db, ConfigId configId)
     -> std::size_t {
-  return tables::Config{db}
-      .Options(configId)
+  const tables::Config config{db};
+  config.RequireKnownFormat(configId);
+  return config.Options(configId)
       .transform([](const std::string& json) -> std::size_t {
         return fxns::MergeColumn::Options::FromJson(json).CacheSizeBytes;
       })
@@ -180,6 +181,10 @@ void ChunkCache::Remember(const sqlextpp::AnyValue& group, std::int64_t chunkId,
 
 void ChunkCache::Refresh() {
   if (const auto seen = SeenWrites::Of(db_); seen != seen_writes_) {
+    if (seen.Others != seen_writes_.Others) {
+      tables::Config{db_}.RequireKnownFormat(config_id_);
+    }
+
     Clear();
     seen_writes_ = seen;
   }

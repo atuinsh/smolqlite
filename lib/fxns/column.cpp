@@ -394,6 +394,7 @@ void MergeColumn::operator()(
   }
 
   auto config = tables::Config::Create(db);
+  config.RequireKnownFormats();
   if (const auto merged = config.Find(schema->Name, column)) {
     throw UnsupportedTable{*schema,
                            "{} is already merged (_smolqlite_config id {})",

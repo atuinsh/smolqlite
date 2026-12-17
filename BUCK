@@ -67,10 +67,15 @@ cxx_test(
   ],
 )
 
+export_file(name = "test/fixtures/v0.1.0.db")
+
 cxx_test(
   name = "e2e",
   srcs = glob(["test/e2e/**/*.cpp"]),
-  env = {"SMOLQLITE_EXTENSION": "$(location :smolqlite[shared])"},
+  env = {
+    "SMOLQLITE_EXTENSION": "$(location :smolqlite[shared])",
+    "SMOLQLITE_V0_1_0_DB": "$(location :test/fixtures/v0.1.0.db)",
+  },
   deps = [
     "//test/support/sqlutils:sqlutils",
     "third_party//catch2:catch2",
