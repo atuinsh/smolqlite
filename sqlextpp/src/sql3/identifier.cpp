@@ -1,9 +1,6 @@
 #include "sqlextpp/sql3/identifier.hpp"
 
-#include <format>
-#include <ranges>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #include "sqlextpp/exception.hpp"
@@ -17,10 +14,12 @@ Identifier::Identifier(std::string name) : name_(std::move(name)) {
 }
 
 auto Identifier::Quoted() const -> std::string {
-  return std::format(R"("{}")",
-                     name_ | std::views::split('"') |
-                         std::views::join_with(std::string_view{R"("")"}) |
-                         std::ranges::to<std::string>());
+  std::string quoted{'"'};
+  for (const char character : name_) {
+    quoted.append(character == '"' ? 2 : 1, character);
+  }
+  quoted.push_back('"');
+  return quoted;
 }
 
 }  // namespace sqlextpp

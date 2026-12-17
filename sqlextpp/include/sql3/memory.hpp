@@ -4,9 +4,9 @@
 #include <sqlite3ext.h>
 
 #include <cstddef>
-#include <expected>
 #include <memory>
 #include <new>
+#include <optional>
 #include <type_traits>
 
 #include "sqlextpp/math.hpp"

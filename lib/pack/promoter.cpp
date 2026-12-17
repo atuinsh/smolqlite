@@ -51,7 +51,9 @@ void ValidateRanges(std::span<const tables::Chunks::Source> sources) {
 auto Promoter::PromoteIdleGroups(const tables::Checkpoints::Checkpoint& cutoff)
     -> bool {
   // An equality on tier lets SQLite seek by idle_since_ms in each tier.
-  const auto promote = std::bind_front(&Promoter::PromoteGroup, this);
+  const auto promote = [this](const sqlextpp::AnyValue& group) -> bool {
+    return PromoteGroup(group);
+  };
   const auto sources = std::views::iota(std::int64_t{0}, target_.Value);
   return std::ranges::all_of(sources, [&](std::int64_t source) -> bool {
     return std::ranges::all_of(

@@ -19,6 +19,7 @@
 #include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/ranges.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
@@ -214,7 +215,7 @@ auto Chunks::Extents(const sqlextpp::AnyValue& group) const
          std::views::transform([](const sqlextpp::Cursor& row) -> Extent {
            return {.Id = row.Int(0), .Orders = Orders(row)};
          }) |
-         std::ranges::to<std::vector>();
+         sqlextpp::ToVector{};
 }
 
 auto Chunks::DeadSources(const sqlextpp::AnyValue& group) const
@@ -222,7 +223,7 @@ auto Chunks::DeadSources(const sqlextpp::AnyValue& group) const
   const Dead dead{db_, config_id_};
   auto sources = db_.Prepare(std::format(kDeadSourcesSql, Name(), dead.Name()));
   return sources.Open(group) | std::views::transform(ToSource) |
-         std::ranges::to<std::vector>();
+         sqlextpp::ToVector{};
 }
 
 Chunks::Writer::Writer(const Chunks& table)
@@ -232,7 +233,7 @@ Chunks::Writer::Writer(const Chunks& table)
 auto Chunks::Writer::Ranges(const sqlextpp::AnyValue& group)
     -> std::vector<Range> {
   return ranges_.Open(group) | std::views::transform(Orders) |
-         std::ranges::to<std::vector>();
+         sqlextpp::ToVector{};
 }
 
 auto Chunks::Writer::Insert(const Entry& entry) -> std::int64_t {
@@ -256,7 +257,7 @@ Chunks::Rewriter::Rewriter(const Chunks& table)
 auto Chunks::Rewriter::Sources(const sqlextpp::AnyValue& group)
     -> std::vector<Source> {
   return sources_.Open(group) | std::views::transform(ToSource) |
-         std::ranges::to<std::vector>();
+         sqlextpp::ToVector{};
 }
 
 auto Chunks::Rewriter::Decode(std::int64_t chunkId,

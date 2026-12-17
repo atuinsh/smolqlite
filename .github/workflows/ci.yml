@@ -263,6 +263,11 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
+            cxx: clang++-17
+            package: clang-17
+          - os: ubuntu-24.04
+            cxx: g++-13
+          - os: ubuntu-24.04
             cxx: g++-14
           - os: ubuntu-26.04
             cxx: g++-15
@@ -281,7 +286,29 @@ jobs:
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.{list,sources}
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ${{ matrix.cxx }}
+          sudo apt-get install -y --no-install-recommends ${{ matrix.package || matrix.cxx }}
+      - run: cargo build --features libsqlite3-sys/bundled
+
+  cargo-llvm-17:
+    needs: changes
+    if: needs.changes.outputs.cargo == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            root: /usr/lib/llvm-17
+          - os: macos-26
+            root: /opt/homebrew/opt/llvm@17
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      LLVM_VERSION: "17"
+      MACOSX_DEPLOYMENT_TARGET: "13.3"
+      SMOLQLITE_LLVM_ROOT: ${{ matrix.root }}
+    steps:
+      - *checkout
+      - *llvm
       - run: cargo build --features libsqlite3-sys/bundled
 
   cargo-msvc:

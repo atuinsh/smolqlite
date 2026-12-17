@@ -4,7 +4,6 @@
 #include <sqlite3ext.h>
 
 #include <cstddef>
-#include <expected>
 
 #include "sqlextpp/exception.hpp"
 #include "sqlextpp/extension.hpp"
@@ -39,7 +38,7 @@ void CreateFunctions(Sqlite3 database, Functions<Fs...> /*functions*/) {
 
 template <Extension E>
 auto Init(sqlite3* pDb, char** pzErrMsg, const sqlite3_api_routines* pApi,
-          const char* extName) -> std::expected<void, int> {
+          const char* extName) -> int {
   SQLITE_EXTENSION_INIT2(pApi)
 
   return TryExcept(
@@ -68,8 +67,7 @@ auto Init(sqlite3* pDb, char** pzErrMsg, const sqlite3_api_routines* pApi,
 #define SQLEXTPP(name, impl)                                                   \
   extern "C" SQLEXTPP_EXPORT auto sqlite3_##name##_init(                       \
       sqlite3* db, char** pzErrMsg, const sqlite3_api_routines* pApi) -> int { \
-    auto is_ok = sqlextpp::detail::Init<impl>(db, pzErrMsg, pApi, #name);      \
-    return is_ok ? SQLITE_OK : is_ok.error();                                  \
+    return sqlextpp::detail::Init<impl>(db, pzErrMsg, pApi, #name);            \
   }
 
 #endif  // SQLEXTPP_MACROS_HPP

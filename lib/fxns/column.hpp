@@ -5,7 +5,6 @@
 #include <chrono>
 #include <cstddef>
 #include <format>
-#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -84,7 +83,8 @@ struct MergeColumn {
     sqlextpp::Identifier Counter{std::string{kDefaultCounter}};
 
     /// The different storage tiers.
-    std::vector<Tier> Tiers = std::ranges::to<std::vector>(kDefaultTiers);
+    std::vector<Tier> Tiers =
+        std::vector(kDefaultTiers.begin(), kDefaultTiers.end());
 
     std::size_t CacheSizeBytes = kDefaultCacheSizeBytes;
 

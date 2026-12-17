@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/ranges.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -164,7 +165,7 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
 
     auto query = db.Prepare(kColumnsSql);
     return query.Open(schema_name, name) | std::views::transform(read_column) |
-           std::ranges::to<std::vector>();
+           ToVector{};
   };
 
   const auto read_indexes = [&] -> std::vector<IndexSchema> {
@@ -181,7 +182,7 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
         [&keys, &schema_name,
          &read_key](std::string_view index) -> std::vector<IndexKey> {
       return keys.Open(schema_name, index) | std::views::transform(read_key) |
-             std::ranges::to<std::vector>();
+             ToVector{};
     };
 
     const auto read_index = [&](const Cursor& row) -> IndexSchema {
@@ -198,7 +199,7 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
 
     auto query = db.Prepare(kIndexesSql);
     return query.Open(schema_name, name) | std::views::transform(read_index) |
-           std::ranges::to<std::vector>();
+           ToVector{};
   };
 
   const auto read_foreign_keys = [&] -> std::vector<ForeignKeySchema> {
@@ -212,14 +213,13 @@ auto TableSchema::FromDb(const Sqlite3& db, std::string_view schema,
               std::views::transform([](const Cursor& column) -> ColumnIdx {
                 return ParseColumnIdx(column.Int(0));
               }) |
-              std::ranges::to<std::vector>(),
+              ToVector{},
       };
     };
 
     auto query = db.Prepare(kForeignKeysSql);
     return query.Open(schema_name, name) |
-           std::views::transform(read_foreign_key) |
-           std::ranges::to<std::vector>();
+           std::views::transform(read_foreign_key) | ToVector{};
   };
 
   auto columns = read_columns();
@@ -283,8 +283,7 @@ auto TableSchema::EnforcesUnique(
 
   const auto enforces_column =
       [this, columns, &preserves_equality](const IndexKey& key) -> bool {
-    if (!key.Column.has_value() ||
-        !std::ranges::contains(columns, *key.Column)) {
+    if (!key.Column.has_value() || !Contains(columns, *key.Column)) {
       return false;
     }
 
@@ -300,8 +299,7 @@ auto TableSchema::EnforcesUnique(
   };
 
   const auto alias = RowidAlias();
-  return (alias.has_value() &&
-          std::ranges::contains(columns, alias->get().Idx)) ||
+  return (alias.has_value() && Contains(columns, alias->get().Idx)) ||
          std::ranges::any_of(Indexes, covers);
 }
 
@@ -322,15 +320,15 @@ auto DatabaseSchema::FromDb(const Sqlite3& db) -> DatabaseSchema {
 
     auto objects =
         db.Prepare(std::format(kObjectsSql, Identifier{schema}.Quoted()));
-    return objects.Open() | std::views::transform(read_object) |
-           std::ranges::to<std::vector>();
+    return objects.Open() | std::views::transform(read_object) | ToVector{};
   };
 
   auto databases = db.Prepare(kDatabasesSql);
-  return {
-      .Objects = databases.Open() | std::views::transform(read_objects) |
-                 std::views::join | std::ranges::to<std::vector>(),
-  };
+  std::vector<SchemaObject> objects;
+  for (const Cursor& database : databases.Open()) {
+    std::ranges::move(read_objects(database), std::back_inserter(objects));
+  }
+  return {.Objects = std::move(objects)};
 }
 
 auto DatabaseSchema::Changed(const DatabaseSchema& after) const
@@ -360,7 +358,7 @@ auto DatabaseSchema::Changed(const DatabaseSchema& after) const
 
   return Objects | std::views::transform(change) |
          std::views::filter(is_change) | std::views::transform(unwrap) |
-         std::ranges::to<std::vector>();
+         ToVector{};
 }
 
 }  // namespace sqlextpp

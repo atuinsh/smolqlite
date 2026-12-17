@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     if build.try_get_compiler()?.is_like_msvc() {
         build.std("c++latest").flag("/EHsc");
     } else {
-        build.std("c++26");
+        build.std("c++23");
     }
     build
         .include(headers)

@@ -2,11 +2,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <format>
-#include <functional>
 #include <ranges>
 #include <string>
-#include <tuple>
 #include <vector>
 
 #include "chunk_builder.hpp"
@@ -47,7 +46,7 @@ void Repacker::Repack(const sqlextpp::AnyValue& group,
   std::ranges::for_each(rows, [&](const Chunk::OrderedRow& row) -> void {
     live = std::ranges::find_if(
         live, packed.end(),
-        std::bind_back(std::ranges::greater_equal{}, row.Order));
+        [&row](std::int64_t order) -> bool { return order >= row.Order; });
     if (live == packed.end() || *live != row.Order) {
       return;
     }

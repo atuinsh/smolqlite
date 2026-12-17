@@ -9,7 +9,7 @@ clangd reloads the file by itself. For another mode's flags, pass the mode to th
 
 A file a target compiles gets that target's command, headers included. A file no target owns yet,
 such as a header written before its BUCK file, gets the toolchain's own flags, so clangd still
-reads it as C++26 against LLVM's libc++ rather than falling back to its defaults.
+reads it as C++23 against LLVM's libc++ rather than falling back to its defaults.
 """
 
 load("@prelude//cxx:comp_db.bzl", "CxxCompilationDbInfo")
