@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <ranges>
 #include <utility>
 
@@ -18,7 +17,9 @@ namespace smolqlite::pack {
 
 auto Reclaimer::ReclaimDeadRows() -> bool {
   return std::ranges::all_of(pass_.Dead.Groups(),
-                             std::bind_front(&Reclaimer::ReclaimGroup, this));
+                             [this](const sqlextpp::AnyValue& group) -> bool {
+                               return ReclaimGroup(group);
+                             });
 }
 
 auto Reclaimer::ReclaimGroup(const sqlextpp::AnyValue& group) -> bool {
@@ -35,9 +36,12 @@ auto Reclaimer::ReclaimGroup(const sqlextpp::AnyValue& group) -> bool {
 auto Reclaimer::RepackerFor(TierId tier) -> Repacker& {
   const auto last = static_cast<std::int64_t>(tiers_.size()) - 1;
   const TierId known{std::clamp(tier.Value, std::int64_t{0}, last)};
-  return repackers_
-      .try_emplace(known, pass_, known,
-                   tiers_[static_cast<std::size_t>(known.Value)])
+  if (const auto found = repackers_.find(known); found != repackers_.end()) {
+    return found->second;
+  }
+
+  const Tier& target = tiers_[static_cast<std::size_t>(known.Value)];
+  return repackers_.emplace(known, Repacker{pass_, known, target})
       .first->second;
 }
 

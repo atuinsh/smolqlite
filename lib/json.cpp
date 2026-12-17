@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/ranges.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 
 namespace smolqlite::json {
@@ -114,7 +115,7 @@ Object::Object(const yyjson_val* value, std::string path)
 
 void Object::RequireKeys(std::span<const std::string_view> known) const {
   const auto is_known = [known](std::string_view key) -> bool {
-    return std::ranges::contains(known, key);
+    return sqlextpp::Contains(known, key);
   };
 
   const auto unknown = std::ranges::find_if_not(*this, is_known, &Member::Key);

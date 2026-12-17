@@ -120,7 +120,7 @@ auto ChunkCache::Of(sqlextpp::Sqlite3 db, ConfigId configId)
     if (!tables::Chunks{db, configId}.Exists()) {
       return std::nullopt;
     }
-    found = caches.ByConfig.try_emplace(configId, db, configId).first;
+    found = caches.ByConfig.emplace(configId, ChunkCache{db, configId}).first;
   }
 
   auto& cache = found->second;
@@ -222,7 +222,7 @@ auto ChunkCache::Verified(std::int64_t chunkId) -> const Chunk& {
   const std::span<const std::byte> stored = *data;
   const auto verify = [this, chunkId, stored] -> VerifiedChunk {
     return {
-        .Stored = std::ranges::to<ByteBuffer>(stored),
+        .Stored = ByteBuffer(stored.begin(), stored.end()),
         .Decoded = chunks_.Decode(chunkId, stored, decoder_),
     };
   };

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <format>
 #include <functional>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "algos.hpp"
+#include "sqlextpp/ranges.hpp"
 
 namespace smolqlite {
 
@@ -112,14 +114,13 @@ Chunk::Chunk(ByteBuffer decoded, const Header& header)
         const std::span<const std::byte> rows =
             std::span{decoded_}.subspan(Header::kBytes + table.size());
 
-        return std::views::zip_transform(
-                   [&](std::size_t index,
-                       std::span<const std::byte> record) -> Entry {
-                     return Entry{record.first<Entry::kBytes>(), rows, index,
-                                  header.TextEncoding()};
-                   },
-                   std::views::iota(0UZ, count), Slices(table, Entry::kBytes)) |
-               std::ranges::to<std::vector>();
+        return std::views::iota(0UZ, count) |
+               std::views::transform([&](std::size_t index) -> Entry {
+                 return Entry{table.subspan(index * Entry::kBytes)
+                                  .first<Entry::kBytes>(),
+                              rows, index, header.TextEncoding()};
+               }) |
+               sqlextpp::ToVector{};
       }()) {
   if (const auto unordered = std::ranges::adjacent_find(
           entries_, std::ranges::greater_equal{}, &Entry::Order);
@@ -246,12 +247,11 @@ auto Chunk::Decoded(std::span<const OrderedRow> rows) -> ByteBuffer {
 
   const sqlextpp::TextEncoding encoding = TextEncodingOf(rows);
   const std::size_t size = DecodedBytes(
-      rows.size(), std::ranges::fold_left(
-                       rows | std::views::transform(
-                                  [](const OrderedRow& row) -> std::size_t {
-                                    return row.Value.Bytes().size();
-                                  }),
-                       0UZ, std::plus{}));
+      rows.size(),
+      std::transform_reduce(rows.begin(), rows.end(), 0UZ, std::plus{},
+                            [](const OrderedRow& row) -> std::size_t {
+                              return row.Value.Bytes().size();
+                            }));
   if (size > kMaxDecodedBytes) {
     throw UnencodableChunk{
         std::format("it decodes to {} bytes, over the {} byte limit", size,

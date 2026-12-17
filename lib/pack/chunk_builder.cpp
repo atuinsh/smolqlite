@@ -9,6 +9,7 @@
 
 #include "smolqlite/algos.hpp"
 #include "smolqlite/chunk.hpp"
+#include "sqlextpp/ranges.hpp"
 #include "sqlextpp/sql3/string.hpp"
 
 namespace smolqlite::pack {
@@ -57,7 +58,7 @@ auto ChunkBuilder::Build() const -> Chunk {
                            encoding_.value_or(sqlextpp::TextEncoding::kUtf8)},
         };
       }) |
-      std::ranges::to<std::vector>();
+      sqlextpp::ToVector{};
   return Chunk::Of(rows);
 }
 

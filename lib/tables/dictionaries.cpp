@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <format>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -60,7 +59,7 @@ auto Dictionaries::Load() const -> std::optional<ZstdDictionary> {
     throw ZstdError{std::format("missing dictionary data in {}", name)};
   }
 
-  ZstdDictionary dictionary{std::ranges::to<ByteBuffer>(*data)};
+  ZstdDictionary dictionary{ByteBuffer(data->begin(), data->end())};
   if (dictionary.Id().Value() != row.Int(0)) {
     throw ZstdError{std::format("dictionary id mismatch in {}", name)};
   }

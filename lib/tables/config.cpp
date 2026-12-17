@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "sqlextpp/ranges.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -142,7 +143,7 @@ auto Config::All() const -> std::vector<Entry> {
                .Options = std::string{row.Text(4).value_or("")},
            };
          }) |
-         std::ranges::to<std::vector>();
+         sqlextpp::ToVector{};
 }
 
 }  // namespace smolqlite::tables

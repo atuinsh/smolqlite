@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <expected>
 #include <format>
 #include <functional>
 #include <new>
@@ -125,8 +124,9 @@ struct UnknownPragmaValue final : public Base {
 void ConsumeSqliteError(sqlite3* db, int err);
 
 template <typename F>
-auto TryExcept(F&& callable, char** pzErrMsg = nullptr) noexcept
-    -> std::expected<std::invoke_result_t<F>, int> {
+  requires std::is_void_v<std::invoke_result_t<F>>
+[[nodiscard]] auto TryExcept(F&& callable, char** pzErrMsg = nullptr) noexcept
+    -> int {
   const auto msg = [&]<typename... Args>(std::format_string<const Args&...> fmt,
                                          const Args&... args) noexcept -> void {
     if (pzErrMsg == nullptr) {
@@ -141,28 +141,23 @@ auto TryExcept(F&& callable, char** pzErrMsg = nullptr) noexcept
   };
 
   try {
-    if constexpr (std::is_void_v<std::invoke_result_t<F>>) {
-      std::invoke(std::forward<F>(callable));
-      return {};
-    } else {
-      return std::invoke(std::forward<F>(callable));
-    }
-
+    std::invoke(std::forward<F>(callable));
+    return SQLITE_OK;
   } catch (const exception::Internal& err) {
     msg("sqlextpp had an internal error: {}", err.what());
-    return std::unexpected{SQLITE_INTERNAL};
+    return SQLITE_INTERNAL;
   } catch (const exception::Base& err) {
     msg("sqlextpp error: {}", err.what());
-    return std::unexpected{SQLITE_ERROR};
+    return SQLITE_ERROR;
   } catch (const std::bad_alloc&) {
     msg("out of memory");
-    return std::unexpected{SQLITE_NOMEM};
+    return SQLITE_NOMEM;
   } catch (const std::exception& err) {
     msg("{}", err.what());
-    return std::unexpected{SQLITE_ERROR};
+    return SQLITE_ERROR;
   } catch (...) {
     msg("unhandled exception. why are you throwing non-exceptions? evil.");
-    return std::unexpected{SQLITE_ERROR};
+    return SQLITE_ERROR;
   }
 }
 

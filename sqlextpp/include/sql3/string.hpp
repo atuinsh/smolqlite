@@ -24,8 +24,8 @@ struct String {
   explicit String(std::string_view text);
 
   template <typename... Args>
-  [[nodiscard]] static constexpr auto Format(
-      std::format_string<const Args&...> fmt, const Args&... args) -> String {
+  [[nodiscard]] static auto Format(std::format_string<const Args&...> fmt,
+                                   const Args&... args) -> String {
     String result = Uninitialized(std::formatted_size(fmt, args...));
     std::format_to(result.ptr_, fmt, args...);
     return result;
@@ -43,7 +43,7 @@ struct String {
     return *this;
   }
 
-  constexpr auto operator=(String&& other) noexcept -> String& {
+  auto operator=(String&& other) noexcept -> String& {
     String moved{std::move(other)};
     swap(*this, moved);
     return *this;

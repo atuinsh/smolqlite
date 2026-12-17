@@ -5,7 +5,6 @@
 #include <functional>
 #include <iterator>
 #include <numeric>
-#include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -47,8 +46,10 @@ EncodedText::EncodedText(
             return piece.size();
           }))),
       encoding_(encoding) {
-  std::ranges::copy(pieces | std::views::join,
-                    reinterpret_cast<std::byte*>(bytes_.ptr_));
+  auto* out = reinterpret_cast<std::byte*>(bytes_.ptr_);
+  for (const std::span<const std::byte> piece : pieces) {
+    out = std::ranges::copy(piece, out).out;
+  }
 }
 
 }  // namespace sqlextpp
