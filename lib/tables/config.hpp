@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
@@ -49,8 +50,14 @@ struct std::formatter<smolqlite::ConfigId> : std::formatter<std::int64_t> {
 
 namespace smolqlite::tables {
 
+struct NewerFormat final : public sqlextpp::exception::Base {
+  [[nodiscard]] NewerFormat(ConfigId config, std::int64_t format);
+};
+
 class Config {
  public:
+  static constexpr std::int64_t kFormat = 1;
+
   struct Entry {
     ConfigId Id;
     sqlextpp::Identifier Table;
@@ -64,6 +71,10 @@ class Config {
   [[nodiscard]] static auto Create(sqlextpp::Sqlite3 db) -> Config;
 
   [[nodiscard]] auto Exists() const -> bool;
+
+  void RequireKnownFormat(ConfigId configId) const;
+
+  void RequireKnownFormats() const;
 
   [[nodiscard]] auto Find(std::string_view table, std::string_view column) const
       -> std::optional<ConfigId>;
