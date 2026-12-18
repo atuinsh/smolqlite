@@ -43,6 +43,12 @@ SELECT grp, i, format('message %d of session %s: %s', i, grp,
                       hex(zeroblob(40 + i % 7)))
   FROM n, (SELECT 'a' AS grp UNION ALL SELECT 'b'))";
 
+constexpr std::string_view kInsertNewestSql = R"(
+WITH RECURSIVE n(i) AS (SELECT 21 UNION ALL SELECT i + 1 FROM n WHERE i < 40)
+INSERT INTO {0} (grp, ord, {1})
+SELECT grp, i, format('message %d of session %s', i, grp)
+  FROM n, (SELECT 'a' AS grp UNION ALL SELECT 'b'))";
+
 class Sessions final {
  public:
   explicit Sessions(std::vector<Tier> tiers) {
@@ -172,6 +178,50 @@ TEST_CASE("promotion goes ahead once the newest rows are deleted") {
   sessions.Pass(kWeek.IdleTime());
   sessions.Service();
   CHECK(sessions.Tiers() == "'a:1 b:1'");
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE("rows that reuse the counter of deleted rows are not idle") {
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime());
+  sessions.Service();
+  REQUIRE(sessions.Tiers() == "'a:1 b:1'");
+
+  // With the rowid as the counter, new rows take the rowids that the deleted
+  // rows had, all below the counter of the week-old checkpoint.
+  sessions.Write("DELETE FROM {0}");
+  sessions.Service();
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  CHECK(sessions.Tiers() == "NULL");
+  CHECK(sessions.Int("SELECT count(*) FROM merged WHERE body_inline IS x''") ==
+        0);
+  CHECK(sessions.Mismatches() == std::nullopt);
+
+  sessions.Pass(kDay.IdleTime());
+  sessions.Service();
+  CHECK(sessions.Tiers() == "'a:0,0 b:0,0'");
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE(
+    "rows that reuse the counter of the newest deleted rows are not idle") {
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime());
+  sessions.Service();
+  REQUIRE(sessions.Tiers() == "'a:1 b:1'");
+
+  sessions.Write("DELETE FROM {0} WHERE ord > 20");
+  sessions.Service();
+  sessions.Write(kInsertNewestSql);
+  sessions.Service();
+  CHECK(sessions.Int(
+            "SELECT count(*) FROM merged WHERE ord > 20 AND body_inline IS "
+            "x''") == 0);
   CHECK(sessions.Mismatches() == std::nullopt);
 }
 

@@ -29,6 +29,17 @@ WITH newest(counter) AS MATERIALIZED (SELECT max({2}) FROM main.{1})
 INSERT INTO main.{0}(time_ms, counter)
 SELECT ?1, counter FROM newest WHERE counter IS NOT NULL)";
 
+// A checkpoint says that every row up to its counter existed at its time. Once
+// the newest rows are deleted, new rows take counters that such a checkpoint
+// covers, so it only covers the counters still in the table.
+constexpr std::string_view kClampSql = R"(
+WITH newest(counter) AS MATERIALIZED (SELECT max({2}) FROM main.{1})
+UPDATE main.{0} SET counter = (SELECT counter FROM newest)
+ WHERE counter > (SELECT counter FROM newest))";
+
+constexpr std::string_view kForgetIfEmptySql = R"(
+DELETE FROM main.{0} WHERE NOT EXISTS (SELECT 1 FROM main.{1}))";
+
 constexpr std::string_view kNewestSql = R"(
 SELECT time_ms, counter FROM main.{0} WHERE time_ms <= ?1
  ORDER BY time_ms DESC, rowid DESC LIMIT 1)";
@@ -59,6 +70,19 @@ void Checkpoints::RecordAt(std::chrono::milliseconds sinceEpoch,
   auto record = db_.Prepare(
       std::format(kRecordSql, Name(), table.Quoted(), counter.Quoted()));
   record.Open(static_cast<std::int64_t>(sinceEpoch.count())).Exec();
+}
+
+void Checkpoints::Clamp(const sqlextpp::Identifier& table,
+                        const sqlextpp::Identifier& counter) {
+  auto clamp = db_.Prepare(
+      std::format(kClampSql, Name(), table.Quoted(), counter.Quoted()));
+  clamp.Open().Exec();
+}
+
+void Checkpoints::ForgetIfEmpty(const sqlextpp::Identifier& table) {
+  auto forget =
+      db_.Prepare(std::format(kForgetIfEmptySql, Name(), table.Quoted()));
+  forget.Open().Exec();
 }
 
 auto Checkpoints::Newest(std::chrono::milliseconds sinceEpoch) const

@@ -73,6 +73,7 @@ class ColumnPacker {
       std::chrono::time_point<std::chrono::steady_clock, DeadlineDuration>
           deadline) -> std::optional<Schedule> {
     const auto checkpoint = std::chrono::floor<std::chrono::milliseconds>(now);
+    checkpoints_.Clamp(names.Table, names.Counter);
     checkpoints_.Record(checkpoint, names.Table, names.Counter);
     checkpoints_.Prune(checkpoint - tiers_.back().IdleTime());
 
@@ -94,6 +95,9 @@ class ColumnPacker {
     if (!Pack(pass, schedule)) {
       return std::nullopt;
     }
+    // An empty table had nothing to pack or promote, so the old checkpoints
+    // only served to reclaim the chunks of its deleted rows.
+    checkpoints_.ForgetIfEmpty(names.Table);
     return schedule;
   }
 
