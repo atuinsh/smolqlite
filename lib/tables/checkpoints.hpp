@@ -41,6 +41,16 @@ class Checkpoints {
         table, counter);
   }
 
+  /// Lower every checkpoint's counter to the table's largest, so that the
+  /// counters of new rows are past every checkpoint even after the newest rows
+  /// were deleted.
+  void Clamp(const sqlextpp::Identifier& table,
+             const sqlextpp::Identifier& counter);
+
+  /// Forget every checkpoint once the table has no rows, since new rows can
+  /// take any counter.
+  void ForgetIfEmpty(const sqlextpp::Identifier& table);
+
   template <typename Duration>
   [[nodiscard]] auto NewestAt(std::chrono::sys_time<Duration> time) const
       -> std::optional<Checkpoint> {
