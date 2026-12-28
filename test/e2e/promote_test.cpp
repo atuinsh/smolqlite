@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "smolqlite/tier.hpp"
+#include "sqlextpp/sql3/identifier.hpp"
 #include "sqlutils/db.hpp"
 
 namespace {
@@ -327,6 +328,28 @@ TEST_CASE("a row that replaces the newest one in place is not idle") {
   CHECK(sessions.Int("SELECT count(*) FROM merged "
                      "WHERE grp = 'a' AND body_inline IS x''") > 0);
   CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE("rows that reuse the key that is the counter are not idle") {
+  const smolqlite::sqlutils::Db db;
+  db.Exec(
+      "CREATE TABLE t (grp NOT NULL, seq INTEGER PRIMARY KEY, body);"
+      "CREATE INDEX by_grp ON t (grp, seq)");
+  db.Merge("t", {
+                    .Group = sqlextpp::Identifier{"grp"},
+                    .Order = sqlextpp::Identifier{"seq"},
+                    .Counter = sqlextpp::Identifier{"seq"},
+                    .Tiers = {kWeek},
+                });
+  db.Exec("INSERT INTO t (grp, body_inline) VALUES ('a', 'old'), ('a', 'old')");
+  db.Service();
+  db.Exec("UPDATE _smolqlite_1_checkpoints SET time_ms = 0");
+
+  db.Exec(
+      "DELETE FROM t;"
+      "INSERT INTO t (grp, body_inline) VALUES ('b', 'new')");
+  db.Service();
+  CHECK(db.Eval("(SELECT body_inline FROM t)") == "'new'");
 }
 
 TEST_CASE("a table renamed with legacy_alter_table still takes writes") {
