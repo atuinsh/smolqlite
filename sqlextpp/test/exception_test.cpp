@@ -1,8 +1,8 @@
+#include <fmt/format.h>
 #include <catch2/catch_amalgamated.hpp>
 
 #include <sqlite3ext.h>
 
-#include <expected>
 #include <functional>
 #include <memory>
 #include <new>
@@ -29,10 +29,9 @@ TEST_CASE("TryExcept maps each exception to an sqlite code and message") {
        "unhandled exception. why are you throwing non-exceptions? evil."},
   }));
   char* raw = nullptr;
-  const auto result = sqlextpp::TryExcept(raise, &raw);
+  const int result = sqlextpp::TryExcept(raise, &raw);
   const sqlextpp::sql3::UniquePtr<char> error{raw};
-  REQUIRE_FALSE(result.has_value());
-  CHECK(result.error() == code);
+  CHECK(result == code);
   REQUIRE(error != nullptr);
   CHECK(std::string_view{error.get()} == message);
 }
@@ -40,8 +39,7 @@ TEST_CASE("TryExcept maps each exception to an sqlite code and message") {
 TEST_CASE(
     "an SQLITE_NOMEM from sqlite returns from TryExcept as SQLITE_NOMEM") {
   const sqlextpp::testing::Db db;
-  const auto result = sqlextpp::TryExcept(
+  const int result = sqlextpp::TryExcept(
       [&db] -> void { sqlextpp::ConsumeSqliteError(db.Get(), SQLITE_NOMEM); });
-  REQUIRE_FALSE(result.has_value());
-  CHECK(result.error() == SQLITE_NOMEM);
+  CHECK(result == SQLITE_NOMEM);
 }

@@ -6,7 +6,7 @@
 #include <climits>
 #include <concepts>
 #include <cstddef>
-#include <functional>
+#include <numeric>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -38,8 +38,8 @@ template <std::size_t N>
 [[nodiscard]] constexpr auto SumBefore(const std::array<std::size_t, N>& values,
                                        std::size_t index) noexcept
     -> std::size_t {
-  return std::ranges::fold_left(std::span{values}.first(index), std::size_t{0},
-                                std::plus{});
+  const auto before = std::span{values}.first(index);
+  return std::accumulate(before.begin(), before.end(), std::size_t{0});
 }
 
 template <typename T>

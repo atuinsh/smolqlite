@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "sqlextpp/ranges.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -27,6 +28,12 @@ constexpr std::string_view kExistsSql =
     "SELECT 1 FROM main.sqlite_schema "
     "WHERE type = 'table' AND name = '_smolqlite_config'";
 
+constexpr std::string_view kNewerFormatSql =
+    "SELECT format FROM main._smolqlite_config WHERE id = ?1 AND format > ?2";
+
+constexpr std::string_view kNewerFormatsSql =
+    "SELECT id, format FROM main._smolqlite_config WHERE format > ?1";
+
 constexpr std::string_view kFindSql =
     "SELECT id FROM main._smolqlite_config WHERE tbl = ?1 AND col = ?2";
 
@@ -35,7 +42,7 @@ constexpr std::string_view kOptionsSql =
 
 constexpr std::string_view kInsertSql = R"(
 INSERT INTO main._smolqlite_config(tbl, col, inl, options, format)
-VALUES (?1, ?2, ?3, ?4, 1)
+VALUES (?1, ?2, ?3, ?4, ?5)
 RETURNING id)";
 
 constexpr std::string_view kUpdateSql = R"(
@@ -47,6 +54,12 @@ constexpr std::string_view kAllSql =
 
 }  // namespace
 
+NewerFormat::NewerFormat(ConfigId config, std::int64_t format)
+    : sqlextpp::exception::Base(fmt::format(
+          "_smolqlite_config id {} has format {}, but this version of "
+          "smolqlite only supports formats up to {}; upgrade smolqlite",
+          config, format, Config::kFormat)) {}
+
 Config::Config(sqlextpp::Sqlite3 db) : db_(db) {}
 
 auto Config::Create(sqlextpp::Sqlite3 db) -> Config {
@@ -57,6 +70,20 @@ auto Config::Create(sqlextpp::Sqlite3 db) -> Config {
 auto Config::Exists() const -> bool {
   auto exists = db_.Prepare(kExistsSql);
   return exists.Open().Step();
+}
+
+void Config::RequireKnownFormat(ConfigId configId) const {
+  auto newer = db_.Prepare(kNewerFormatSql);
+  if (auto found = newer.Open(configId.Value(), kFormat); found.Step()) {
+    throw NewerFormat{configId, found.Int(0)};
+  }
+}
+
+void Config::RequireKnownFormats() const {
+  auto newer = db_.Prepare(kNewerFormatsSql);
+  if (auto found = newer.Open(kFormat); found.Step()) {
+    throw NewerFormat{ConfigId{found.Int(0)}, found.Int(1)};
+  }
 }
 
 auto Config::Find(std::string_view table, std::string_view column) const
@@ -85,7 +112,7 @@ auto Config::Insert(std::string_view table, std::string_view column,
                     std::string_view inlineColumn, std::string_view options)
     -> std::optional<ConfigId> {
   auto insert = db_.Prepare(kInsertSql);
-  auto inserted = insert.Open(table, column, inlineColumn, options);
+  auto inserted = insert.Open(table, column, inlineColumn, options, kFormat);
   if (!inserted.Step()) {
     return std::nullopt;
   }
@@ -116,7 +143,7 @@ auto Config::All() const -> std::vector<Entry> {
                .Options = std::string{row.Text(4).value_or("")},
            };
          }) |
-         std::ranges::to<std::vector>();
+         sqlextpp::ToVector{};
 }
 
 }  // namespace smolqlite::tables

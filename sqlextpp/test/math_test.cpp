@@ -3,8 +3,8 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <expected>
 #include <limits>
+#include <optional>
 
 #include "sqlextpp/math.hpp"
 

@@ -1,12 +1,13 @@
 #include "column.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <functional>
 #include <iterator>
 #include <optional>
@@ -15,7 +16,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -28,6 +28,7 @@
 #include "smolqlite/tables/merged.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/ranges.hpp"
 #include "sqlextpp/sql3/context.hpp"
 #include "sqlextpp/sql3/db_config.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
@@ -178,8 +179,8 @@ struct Target {
     const auto is_unique_on_merged =
         [this](const sqlextpp::IndexSchema& index) -> bool {
       return index.Origin == sqlextpp::IndexOrigin::kUnique &&
-             std::ranges::contains(index.Keys, std::optional{Merged.Idx},
-                                   &sqlextpp::IndexKey::Column);
+             sqlextpp::Contains(index.Keys, std::optional{Merged.Idx},
+                                &sqlextpp::IndexKey::Column);
     };
 
     if (std::ranges::any_of(Table.Indexes, is_unique_on_merged)) {
@@ -190,7 +191,7 @@ struct Target {
     if (const auto reference = std::ranges::find_if(
             Table.ForeignKeys,
             [this](const sqlextpp::ForeignKeySchema& key) -> bool {
-              return std::ranges::contains(key.Columns, Merged.Idx);
+              return sqlextpp::Contains(key.Columns, Merged.Idx);
             });
         reference != Table.ForeignKeys.end()) {
       throw UnsupportedTable{Table,
@@ -274,13 +275,13 @@ auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
 
   const auto reject_unordered_tiers = [](const json::Array& array,
                                          std::span<const Tier> tiers) -> void {
-    const auto objects =
-        array | std::views::transform(&json::Value::As<json::Object>);
+    auto objects = array.begin();
 
-    for (const auto& [previous, current] :
-         std::views::zip(objects, tiers) | std::views::pairwise) {
-      const auto& [previous_object, previous_tier] = previous;
-      const auto& [object, tier] = current;
+    for (const std::size_t index : std::views::iota(1UZ, tiers.size())) {
+      const Tier& previous_tier = tiers[index - 1];
+      const Tier& tier = tiers[index];
+      const auto previous_object = (*objects).As<json::Object>();
+      const auto object = (*++objects).As<json::Object>();
 
       if (tier.IdleTime() <= previous_tier.IdleTime()) {
         throw json::Error{
@@ -316,8 +317,7 @@ auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
     }
 
     auto tiers = array | std::views::transform(&json::Value::As<json::Object>) |
-                 std::views::transform(read_tier) |
-                 std::ranges::to<std::vector>();
+                 std::views::transform(read_tier) | sqlextpp::ToVector{};
     reject_unordered_tiers(array, tiers);
     return tiers;
   };
@@ -334,7 +334,8 @@ auto MergeColumn::Options::FromJson(std::string_view json) -> Options {
                 sqlextpp::Identifier{std::string{kDefaultCounter}}),
         .Tiers = root.Field<std::optional<json::Array>>(kTiers)
                      .transform(read_tiers)
-                     .value_or(std::ranges::to<std::vector>(kDefaultTiers)),
+                     .value_or(std::vector(kDefaultTiers.begin(),
+                                           kDefaultTiers.end())),
         .CacheSizeBytes = static_cast<std::size_t>(
             root.Field<std::optional<std::uint64_t>>(kCacheSizeBytes)
                 .value_or(kDefaultCacheSizeBytes)),
@@ -394,6 +395,7 @@ void MergeColumn::operator()(
   }
 
   auto config = tables::Config::Create(db);
+  config.RequireKnownFormats();
   if (const auto merged = config.Find(schema->Name, column)) {
     throw UnsupportedTable{*schema,
                            "{} is already merged (_smolqlite_config id {})",
@@ -410,7 +412,7 @@ void MergeColumn::operator()(
   const std::string order_column = target.Order.Name.Quoted();
 
   auto non_integer =
-      db.Prepare(std::format(kNonIntegerOrderSql, table_name, order_column));
+      db.Prepare(fmt::format(kNonIntegerOrderSql, table_name, order_column));
   if (auto found = non_integer.Open(); found.Step()) {
     throw UnsupportedTable{target.Table,
                            "{} holds a {} value; order values must be integers",
@@ -427,7 +429,7 @@ void MergeColumn::operator()(
   const ConfigId config_id = *inserted;
 
   const auto before = sqlextpp::DatabaseSchema::FromDb(db);
-  db.Exec(std::format("ALTER TABLE main.{} RENAME COLUMN {} TO {}", table_name,
+  db.Exec(fmt::format("ALTER TABLE main.{} RENAME COLUMN {} TO {}", table_name,
                       merged_column, inline_column)
               .c_str());
   const auto after = sqlextpp::DatabaseSchema::FromDb(db);
@@ -472,13 +474,13 @@ void MergeColumn::operator()(
   const std::string type =
       target.Merged.Type
           .transform([](const std::string& type) -> std::string {
-            return std::format(" {}", sqlextpp::Identifier{type}.Quoted());
+            return fmt::format(" {}", sqlextpp::Identifier{type}.Quoted());
           })
           .value_or("");
   const std::string collation =
       target.Merged.Collation
           .transform([](const std::string& collation) -> std::string {
-            return std::format(" COLLATE {}",
+            return fmt::format(" COLLATE {}",
                                sqlextpp::Identifier{collation}.Quoted());
           })
           .value_or("");
@@ -487,7 +489,7 @@ void MergeColumn::operator()(
   static_cast<void>(tables::Dead::Create(db, config_id));
   static_cast<void>(tables::Checkpoints::Create(db, config_id));
 
-  db.Exec(std::format("ALTER TABLE main.{} ADD COLUMN {}{}{} GENERATED ALWAYS "
+  db.Exec(fmt::format("ALTER TABLE main.{} ADD COLUMN {}{}{} GENERATED ALWAYS "
                       "AS (_smolqlite_read({}, {}, {}, {})) VIRTUAL",
                       table_name, merged_column, type, collation, config_id,
                       inline_column, group_column, order_column)

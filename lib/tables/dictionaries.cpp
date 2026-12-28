@@ -1,9 +1,9 @@
 #include "dictionaries.hpp"
 
+#include <fmt/format.h>
+
 #include <cstdint>
-#include <format>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -35,7 +35,7 @@ constexpr std::string_view kClearSql = "DELETE FROM main.{0}";
 }  // namespace
 
 auto Dictionaries::Name() const -> std::string {
-  return std::format("_smolqlite_{}_dictionaries", config_id_);
+  return fmt::format("_smolqlite_{}_dictionaries", config_id_);
 }
 
 auto Dictionaries::Exists() const -> bool {
@@ -49,7 +49,7 @@ auto Dictionaries::Load() const -> std::optional<ZstdDictionary> {
   }
 
   const auto name = Name();
-  auto load = db_.Prepare(std::format(kLoadSql, name));
+  auto load = db_.Prepare(fmt::format(kLoadSql, name));
   auto row = load.Open();
   if (!row.Step()) {
     return std::nullopt;
@@ -57,12 +57,12 @@ auto Dictionaries::Load() const -> std::optional<ZstdDictionary> {
 
   const auto data = row.Blob(1);
   if (!data) {
-    throw ZstdError{std::format("missing dictionary data in {}", name)};
+    throw ZstdError{fmt::format("missing dictionary data in {}", name)};
   }
 
-  ZstdDictionary dictionary{std::ranges::to<ByteBuffer>(*data)};
+  ZstdDictionary dictionary{ByteBuffer(data->begin(), data->end())};
   if (dictionary.Id().Value() != row.Int(0)) {
-    throw ZstdError{std::format("dictionary id mismatch in {}", name)};
+    throw ZstdError{fmt::format("dictionary id mismatch in {}", name)};
   }
 
   return dictionary;
@@ -70,16 +70,16 @@ auto Dictionaries::Load() const -> std::optional<ZstdDictionary> {
 
 void Dictionaries::Insert(const ZstdDictionary& dictionary) {
   const auto name = Name();
-  db_.Exec(std::format(kCreateSql, name).c_str());
+  db_.Exec(fmt::format(kCreateSql, name).c_str());
 
-  auto insert = db_.Prepare(std::format(kInsertSql, name));
+  auto insert = db_.Prepare(fmt::format(kInsertSql, name));
   const auto bytes = dictionary.Bytes();
   insert.Open(std::int64_t{dictionary.Id().Value()}, bytes).Exec();
 }
 
 void Dictionaries::Clear() {
   if (Exists()) {
-    db_.Exec(std::format(kClearSql, Name()).c_str());
+    db_.Exec(fmt::format(kClearSql, Name()).c_str());
   }
 }
 

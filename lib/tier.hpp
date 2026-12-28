@@ -1,11 +1,12 @@
 #ifndef SMOLQLITE_TIER_HPP
 #define SMOLQLITE_TIER_HPP
 
+#include <fmt/format.h>
+
 #include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <ratio>
 #include <stdexcept>
 #include <utility>
@@ -34,7 +35,7 @@ class Tier {
 
     template <typename Rep>
     OutOfRange(Field field, Rep value, std::uint64_t min, std::uint64_t max)
-        : std::out_of_range(std::format("expected between {} and {}, got {}",
+        : std::out_of_range(fmt::format("expected between {} and {}, got {}",
                                         min, max, value)),
           Which(field) {}
   };

@@ -1,11 +1,13 @@
 #include "chunk.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <functional>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -15,6 +17,7 @@
 #include <vector>
 
 #include "algos.hpp"
+#include "sqlextpp/ranges.hpp"
 
 namespace smolqlite {
 
@@ -48,7 +51,7 @@ constexpr std::array kTextEncodings = {
                                  return next != encoding;
                                });
       other != encodings.end()) {
-    throw UnencodableChunk{std::format("it mixes text encodings {} and {}",
+    throw UnencodableChunk{fmt::format("it mixes text encodings {} and {}",
                                        std::to_underlying(encoding),
                                        std::to_underlying(*other))};
   }
@@ -112,28 +115,27 @@ Chunk::Chunk(ByteBuffer decoded, const Header& header)
         const std::span<const std::byte> rows =
             std::span{decoded_}.subspan(Header::kBytes + table.size());
 
-        return std::views::zip_transform(
-                   [&](std::size_t index,
-                       std::span<const std::byte> record) -> Entry {
-                     return Entry{record.first<Entry::kBytes>(), rows, index,
-                                  header.TextEncoding()};
-                   },
-                   std::views::iota(0UZ, count), Slices(table, Entry::kBytes)) |
-               std::ranges::to<std::vector>();
+        return std::views::iota(0UZ, count) |
+               std::views::transform([&](std::size_t index) -> Entry {
+                 return Entry{table.subspan(index * Entry::kBytes)
+                                  .first<Entry::kBytes>(),
+                              rows, index, header.TextEncoding()};
+               }) |
+               sqlextpp::ToVector{};
       }()) {
   if (const auto unordered = std::ranges::adjacent_find(
           entries_, std::ranges::greater_equal{}, &Entry::Order);
       unordered != entries_.end()) {
     const auto index = static_cast<std::size_t>(unordered - entries_.begin());
     throw CorruptChunk{
-        std::format("entry {} has order {}, not above entry {}'s {}", index + 1,
+        fmt::format("entry {} has order {}, not above entry {}'s {}", index + 1,
                     std::next(unordered)->Order(), index, unordered->Order())};
   }
 }
 
 Chunk::Header::Header(std::span<const std::byte> decoded) {
   if (decoded.size() < kBytes) {
-    throw CorruptChunk{std::format(
+    throw CorruptChunk{fmt::format(
         "it decodes to {} bytes, too few for its header", decoded.size())};
   }
 
@@ -145,7 +147,7 @@ Chunk::Header::Header(std::span<const std::byte> decoded) {
   const std::uint8_t encoding = layout.Get<Encoding>();
   if (encoding >= kTextEncodings.size()) {
     throw CorruptChunk{
-        std::format("its header has text encoding {}, which format {} does "
+        fmt::format("its header has text encoding {}, which format {} does "
                     "not know",
                     encoding, kFormat)};
   }
@@ -157,7 +159,7 @@ Chunk::Header::Header(std::span<const std::byte> decoded) {
 
   const std::size_t capacity = (decoded.size() - kBytes) / Entry::kBytes;
   if (count > capacity) {
-    throw CorruptChunk{std::format(
+    throw CorruptChunk{fmt::format(
         "it claims {} rows, but has room for {} entries", count, capacity)};
   }
 
@@ -180,21 +182,21 @@ Chunk::Entry::Entry(std::span<const std::byte, kBytes> record,
 
   const auto flags = layout.Get<LengthAndFlags>();
   if (flags.Get<Reserved>() != 0) {
-    throw CorruptChunk{std::format("entry {} sets reserved bits", index)};
+    throw CorruptChunk{fmt::format("entry {} sets reserved bits", index)};
   }
 
   const sqlextpp::StorageClass type = flags.Get<Type>();
   if (type != sqlextpp::StorageClass::kText &&
       type != sqlextpp::StorageClass::kBlob) {
     throw CorruptChunk{
-        std::format("entry {} has type {}, which format {} does not pack",
+        fmt::format("entry {} has type {}, which format {} does not pack",
                     index, std::to_underlying(type), Chunk::kFormat)};
   }
 
   const std::uint32_t offset = layout.Get<Offset>();
   const std::uint32_t length = flags.Get<Length>();
   if (std::uint64_t{offset} + length > rows.size()) {
-    throw CorruptChunk{std::format(
+    throw CorruptChunk{fmt::format(
         "entry {} ends past the chunk's {} bytes of rows", index, rows.size())};
   }
 
@@ -218,7 +220,7 @@ auto Chunk::Frame(std::span<const std::byte> stored)
   if (const auto format = std::to_integer<std::uint8_t>(stored.front());
       format != kFormat) {
     throw CorruptChunk{
-        std::format("its format is {}, not {}", format, kFormat)};
+        fmt::format("its format is {}, not {}", format, kFormat)};
   }
 
   return stored.subspan(1);
@@ -240,38 +242,38 @@ auto Chunk::Decoded(std::span<const OrderedRow> rows) -> ByteBuffer {
       unordered != rows.end()) {
     const auto index = static_cast<std::size_t>(unordered - rows.begin());
     throw UnencodableChunk{
-        std::format("row {} has order {}, not above row {}'s {}", index + 1,
+        fmt::format("row {} has order {}, not above row {}'s {}", index + 1,
                     std::next(unordered)->Order, index, unordered->Order)};
   }
 
   const sqlextpp::TextEncoding encoding = TextEncodingOf(rows);
   const std::size_t size = DecodedBytes(
-      rows.size(), std::ranges::fold_left(
-                       rows | std::views::transform(
-                                  [](const OrderedRow& row) -> std::size_t {
-                                    return row.Value.Bytes().size();
-                                  }),
-                       0UZ, std::plus{}));
+      rows.size(),
+      std::transform_reduce(rows.begin(), rows.end(), 0UZ, std::plus{},
+                            [](const OrderedRow& row) -> std::size_t {
+                              return row.Value.Bytes().size();
+                            }));
   if (size > kMaxDecodedBytes) {
     throw UnencodableChunk{
-        std::format("it decodes to {} bytes, over the {} byte limit", size,
+        fmt::format("it decodes to {} bytes, over the {} byte limit", size,
                     kMaxDecodedBytes)};
   }
 
   ByteBuffer decoded;
   decoded.reserve(size);
-  decoded.append_range(
-      Header::Encode(static_cast<std::uint32_t>(rows.size()), encoding));
+  AppendRange(decoded, Header::Encode(static_cast<std::uint32_t>(rows.size()),
+                                      encoding));
 
   std::size_t offset = 0;
   for (const OrderedRow& row : rows) {
-    decoded.append_range(Entry::Encode(
-        row.Order, static_cast<std::uint32_t>(offset), row.Value));
+    AppendRange(decoded,
+                Entry::Encode(row.Order, static_cast<std::uint32_t>(offset),
+                              row.Value));
     offset += row.Value.Bytes().size();
   }
 
   for (const OrderedRow& row : rows) {
-    decoded.append_range(row.Value.Bytes());
+    AppendRange(decoded, row.Value.Bytes());
   }
 
   return decoded;

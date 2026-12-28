@@ -104,6 +104,7 @@ void Service::operator()(sqlextpp::Context& ctx,
   const ChunkCache::ChunkWriteScope chunk_writes{db};
   sqlextpp::Transaction transaction{db};
 
+  config.RequireKnownFormats();
   const auto entries = config.All();
   auto& settled =
       db.ClientData().TryEmplace<SettledTables>(kSettledTables).first;
