@@ -1,9 +1,10 @@
 #include "merged.hpp"
 
+#include <fmt/format.h>
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -197,41 +198,41 @@ enum class NameColumn : std::uint8_t {
 
 Merged::Merged(sqlextpp::Sqlite3 db, ConfigId configId, const Names& names)
     : db_(db),
-      idle_groups_sql_(std::format(
+      idle_groups_sql_(fmt::format(
           kIdleGroupsSql, configId, names.Table.Quoted(), names.Group.Quoted(),
           names.Order.Quoted(), names.Counter.Quoted(), names.Inline.Quoted(),
           PackablePredicate(names.Inline), Chunks{db, configId}.Name(),
           Chunk::kMaxDecodedBytes)),
-      idle_groups_in_tier_sql_(std::format(
+      idle_groups_in_tier_sql_(fmt::format(
           kIdleGroupsInTierSql, Chunks{db, configId}.Name(),
           names.Table.Quoted(), names.Group.Quoted(), names.Counter.Quoted())),
-      packed_orders_sql_(std::format(kPackedOrdersSql, names.Table.Quoted(),
+      packed_orders_sql_(fmt::format(kPackedOrdersSql, names.Table.Quoted(),
                                      names.Group.Quoted(), names.Order.Quoted(),
                                      names.Inline.Quoted(), kPackedMarker)),
-      inline_rows_sql_(std::format(
+      inline_rows_sql_(fmt::format(
           kInlineRowsSql, configId, names.Table.Quoted(), names.Group.Quoted(),
           names.Order.Quoted(), names.Inline.Quoted(),
           PackablePredicate(names.Inline), Chunk::kMaxDecodedBytes)),
-      mark_packed_sql_(std::format(
+      mark_packed_sql_(fmt::format(
           kMarkPackedSql, configId, names.Table.Quoted(), names.Group.Quoted(),
           names.Order.Quoted(), names.Inline.Quoted(),
           PackablePredicate(names.Inline), kPackedMarker)) {}
 
 auto Merged::InlineColumn(std::string_view column) -> sqlextpp::Identifier {
-  return sqlextpp::Identifier{std::format("{}_inline", column)};
+  return sqlextpp::Identifier{fmt::format("{}_inline", column)};
 }
 
 auto Merged::PackablePredicate(const sqlextpp::Identifier& inlineColumn)
     -> std::string {
-  return std::format(kPackablePredicate, inlineColumn.Quoted(), kPackedMarker);
+  return fmt::format(kPackablePredicate, inlineColumn.Quoted(), kPackedMarker);
 }
 
 void Merged::CreateObjects(sqlextpp::Sqlite3 db, ConfigId configId,
                            const Names& names) {
   const std::string counter = IsColumn(db, names.Table, names.Counter)
-                                  ? std::format(", {}", names.Counter.Quoted())
+                                  ? fmt::format(", {}", names.Counter.Quoted())
                                   : std::string{};
-  db.Exec(std::format(kCreateObjectsSql, configId, names.Table.Quoted(),
+  db.Exec(fmt::format(kCreateObjectsSql, configId, names.Table.Quoted(),
                       names.Group.Quoted(), names.Order.Quoted(),
                       names.Inline.Quoted(), kPackedMarker,
                       Dead{db, configId}.Name(), Chunks{db, configId}.Name(),
@@ -242,14 +243,14 @@ void Merged::CreateObjects(sqlextpp::Sqlite3 db, ConfigId configId,
 
 auto Merged::HasObjects(sqlextpp::Sqlite3 db, ConfigId configId,
                         const sqlextpp::Identifier& table) -> bool {
-  auto objects = db.Prepare(std::format(kObjectsSql, configId));
+  auto objects = db.Prepare(fmt::format(kObjectsSql, configId));
   auto found = objects.Open(table);
   return found.Step() && found.Int(0) >= kObjects;
 }
 
 auto Merged::CurrentNames(sqlextpp::Sqlite3 db, ConfigId configId, Names stored)
     -> Names {
-  const auto index = std::format("_smolqlite_{}_names", configId);
+  const auto index = fmt::format("_smolqlite_{}_names", configId);
   auto current = db.Prepare(kCurrentNamesSql);
   auto found = current.Open(index);
   if (!found.Step()) {

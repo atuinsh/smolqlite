@@ -6,6 +6,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let os = env::var("CARGO_CFG_TARGET_OS")?;
     let headers = prepare_headers()?;
     println!("cargo:rerun-if-changed=sqlextpp/src");
+    println!("cargo:rerun-if-changed=third_party/fmt");
     println!("cargo:rerun-if-changed=third_party/yyjson");
 
     let mut build = cc::Build::new();
@@ -46,14 +47,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         .collect::<Result<Vec<_>, _>>()?;
     build.cpp(true);
     if build.try_get_compiler()?.is_like_msvc() {
-        build.std("c++latest").flag("/EHsc");
+        build.std("c++latest").flag("/EHsc").flag("/utf-8");
     } else {
         build.std("c++23");
     }
     build
         .include(headers)
+        .include("third_party/fmt/include")
         .includes(includes)
         .files(sources)
+        .file("third_party/fmt/src/format.cc")
         .compile("smolqlite");
     if static_libcxx {
         println!("cargo:rustc-link-lib=static:-bundle=c++abi");

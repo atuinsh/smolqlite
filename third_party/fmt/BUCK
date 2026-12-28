@@ -1,0 +1,13 @@
+cxx_library(
+  name = "fmt",
+  srcs = ["src/format.cc"],
+  compiler_flags = ["-fvisibility=hidden", "-w"],
+  exported_header_style = "system",
+  exported_headers = {
+    path.removeprefix("include/"): path
+    for path in glob(["include/**/*.h"])
+  },
+  header_namespace = "",
+  preferred_linkage = "static",
+  visibility = ["PUBLIC"],
+)

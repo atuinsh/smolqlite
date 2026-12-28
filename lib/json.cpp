@@ -1,12 +1,12 @@
 #include "json.hpp"
 
+#include <fmt/format.h>
 #include <yyjson.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <format>
 #include <memory>
 #include <new>
 #include <optional>
@@ -24,7 +24,7 @@ namespace smolqlite::json {
 auto Error::Message(std::string_view path, std::string_view message)
     -> std::string {
   return path.empty() ? std::string{message}
-                      : std::format("{}: {}", path, message);
+                      : fmt::format("{}: {}", path, message);
 }
 
 Value::Value(const yyjson_val* value, std::string path)
@@ -131,7 +131,7 @@ auto Object::Path() const noexcept -> const std::string& {
 }
 
 auto Object::Path(std::string_view key) const -> std::string {
-  return path_.empty() ? std::string{key} : std::format("{}.{}", path_, key);
+  return path_.empty() ? std::string{key} : fmt::format("{}.{}", path_, key);
 }
 
 auto Object::Find(std::string_view key) const -> std::optional<Value> {
@@ -166,7 +166,7 @@ Array::Iterator::Iterator(const Array& array) noexcept
       size_(yyjson_arr_size(array.array_)) {}
 
 auto Array::Iterator::operator*() const -> Value {
-  return Value{element_, std::format("{}[{}]", parent_->path_, index_)};
+  return Value{element_, fmt::format("{}[{}]", parent_->path_, index_)};
 }
 
 auto Array::Iterator::operator++() noexcept -> Iterator& {

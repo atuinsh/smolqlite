@@ -1,4 +1,5 @@
 [
   { "include": ["<_abort.h>", "private", "<cstdlib>", "public"] },
+  { "include": ["<fmt/base.h>", "private", "<fmt/format.h>", "public"] },
   { "include": ["<sqlite3.h>", "public", "<sqlite3ext.h>", "public"] }
 ]

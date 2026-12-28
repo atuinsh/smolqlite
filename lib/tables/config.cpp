@@ -55,7 +55,7 @@ constexpr std::string_view kAllSql =
 }  // namespace
 
 NewerFormat::NewerFormat(ConfigId config, std::int64_t format)
-    : sqlextpp::exception::Base(std::format(
+    : sqlextpp::exception::Base(fmt::format(
           "_smolqlite_config id {} has format {}, but this version of "
           "smolqlite only supports formats up to {}; upgrade smolqlite",
           config, format, Config::kFormat)) {}

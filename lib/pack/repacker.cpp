@@ -1,9 +1,10 @@
 #include "repacker.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <ranges>
 #include <string>
 #include <vector>
@@ -38,7 +39,7 @@ void Repacker::Repack(const sqlextpp::AnyValue& group,
   const auto rows = chunk.Rows();
   if (rows.front().Order != orders.First || rows.back().Order != orders.Last) {
     throw CorruptChunk{
-        std::format("chunk {} does not match its order range", id)};
+        fmt::format("chunk {} does not match its order range", id)};
   }
 
   pass_.Retire(group, source);

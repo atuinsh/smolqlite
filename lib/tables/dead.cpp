@@ -1,6 +1,7 @@
 #include "dead.hpp"
 
-#include <format>
+#include <fmt/format.h>
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,19 +33,19 @@ Dead::Dead(sqlextpp::Sqlite3 db, ConfigId configId)
     : db_(db), config_id_(configId) {}
 
 auto Dead::Name() const -> std::string {
-  return std::format("_smolqlite_{}_dead", config_id_);
+  return fmt::format("_smolqlite_{}_dead", config_id_);
 }
 
 auto Dead::Create(sqlextpp::Sqlite3 db, ConfigId configId) -> Dead {
   const Dead table{db, configId};
-  db.Exec(std::format(kCreateSql, table.Name()).c_str());
+  db.Exec(fmt::format(kCreateSql, table.Name()).c_str());
   return table;
 }
 
 auto Dead::Groups() const -> sqlextpp::Select<sqlextpp::AnyValue> {
   return {
       db_,
-      std::format(kGroupsSql, Name()),
+      fmt::format(kGroupsSql, Name()),
       [](const sqlextpp::Cursor& row) -> sqlextpp::AnyValue {
         return row.Any(0).value();
       },
@@ -52,7 +53,7 @@ auto Dead::Groups() const -> sqlextpp::Select<sqlextpp::AnyValue> {
 }
 
 Dead::Writer::Writer(const Dead& table)
-    : forget_(table.db_.Prepare(std::format(kForgetSql, table.Name()))) {}
+    : forget_(table.db_.Prepare(fmt::format(kForgetSql, table.Name()))) {}
 
 void Dead::Writer::Forget(const sqlextpp::AnyValue& group,
                           Chunks::Range orders) {
