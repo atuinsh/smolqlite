@@ -79,6 +79,10 @@ class ColumnPacker {
 
     auto schedule = ScheduleAt(checkpoint);
     if (schedule.Cutoffs.empty()) {
+      // Dead chunks still need a checkpoint for a later pass to reclaim them.
+      if (tables::Chunks{db_, config_id_}.Empty()) {
+        checkpoints_.ForgetIfEmpty(names.Table);
+      }
       return schedule;
     }
 

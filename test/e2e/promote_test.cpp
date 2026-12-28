@@ -225,6 +225,28 @@ TEST_CASE(
   CHECK(sessions.Mismatches() == std::nullopt);
 }
 
+TEST_CASE(
+    "rows that refill a table emptied before its first tier are not idle") {
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+
+  sessions.Pass(kDay.IdleTime() / 2);
+  sessions.Write("DELETE FROM {0}");
+  sessions.Service();
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+
+  sessions.Pass(kDay.IdleTime() / 2);
+  sessions.Service();
+  CHECK(sessions.Tiers() == "NULL");
+
+  sessions.Pass(kDay.IdleTime() / 2);
+  sessions.Service();
+  CHECK(sessions.Tiers() == "'a:0,0 b:0,0'");
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
 TEST_CASE("a group idle past every tier moves straight to the last one") {
   const Sessions sessions{{kFresh, kWeek, kQuarter}};
   sessions.Write(kInsertSessionsSql);
