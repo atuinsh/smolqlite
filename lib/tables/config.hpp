@@ -1,9 +1,10 @@
 #ifndef SMOLQLITE_TABLES_CONFIG_HPP
 #define SMOLQLITE_TABLES_CONFIG_HPP
 
+#include <fmt/format.h>
+
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,9 +43,9 @@ struct std::hash<smolqlite::ConfigId> {
 };
 
 template <>
-struct std::formatter<smolqlite::ConfigId> : std::formatter<std::int64_t> {
+struct fmt::formatter<smolqlite::ConfigId> : fmt::formatter<std::int64_t> {
   constexpr auto format(smolqlite::ConfigId configId, auto& ctx) const {
-    return std::formatter<std::int64_t>::format(configId.Value(), ctx);
+    return fmt::formatter<std::int64_t>::format(configId.Value(), ctx);
   }
 };
 

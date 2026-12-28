@@ -1,12 +1,13 @@
 #include "column.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <functional>
 #include <iterator>
 #include <optional>
@@ -411,7 +412,7 @@ void MergeColumn::operator()(
   const std::string order_column = target.Order.Name.Quoted();
 
   auto non_integer =
-      db.Prepare(std::format(kNonIntegerOrderSql, table_name, order_column));
+      db.Prepare(fmt::format(kNonIntegerOrderSql, table_name, order_column));
   if (auto found = non_integer.Open(); found.Step()) {
     throw UnsupportedTable{target.Table,
                            "{} holds a {} value; order values must be integers",
@@ -428,7 +429,7 @@ void MergeColumn::operator()(
   const ConfigId config_id = *inserted;
 
   const auto before = sqlextpp::DatabaseSchema::FromDb(db);
-  db.Exec(std::format("ALTER TABLE main.{} RENAME COLUMN {} TO {}", table_name,
+  db.Exec(fmt::format("ALTER TABLE main.{} RENAME COLUMN {} TO {}", table_name,
                       merged_column, inline_column)
               .c_str());
   const auto after = sqlextpp::DatabaseSchema::FromDb(db);
@@ -473,13 +474,13 @@ void MergeColumn::operator()(
   const std::string type =
       target.Merged.Type
           .transform([](const std::string& type) -> std::string {
-            return std::format(" {}", sqlextpp::Identifier{type}.Quoted());
+            return fmt::format(" {}", sqlextpp::Identifier{type}.Quoted());
           })
           .value_or("");
   const std::string collation =
       target.Merged.Collation
           .transform([](const std::string& collation) -> std::string {
-            return std::format(" COLLATE {}",
+            return fmt::format(" COLLATE {}",
                                sqlextpp::Identifier{collation}.Quoted());
           })
           .value_or("");
@@ -488,7 +489,7 @@ void MergeColumn::operator()(
   static_cast<void>(tables::Dead::Create(db, config_id));
   static_cast<void>(tables::Checkpoints::Create(db, config_id));
 
-  db.Exec(std::format("ALTER TABLE main.{} ADD COLUMN {}{}{} GENERATED ALWAYS "
+  db.Exec(fmt::format("ALTER TABLE main.{} ADD COLUMN {}{}{} GENERATED ALWAYS "
                       "AS (_smolqlite_read({}, {}, {}, {})) VIRTUAL",
                       table_name, merged_column, type, collation, config_id,
                       inline_column, group_column, order_column)

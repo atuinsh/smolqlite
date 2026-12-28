@@ -1,10 +1,11 @@
 #include "promoter.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <functional>
 #include <ranges>
 #include <span>
@@ -41,7 +42,7 @@ void ValidateRanges(std::span<const tables::Chunks::Source> sources) {
   };
   if (const auto overlap = std::ranges::adjacent_find(orders, overlaps);
       overlap != orders.end()) {
-    throw CorruptChunk{std::format("a group's chunk ranges overlap at order {}",
+    throw CorruptChunk{fmt::format("a group's chunk ranges overlap at order {}",
                                    overlap[1].First)};
   }
 }

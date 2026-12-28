@@ -1,10 +1,11 @@
 #include "chunk.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <functional>
 #include <numeric>
 #include <optional>
@@ -50,7 +51,7 @@ constexpr std::array kTextEncodings = {
                                  return next != encoding;
                                });
       other != encodings.end()) {
-    throw UnencodableChunk{std::format("it mixes text encodings {} and {}",
+    throw UnencodableChunk{fmt::format("it mixes text encodings {} and {}",
                                        std::to_underlying(encoding),
                                        std::to_underlying(*other))};
   }
@@ -127,14 +128,14 @@ Chunk::Chunk(ByteBuffer decoded, const Header& header)
       unordered != entries_.end()) {
     const auto index = static_cast<std::size_t>(unordered - entries_.begin());
     throw CorruptChunk{
-        std::format("entry {} has order {}, not above entry {}'s {}", index + 1,
+        fmt::format("entry {} has order {}, not above entry {}'s {}", index + 1,
                     std::next(unordered)->Order(), index, unordered->Order())};
   }
 }
 
 Chunk::Header::Header(std::span<const std::byte> decoded) {
   if (decoded.size() < kBytes) {
-    throw CorruptChunk{std::format(
+    throw CorruptChunk{fmt::format(
         "it decodes to {} bytes, too few for its header", decoded.size())};
   }
 
@@ -146,7 +147,7 @@ Chunk::Header::Header(std::span<const std::byte> decoded) {
   const std::uint8_t encoding = layout.Get<Encoding>();
   if (encoding >= kTextEncodings.size()) {
     throw CorruptChunk{
-        std::format("its header has text encoding {}, which format {} does "
+        fmt::format("its header has text encoding {}, which format {} does "
                     "not know",
                     encoding, kFormat)};
   }
@@ -158,7 +159,7 @@ Chunk::Header::Header(std::span<const std::byte> decoded) {
 
   const std::size_t capacity = (decoded.size() - kBytes) / Entry::kBytes;
   if (count > capacity) {
-    throw CorruptChunk{std::format(
+    throw CorruptChunk{fmt::format(
         "it claims {} rows, but has room for {} entries", count, capacity)};
   }
 
@@ -181,21 +182,21 @@ Chunk::Entry::Entry(std::span<const std::byte, kBytes> record,
 
   const auto flags = layout.Get<LengthAndFlags>();
   if (flags.Get<Reserved>() != 0) {
-    throw CorruptChunk{std::format("entry {} sets reserved bits", index)};
+    throw CorruptChunk{fmt::format("entry {} sets reserved bits", index)};
   }
 
   const sqlextpp::StorageClass type = flags.Get<Type>();
   if (type != sqlextpp::StorageClass::kText &&
       type != sqlextpp::StorageClass::kBlob) {
     throw CorruptChunk{
-        std::format("entry {} has type {}, which format {} does not pack",
+        fmt::format("entry {} has type {}, which format {} does not pack",
                     index, std::to_underlying(type), Chunk::kFormat)};
   }
 
   const std::uint32_t offset = layout.Get<Offset>();
   const std::uint32_t length = flags.Get<Length>();
   if (std::uint64_t{offset} + length > rows.size()) {
-    throw CorruptChunk{std::format(
+    throw CorruptChunk{fmt::format(
         "entry {} ends past the chunk's {} bytes of rows", index, rows.size())};
   }
 
@@ -219,7 +220,7 @@ auto Chunk::Frame(std::span<const std::byte> stored)
   if (const auto format = std::to_integer<std::uint8_t>(stored.front());
       format != kFormat) {
     throw CorruptChunk{
-        std::format("its format is {}, not {}", format, kFormat)};
+        fmt::format("its format is {}, not {}", format, kFormat)};
   }
 
   return stored.subspan(1);
@@ -241,7 +242,7 @@ auto Chunk::Decoded(std::span<const OrderedRow> rows) -> ByteBuffer {
       unordered != rows.end()) {
     const auto index = static_cast<std::size_t>(unordered - rows.begin());
     throw UnencodableChunk{
-        std::format("row {} has order {}, not above row {}'s {}", index + 1,
+        fmt::format("row {} has order {}, not above row {}'s {}", index + 1,
                     std::next(unordered)->Order, index, unordered->Order)};
   }
 
@@ -254,7 +255,7 @@ auto Chunk::Decoded(std::span<const OrderedRow> rows) -> ByteBuffer {
                             }));
   if (size > kMaxDecodedBytes) {
     throw UnencodableChunk{
-        std::format("it decodes to {} bytes, over the {} byte limit", size,
+        fmt::format("it decodes to {} bytes, over the {} byte limit", size,
                     kMaxDecodedBytes)};
   }
 

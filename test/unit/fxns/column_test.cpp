@@ -1,9 +1,9 @@
+#include <fmt/format.h>
 #include <catch2/catch_amalgamated.hpp>
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -22,7 +22,7 @@ using sqlextpp::Identifier;
 template <>
 struct Catch::StringMaker<Tier> {
   static auto convert(const Tier& tier) -> std::string {
-    return std::format("{{idle_time_ms: {}, chunk_size_bytes: {}, level: {}}}",
+    return fmt::format("{{idle_time_ms: {}, chunk_size_bytes: {}, level: {}}}",
                        tier.IdleTime().count(), tier.ChunkSizeBytes(),
                        tier.Level());
   }
@@ -31,7 +31,7 @@ struct Catch::StringMaker<Tier> {
 template <>
 struct Catch::StringMaker<Options> {
   static auto convert(const Options& options) -> std::string {
-    return std::format(
+    return fmt::format(
         "{{group: {:?}, order: {:?}, counter: {:?}, tiers: {}, "
         "cache_size_bytes: {}}}",
         options.Group, options.Order, options.Counter,
@@ -44,12 +44,12 @@ namespace {
 constexpr std::size_t kUniformChunkSizeBytes = 4096;
 
 auto WithTiers(std::string_view tiers) -> std::string {
-  return std::format(R"({{"group":"g","order":"o","tiers":[{}]}})", tiers);
+  return fmt::format(R"({{"group":"g","order":"o","tiers":[{}]}})", tiers);
 }
 
 auto UniformTiersJson(std::int64_t count) -> std::string {
   const auto tier = [](std::int64_t idle) -> std::string {
-    return std::format(
+    return fmt::format(
         R"({{"idle_time_ms":{},"chunk_size_bytes":{},"level":1}})", idle,
         kUniformChunkSizeBytes);
   };
@@ -176,7 +176,7 @@ TEST_CASE("FromJson rejects invalid options, naming the offending field") {
   CAPTURE(json);
   REQUIRE_THROWS_MATCHES(
       Options::FromJson(json), sqlextpp::exception::InvalidFunctionArgument,
-      Catch::Matchers::Message(std::format(
+      Catch::Matchers::Message(fmt::format(
           "invalid value for smolqlite_column(options_json): {}", message)));
 }
 

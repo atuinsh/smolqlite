@@ -1,10 +1,10 @@
 #include "zstd.hpp"
 
+#include <fmt/format.h>
 #include <zstd.h>
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <new>
 #include <optional>
 #include <span>
@@ -110,7 +110,7 @@ auto ZstdDecodeContext::DecodeFrame(std::span<const std::byte> src,
 
   if (!HasDictionary(dictionaryId.value())) {
     throw ZstdError{
-        std::format("missing zstd dictionary {}", dictionaryId.value())};
+        fmt::format("missing zstd dictionary {}", dictionaryId.value())};
   }
 
   return dst.first(
