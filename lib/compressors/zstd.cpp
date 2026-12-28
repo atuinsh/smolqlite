@@ -1,10 +1,10 @@
 #include "zstd.hpp"
 
+#include <fmt/format.h>
 #include <zstd.h>
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <new>
 #include <optional>
 #include <span>
@@ -59,12 +59,6 @@ void ZstdCompressor::Free::operator()(ZSTD_CCtx* ctx) const noexcept {
 
 namespace detail {
 
-ZstdDecodeContext::ZstdDecodeContext() : dctx_(ZSTD_createDCtx()) {
-  if (!dctx_) {
-    throw std::bad_alloc{};
-  }
-}
-
 auto ZstdDecodeContext::RequiredDictionary(std::span<const std::byte> src)
     -> std::optional<DictionaryId> {
   return DictionaryId::Of(ZSTD_getDictID_fromFrame(src.data(), src.size()));
@@ -102,6 +96,13 @@ auto ZstdDecodeContext::DecodeFrame(std::span<const std::byte> src,
                                     std::span<std::byte> dst,
                                     std::optional<DictionaryId> dictionaryId)
     -> std::span<std::byte> {
+  if (!dctx_) {
+    dctx_.reset(ZSTD_createDCtx());
+    if (!dctx_) {
+      throw std::bad_alloc{};
+    }
+  }
+
   if (!dictionaryId) {
     return dst.first(Check(ZSTD_decompressDCtx(
         dctx_.get(), dst.data(), dst.size(), src.data(), src.size())));
@@ -109,7 +110,7 @@ auto ZstdDecodeContext::DecodeFrame(std::span<const std::byte> src,
 
   if (!HasDictionary(dictionaryId.value())) {
     throw ZstdError{
-        std::format("missing zstd dictionary {}", dictionaryId.value())};
+        fmt::format("missing zstd dictionary {}", dictionaryId.value())};
   }
 
   return dst.first(

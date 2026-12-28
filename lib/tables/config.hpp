@@ -1,14 +1,16 @@
 #ifndef SMOLQLITE_TABLES_CONFIG_HPP
 #define SMOLQLITE_TABLES_CONFIG_HPP
 
+#include <fmt/format.h>
+
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "sqlextpp/exception.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
@@ -41,16 +43,22 @@ struct std::hash<smolqlite::ConfigId> {
 };
 
 template <>
-struct std::formatter<smolqlite::ConfigId> : std::formatter<std::int64_t> {
+struct fmt::formatter<smolqlite::ConfigId> : fmt::formatter<std::int64_t> {
   constexpr auto format(smolqlite::ConfigId configId, auto& ctx) const {
-    return std::formatter<std::int64_t>::format(configId.Value(), ctx);
+    return fmt::formatter<std::int64_t>::format(configId.Value(), ctx);
   }
 };
 
 namespace smolqlite::tables {
 
+struct NewerFormat final : public sqlextpp::exception::Base {
+  [[nodiscard]] NewerFormat(ConfigId config, std::int64_t format);
+};
+
 class Config {
  public:
+  static constexpr std::int64_t kFormat = 1;
+
   struct Entry {
     ConfigId Id;
     sqlextpp::Identifier Table;
@@ -64,6 +72,10 @@ class Config {
   [[nodiscard]] static auto Create(sqlextpp::Sqlite3 db) -> Config;
 
   [[nodiscard]] auto Exists() const -> bool;
+
+  void RequireKnownFormat(ConfigId configId) const;
+
+  void RequireKnownFormats() const;
 
   [[nodiscard]] auto Find(std::string_view table, std::string_view column) const
       -> std::optional<ConfigId>;

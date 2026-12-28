@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <ranges>
 #include <span>
 #include <string_view>
 
@@ -22,8 +23,9 @@ constexpr std::array kUtf16beBom = {std::byte{0xFE}, std::byte{0xFF}};
 
 [[nodiscard]] auto StartsWithBom(std::span<const std::byte> bytes) noexcept
     -> bool {
-  return std::ranges::starts_with(bytes, kUtf16leBom) ||
-         std::ranges::starts_with(bytes, kUtf16beBom);
+  const auto prefix = bytes | std::views::take(kUtf16leBom.size());
+  return std::ranges::equal(prefix, kUtf16leBom) ||
+         std::ranges::equal(prefix, kUtf16beBom);
 }
 
 }  // namespace

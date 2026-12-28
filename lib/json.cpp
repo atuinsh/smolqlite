@@ -1,12 +1,12 @@
 #include "json.hpp"
 
+#include <fmt/format.h>
 #include <yyjson.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <format>
 #include <memory>
 #include <new>
 #include <optional>
@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/ranges.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 
 namespace smolqlite::json {
@@ -23,7 +24,7 @@ namespace smolqlite::json {
 auto Error::Message(std::string_view path, std::string_view message)
     -> std::string {
   return path.empty() ? std::string{message}
-                      : std::format("{}: {}", path, message);
+                      : fmt::format("{}: {}", path, message);
 }
 
 Value::Value(const yyjson_val* value, std::string path)
@@ -114,7 +115,7 @@ Object::Object(const yyjson_val* value, std::string path)
 
 void Object::RequireKeys(std::span<const std::string_view> known) const {
   const auto is_known = [known](std::string_view key) -> bool {
-    return std::ranges::contains(known, key);
+    return sqlextpp::Contains(known, key);
   };
 
   const auto unknown = std::ranges::find_if_not(*this, is_known, &Member::Key);
@@ -122,7 +123,7 @@ void Object::RequireKeys(std::span<const std::string_view> known) const {
     return;
   }
 
-  throw Error{path_, "unknown key {:?}", (*unknown).Key};
+  throw Error{path_, "unknown key \"{}\"", (*unknown).Key};
 }
 
 auto Object::Path() const noexcept -> const std::string& {
@@ -130,7 +131,7 @@ auto Object::Path() const noexcept -> const std::string& {
 }
 
 auto Object::Path(std::string_view key) const -> std::string {
-  return path_.empty() ? std::string{key} : std::format("{}.{}", path_, key);
+  return path_.empty() ? std::string{key} : fmt::format("{}.{}", path_, key);
 }
 
 auto Object::Find(std::string_view key) const -> std::optional<Value> {
@@ -141,7 +142,7 @@ auto Object::Find(std::string_view key) const -> std::optional<Value> {
     }
 
     if (found) {
-      throw Error{path_, "duplicate key {:?}", key};
+      throw Error{path_, "duplicate key \"{}\"", key};
     }
 
     found = member.Val;
@@ -153,7 +154,7 @@ auto Object::Find(std::string_view key) const -> std::optional<Value> {
 auto Object::Require(std::string_view key) const -> Value {
   std::optional<Value> value = Find(key);
   if (!value) {
-    throw Error{path_, "missing key {:?}", key};
+    throw Error{path_, "missing key \"{}\"", key};
   }
 
   return *std::move(value);
@@ -165,7 +166,7 @@ Array::Iterator::Iterator(const Array& array) noexcept
       size_(yyjson_arr_size(array.array_)) {}
 
 auto Array::Iterator::operator*() const -> Value {
-  return Value{element_, std::format("{}[{}]", parent_->path_, index_)};
+  return Value{element_, fmt::format("{}[{}]", parent_->path_, index_)};
 }
 
 auto Array::Iterator::operator++() noexcept -> Iterator& {

@@ -1,10 +1,11 @@
 #include "promoter.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <functional>
 #include <ranges>
 #include <span>
@@ -41,7 +42,7 @@ void ValidateRanges(std::span<const tables::Chunks::Source> sources) {
   };
   if (const auto overlap = std::ranges::adjacent_find(orders, overlaps);
       overlap != orders.end()) {
-    throw CorruptChunk{std::format("a group's chunk ranges overlap at order {}",
+    throw CorruptChunk{fmt::format("a group's chunk ranges overlap at order {}",
                                    overlap[1].First)};
   }
 }
@@ -51,7 +52,9 @@ void ValidateRanges(std::span<const tables::Chunks::Source> sources) {
 auto Promoter::PromoteIdleGroups(const tables::Checkpoints::Checkpoint& cutoff)
     -> bool {
   // An equality on tier lets SQLite seek by idle_since_ms in each tier.
-  const auto promote = std::bind_front(&Promoter::PromoteGroup, this);
+  const auto promote = [this](const sqlextpp::AnyValue& group) -> bool {
+    return PromoteGroup(group);
+  };
   const auto sources = std::views::iota(std::int64_t{0}, target_.Value);
   return std::ranges::all_of(sources, [&](std::int64_t source) -> bool {
     return std::ranges::all_of(
@@ -60,7 +63,7 @@ auto Promoter::PromoteIdleGroups(const tables::Checkpoints::Checkpoint& cutoff)
 }
 
 auto Promoter::PromoteGroup(const sqlextpp::AnyValue& group) -> bool {
-  const auto sources = pass_.Chunks.Sources(group);
+  const auto sources = pass_.ChunkRewriteQueries().Sources(group);
   ValidateRanges(sources);
 
   auto pending = repacker_.NewChunk();

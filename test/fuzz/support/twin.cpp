@@ -3118,13 +3118,17 @@ auto Twin::CheckInternals(const Connection& db) const -> bool {
       Violation("chunks of one group never overlap", Literal(*overlap));
     }
 
+    // Writing x'' over a packed x'' leaves the key dead under a row that reads
+    // x'' from its chunk. Reclaiming keeps every row marked packed, so that
+    // row still reads x''.
     const auto resurrectable = Meta(
         db,
         std::format("SELECT dead.grp, dead.ord FROM {0} JOIN {1} AS dead "
                     "ON dead.grp = {0}.{2} AND dead.ord = {0}.{3} WHERE "
-                    "{0}.{4} IS x'' LIMIT 1",
+                    "{0}.{4} IS x'' AND {0}.{5} IS NOT x'' LIMIT 1",
                     "main." + Quote(schema_.Table), dead, Quote(schema_.Group),
-                    Quote(schema_.Order), Quote(inline_names_.at(body))));
+                    Quote(schema_.Order), Quote(inline_names_.at(body)),
+                    Quote(schema_.Bodies.at(body).Name)));
     if (!resurrectable) {
       return false;
     }

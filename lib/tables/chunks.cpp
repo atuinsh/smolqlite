@@ -1,10 +1,11 @@
 #include "chunks.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -19,6 +20,7 @@
 #include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/exception.hpp"
+#include "sqlextpp/ranges.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
@@ -121,13 +123,13 @@ Chunks::Chunks(sqlextpp::Sqlite3 db, ConfigId configId)
     : db_(db), config_id_(configId) {}
 
 auto Chunks::Name() const -> std::string {
-  return std::format("_smolqlite_{}_chunks", config_id_);
+  return fmt::format("_smolqlite_{}_chunks", config_id_);
 }
 
 auto Chunks::Create(sqlextpp::Sqlite3 db, ConfigId configId) -> Chunks {
   const Chunks table{db, configId};
-  db.Exec(std::format(kCreateSql, table.Name()).c_str());
-  db.Exec(std::format(kTierIndexSql, table.Name()).c_str());
+  db.Exec(fmt::format(kCreateSql, table.Name()).c_str());
+  db.Exec(fmt::format(kTierIndexSql, table.Name()).c_str());
   return table;
 }
 
@@ -138,7 +140,7 @@ auto Chunks::Exists() const -> bool {
 }
 
 auto Chunks::Empty() const -> bool {
-  return !db_.Prepare(std::format(kAnySql, Name())).Open().Step();
+  return !db_.Prepare(fmt::format(kAnySql, Name())).Open().Step();
 }
 
 void Chunks::EnsureTiering(const Checkpoints::Checkpoint& first) {
@@ -150,22 +152,22 @@ void Chunks::EnsureTiering(const Checkpoints::Checkpoint& first) {
   // Pre-tiering chunks were packed by this checkpoint at the latest. A
   // constant default gives them that age without rewriting their blobs.
   db_.Exec(
-      std::format(kAddIdleSinceSql, name, first.Time.time_since_epoch().count())
+      fmt::format(kAddIdleSinceSql, name, first.Time.time_since_epoch().count())
           .c_str());
-  db_.Exec(std::format(kTierIndexSql, name).c_str());
+  db_.Exec(fmt::format(kTierIndexSql, name).c_str());
 }
 
 auto Chunks::Data(std::int64_t chunkId) const
     -> sqlextpp::Select<std::span<const std::byte>> {
-  return {db_, std::format(kDataSql, Name()), DataBlob, chunkId};
+  return {db_, fmt::format(kDataSql, Name()), DataBlob, chunkId};
 }
 
 auto Chunks::Newest() const -> sqlextpp::Select<std::span<const std::byte>> {
-  return {db_, std::format(kNewestSql, Name()), DataBlob};
+  return {db_, fmt::format(kNewestSql, Name()), DataBlob};
 }
 
 auto Chunks::StoredBytesUpTo(std::size_t limit) const -> std::size_t {
-  auto stored = db_.Prepare(std::format(kStoredBytesSql, Name()));
+  auto stored = db_.Prepare(fmt::format(kStoredBytesSql, Name()));
   std::size_t total = 0;
 
   const auto count = [&](const sqlextpp::Cursor& row) -> bool {
@@ -183,13 +185,17 @@ auto Chunks::Decoder() const -> ZstdDecoder<Dictionaries> {
 
 auto Chunks::Decode(std::int64_t chunkId,
                     ZstdDecoder<Dictionaries>& decoder) const -> Chunk {
-  auto stored = Data(chunkId);
-  const auto data = stored.begin();
-  if (data == stored.end()) {
+  auto data = db_.Prepare(fmt::format(kDataSql, Name()));
+  return Decode(chunkId, data.Open(chunkId), decoder);
+}
+
+auto Chunks::Decode(std::int64_t chunkId, sqlextpp::Cursor stored,
+                    ZstdDecoder<Dictionaries>& decoder) const -> Chunk {
+  if (!stored.Step()) {
     throw MissingChunk{config_id_, chunkId};
   }
 
-  return Decode(chunkId, *data, decoder);
+  return Decode(chunkId, DataBlob(stored), decoder);
 }
 
 auto Chunks::Decode(std::int64_t chunkId, std::span<const std::byte> stored,
@@ -205,37 +211,30 @@ auto Chunks::Decode(std::int64_t chunkId, std::span<const std::byte> stored,
 
 auto Chunks::Extents(const sqlextpp::AnyValue& group) const
     -> std::vector<Extent> {
-  auto extents = db_.Prepare(std::format(kExtentsSql, Name()));
+  auto extents = db_.Prepare(fmt::format(kExtentsSql, Name()));
   return extents.Open(group) |
          std::views::transform([](const sqlextpp::Cursor& row) -> Extent {
            return {.Id = row.Int(0), .Orders = Orders(row)};
          }) |
-         std::ranges::to<std::vector>();
-}
-
-auto Chunks::Sources(const sqlextpp::AnyValue& group) const
-    -> std::vector<Source> {
-  auto sources = db_.Prepare(std::format(kSourcesSql, Name()));
-  return sources.Open(group) | std::views::transform(ToSource) |
-         std::ranges::to<std::vector>();
+         sqlextpp::ToVector{};
 }
 
 auto Chunks::DeadSources(const sqlextpp::AnyValue& group) const
     -> std::vector<Source> {
   const Dead dead{db_, config_id_};
-  auto sources = db_.Prepare(std::format(kDeadSourcesSql, Name(), dead.Name()));
+  auto sources = db_.Prepare(fmt::format(kDeadSourcesSql, Name(), dead.Name()));
   return sources.Open(group) | std::views::transform(ToSource) |
-         std::ranges::to<std::vector>();
+         sqlextpp::ToVector{};
 }
 
 Chunks::Writer::Writer(const Chunks& table)
-    : ranges_(table.db_.Prepare(std::format(kExtentsSql, table.Name()))),
-      insert_(table.db_.Prepare(std::format(kInsertSql, table.Name()))) {}
+    : ranges_(table.db_.Prepare(fmt::format(kExtentsSql, table.Name()))),
+      insert_(table.db_.Prepare(fmt::format(kInsertSql, table.Name()))) {}
 
 auto Chunks::Writer::Ranges(const sqlextpp::AnyValue& group)
     -> std::vector<Range> {
   return ranges_.Open(group) | std::views::transform(Orders) |
-         std::ranges::to<std::vector>();
+         sqlextpp::ToVector{};
 }
 
 auto Chunks::Writer::Insert(const Entry& entry) -> std::int64_t {
@@ -250,9 +249,25 @@ auto Chunks::Writer::Insert(const Entry& entry) -> std::int64_t {
   return inserted.Int(0);
 }
 
-void Chunks::Delete(std::int64_t chunkId) {
-  auto remove = db_.Prepare(std::format(kDeleteSql, Name()));
-  remove.Open(chunkId).Exec();
+Chunks::Rewriter::Rewriter(const Chunks& table)
+    : table_(table),
+      sources_(table.db_.Prepare(fmt::format(kSourcesSql, table.Name()))),
+      data_(table.db_.Prepare(fmt::format(kDataSql, table.Name()))),
+      delete_(table.db_.Prepare(fmt::format(kDeleteSql, table.Name()))) {}
+
+auto Chunks::Rewriter::Sources(const sqlextpp::AnyValue& group)
+    -> std::vector<Source> {
+  return sources_.Open(group) | std::views::transform(ToSource) |
+         sqlextpp::ToVector{};
+}
+
+auto Chunks::Rewriter::Decode(std::int64_t chunkId,
+                              ZstdDecoder<Dictionaries>& decoder) -> Chunk {
+  return table_.Decode(chunkId, data_.Open(chunkId), decoder);
+}
+
+void Chunks::Rewriter::Delete(std::int64_t chunkId) {
+  delete_.Open(chunkId).Exec();
 }
 
 }  // namespace smolqlite::tables

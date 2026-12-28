@@ -1,22 +1,20 @@
 #include "repacker.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <cstddef>
-#include <format>
-#include <functional>
+#include <cstdint>
 #include <ranges>
 #include <string>
-#include <tuple>
 #include <vector>
 
 #include "chunk_builder.hpp"
 #include "column_pass.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/tables/chunks.hpp"
-#include "smolqlite/tables/merged.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
-#include "sqlextpp/sql3/select.hpp"
 
 namespace smolqlite::pack {
 
@@ -30,18 +28,18 @@ void Repacker::Repack(const sqlextpp::AnyValue& group,
                       ChunkBuilder& pending) {
   const auto& [id, orders] = source.Chunk;
 
-  auto packed = pass_.Merged.PackedOrders(group, orders);
+  auto packed = pass_.MergedRewriteQueries().PackedOrders(group, orders);
   auto live = packed.begin();
   if (live == packed.end()) {
     pass_.Retire(group, source);
     return;
   }
 
-  const auto chunk = pass_.Chunks.Decode(id, decoder_);
+  const auto chunk = pass_.ChunkRewriteQueries().Decode(id, decoder_);
   const auto rows = chunk.Rows();
   if (rows.front().Order != orders.First || rows.back().Order != orders.Last) {
     throw CorruptChunk{
-        std::format("chunk {} does not match its order range", id)};
+        fmt::format("chunk {} does not match its order range", id)};
   }
 
   pass_.Retire(group, source);
@@ -49,7 +47,7 @@ void Repacker::Repack(const sqlextpp::AnyValue& group,
   std::ranges::for_each(rows, [&](const Chunk::OrderedRow& row) -> void {
     live = std::ranges::find_if(
         live, packed.end(),
-        std::bind_back(std::ranges::greater_equal{}, row.Order));
+        [&row](std::int64_t order) -> bool { return order >= row.Order; });
     if (live == packed.end() || *live != row.Order) {
       return;
     }
