@@ -9,10 +9,12 @@
 #include <ratio>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "smolqlite/tier.hpp"
+#include "sqlextpp/sql3/identifier.hpp"
 #include "sqlutils/db.hpp"
 
 namespace {
@@ -41,6 +43,12 @@ WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
 INSERT INTO {0} (grp, ord, {1})
 SELECT grp, i, format('message %d of session %s: %s', i, grp,
                       hex(zeroblob(40 + i % 7)))
+  FROM n, (SELECT 'a' AS grp UNION ALL SELECT 'b'))";
+
+constexpr std::string_view kInsertNewestSql = R"(
+WITH RECURSIVE n(i) AS (SELECT 21 UNION ALL SELECT i + 1 FROM n WHERE i < 40)
+INSERT INTO {0} (grp, ord, {1})
+SELECT grp, i, format('message %d of session %s', i, grp)
   FROM n, (SELECT 'a' AS grp UNION ALL SELECT 'b'))";
 
 class Sessions final {
@@ -173,6 +181,188 @@ TEST_CASE("promotion goes ahead once the newest rows are deleted") {
   sessions.Service();
   CHECK(sessions.Tiers() == "'a:1 b:1'");
   CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE("rows that reuse the counter of deleted rows are not idle") {
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime());
+  sessions.Service();
+  REQUIRE(sessions.Tiers() == "'a:1 b:1'");
+
+  // With the rowid as the counter, new rows take the rowids that the deleted
+  // rows had, all below the counter of the week-old checkpoint.
+  sessions.Write("DELETE FROM {0}");
+  sessions.Service();
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  CHECK(sessions.Tiers() == "NULL");
+  CHECK(sessions.Int("SELECT count(*) FROM merged WHERE body_inline IS x''") ==
+        0);
+  CHECK(sessions.Mismatches() == std::nullopt);
+
+  sessions.Pass(kDay.IdleTime());
+  sessions.Service();
+  CHECK(sessions.Tiers() == "'a:0,0 b:0,0'");
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE(
+    "rows that reuse the counter of the newest deleted rows are not idle") {
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime());
+  sessions.Service();
+  REQUIRE(sessions.Tiers() == "'a:1 b:1'");
+
+  sessions.Write("DELETE FROM {0} WHERE ord > 20");
+  sessions.Service();
+  sessions.Write(kInsertNewestSql);
+  sessions.Service();
+  CHECK(sessions.Int(
+            "SELECT count(*) FROM merged WHERE ord > 20 AND body_inline IS "
+            "x''") == 0);
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE(
+    "rows that refill a table emptied before its first tier are not idle") {
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+
+  sessions.Pass(kDay.IdleTime() / 2);
+  sessions.Write("DELETE FROM {0}");
+  sessions.Service();
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+
+  sessions.Pass(kDay.IdleTime() / 2);
+  sessions.Service();
+  CHECK(sessions.Tiers() == "NULL");
+
+  sessions.Pass(kDay.IdleTime() / 2);
+  sessions.Service();
+  CHECK(sessions.Tiers() == "'a:0,0 b:0,0'");
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE(
+    "an emptied table's chunks are reclaimed after the clock was set back") {
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  sessions.Pass(kDay.IdleTime());
+  sessions.Service();
+  REQUIRE(sessions.Tiers() == "'a:0,0 b:0,0'");
+
+  sessions.Write("DELETE FROM {0}");
+  sessions.Pass(-kWeek.IdleTime());
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime());
+  sessions.Service();
+  CHECK(sessions.Tiers() == "NULL");
+}
+
+TEST_CASE("rows that replace deleted rows between two passes are not idle") {
+  const auto [remove,
+              insert] = GENERATE(table<std::string_view, std::string_view>({
+      {"DELETE FROM {0}", kInsertSessionsSql},
+      {"DELETE FROM {0} WHERE grp = 'b'; DELETE FROM {0}", kInsertSessionsSql},
+      {"DELETE FROM {0} WHERE ord > 20", kInsertNewestSql},
+  }));
+  CAPTURE(remove);
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime());
+  sessions.Service();
+  REQUIRE(sessions.Tiers() == "'a:1 b:1'");
+
+  sessions.Write(remove);
+  const auto kept = sessions.Int("SELECT count(*) FROM merged");
+  sessions.Write(insert);
+  sessions.Service();
+  CHECK(sessions.Int("SELECT count(*) FROM merged WHERE body_inline IS x''") ==
+        kept);
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE(
+    "a row that takes the rowid an older checkpoint points at is not idle") {
+  const Sessions sessions{{kDay, kWeek}};
+  const auto insert = [&](std::string_view group) -> void {
+    sessions.Write(std::format(
+        "INSERT INTO {{0}} (grp, ord, {{1}}) VALUES ('{}', 1, 'one row')",
+        group));
+  };
+  insert("a");
+  insert("b");
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime());
+  insert("c");
+  sessions.Service();
+
+  sessions.Write("DELETE FROM {0} WHERE grp IN ('b', 'c')");
+  insert("d");
+  sessions.Service();
+  CHECK(sessions.Int("SELECT count(*) FROM merged "
+                     "WHERE grp = 'd' AND body_inline IS x''") == 0);
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE("a row that replaces the newest one in place is not idle") {
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime());
+
+  sessions.Write(
+      "INSERT OR REPLACE INTO {0} (rowid, grp, ord, {1}) "
+      "SELECT max(rowid), 'c', 1, 'fresh' FROM {0}");
+  sessions.Service();
+  CHECK(sessions.Int("SELECT count(*) FROM merged "
+                     "WHERE grp = 'c' AND body_inline IS x''") == 0);
+  CHECK(sessions.Int("SELECT count(*) FROM merged "
+                     "WHERE grp = 'a' AND body_inline IS x''") > 0);
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE("rows that reuse the key that is the counter are not idle") {
+  const smolqlite::sqlutils::Db db;
+  db.Exec(
+      "CREATE TABLE t (grp NOT NULL, seq INTEGER PRIMARY KEY, body);"
+      "CREATE INDEX by_grp ON t (grp, seq)");
+  db.Merge("t", {
+                    .Group = sqlextpp::Identifier{"grp"},
+                    .Order = sqlextpp::Identifier{"seq"},
+                    .Counter = sqlextpp::Identifier{"seq"},
+                    .Tiers = {kWeek},
+                });
+  db.Exec("INSERT INTO t (grp, body_inline) VALUES ('a', 'old'), ('a', 'old')");
+  db.Service();
+  db.Exec("UPDATE _smolqlite_1_checkpoints SET time_ms = 0");
+
+  db.Exec(
+      "DELETE FROM t;"
+      "INSERT INTO t (grp, body_inline) VALUES ('b', 'new')");
+  db.Service();
+  CHECK(db.Eval("(SELECT body_inline FROM t)") == "'new'");
+}
+
+TEST_CASE("a table renamed with legacy_alter_table still takes writes") {
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+
+  sessions.Exec(
+      "PRAGMA legacy_alter_table = ON;"
+      "ALTER TABLE merged RENAME TO renamed;"
+      "DELETE FROM renamed;"
+      "INSERT INTO renamed (grp, ord, body_inline) VALUES ('a', 1, 'again');");
+  CHECK(sessions.Int("SELECT count(*) FROM renamed") == 1);
 }
 
 TEST_CASE("a group idle past every tier moves straight to the last one") {
