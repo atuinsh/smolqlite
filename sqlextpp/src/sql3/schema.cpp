@@ -1,12 +1,12 @@
 #include "sqlextpp/sql3/schema.hpp"
 
+#include <fmt/format.h>
 #include <sqlite3ext.h>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -319,7 +319,7 @@ auto DatabaseSchema::FromDb(const Sqlite3& db) -> DatabaseSchema {
     };
 
     auto objects =
-        db.Prepare(std::format(kObjectsSql, Identifier{schema}.Quoted()));
+        db.Prepare(fmt::format(kObjectsSql, Identifier{schema}.Quoted()));
     return objects.Open() | std::views::transform(read_object) | ToVector{};
   };
 

@@ -1,8 +1,9 @@
 #include "checkpoints.hpp"
 
+#include <fmt/format.h>
+
 #include <chrono>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -56,38 +57,38 @@ Checkpoints::Checkpoints(sqlextpp::Sqlite3 db, ConfigId configId)
 auto Checkpoints::Create(sqlextpp::Sqlite3 db, ConfigId configId)
     -> Checkpoints {
   const Checkpoints table{db, configId};
-  db.Exec(std::format(kCreateSql, table.Name()).c_str());
+  db.Exec(fmt::format(kCreateSql, table.Name()).c_str());
   return table;
 }
 
 auto Checkpoints::Name() const -> std::string {
-  return std::format("_smolqlite_{}_checkpoints", config_id_);
+  return fmt::format("_smolqlite_{}_checkpoints", config_id_);
 }
 
 void Checkpoints::RecordAt(std::chrono::milliseconds sinceEpoch,
                            const sqlextpp::Identifier& table,
                            const sqlextpp::Identifier& counter) {
   auto record = db_.Prepare(
-      std::format(kRecordSql, Name(), table.Quoted(), counter.Quoted()));
+      fmt::format(kRecordSql, Name(), table.Quoted(), counter.Quoted()));
   record.Open(static_cast<std::int64_t>(sinceEpoch.count())).Exec();
 }
 
 void Checkpoints::Clamp(const sqlextpp::Identifier& table,
                         const sqlextpp::Identifier& counter) {
   auto clamp = db_.Prepare(
-      std::format(kClampSql, Name(), table.Quoted(), counter.Quoted()));
+      fmt::format(kClampSql, Name(), table.Quoted(), counter.Quoted()));
   clamp.Open().Exec();
 }
 
 void Checkpoints::ForgetIfEmpty(const sqlextpp::Identifier& table) {
   auto forget =
-      db_.Prepare(std::format(kForgetIfEmptySql, Name(), table.Quoted()));
+      db_.Prepare(fmt::format(kForgetIfEmptySql, Name(), table.Quoted()));
   forget.Open().Exec();
 }
 
 auto Checkpoints::Newest(std::chrono::milliseconds sinceEpoch) const
     -> std::optional<Checkpoint> {
-  auto newest = db_.Prepare(std::format(kNewestSql, Name()));
+  auto newest = db_.Prepare(fmt::format(kNewestSql, Name()));
   auto found = newest.Open(static_cast<std::int64_t>(sinceEpoch.count()));
   if (!found.Step()) {
     return std::nullopt;
@@ -102,7 +103,7 @@ auto Checkpoints::Newest(std::chrono::milliseconds sinceEpoch) const
 }
 
 void Checkpoints::PruneBefore(std::chrono::milliseconds sinceEpoch) {
-  auto prune = db_.Prepare(std::format(kPruneSql, Name()));
+  auto prune = db_.Prepare(fmt::format(kPruneSql, Name()));
   prune.Open(static_cast<std::int64_t>(sinceEpoch.count())).Exec();
 }
 

@@ -1,7 +1,8 @@
 #ifndef SQLEXTPP_SQL3_IDENTIFIER_HPP
 #define SQLEXTPP_SQL3_IDENTIFIER_HPP
 
-#include <format>
+#include <fmt/format.h>
+
 #include <string>
 #include <string_view>
 
@@ -27,10 +28,10 @@ struct Identifier {
 }  // namespace sqlextpp
 
 template <>
-struct std::formatter<sqlextpp::Identifier> : std::formatter<std::string_view> {
+struct fmt::formatter<sqlextpp::Identifier> : fmt::formatter<std::string_view> {
   constexpr auto format(const sqlextpp::Identifier& identifier,
                         auto& ctx) const {
-    return std::formatter<std::string_view>::format(identifier, ctx);
+    return fmt::formatter<std::string_view>::format(identifier, ctx);
   }
 };
 

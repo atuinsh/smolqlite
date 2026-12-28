@@ -1,9 +1,10 @@
 #ifndef SMOLQLITE_COMPRESSORS_ZSTD_DICTIONARY_HPP
 #define SMOLQLITE_COMPRESSORS_ZSTD_DICTIONARY_HPP
 
+#include <fmt/format.h>
+
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <span>
 #include <vector>
@@ -37,9 +38,9 @@ class DictionaryId {
 }  // namespace smolqlite
 
 template <>
-struct std::formatter<smolqlite::DictionaryId> : std::formatter<std::uint32_t> {
+struct fmt::formatter<smolqlite::DictionaryId> : fmt::formatter<std::uint32_t> {
   constexpr auto format(smolqlite::DictionaryId dictionaryId, auto& ctx) const {
-    return std::formatter<std::uint32_t>::format(dictionaryId.Value(), ctx);
+    return fmt::formatter<std::uint32_t>::format(dictionaryId.Value(), ctx);
   }
 };
 

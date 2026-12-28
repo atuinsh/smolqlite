@@ -1,11 +1,11 @@
 #ifndef SQLEXTPP_SQL3_STRING_HPP
 #define SQLEXTPP_SQL3_STRING_HPP
 
+#include <fmt/format.h>
 #include <sqlite3ext.h>
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -24,10 +24,10 @@ struct String {
   explicit String(std::string_view text);
 
   template <typename... Args>
-  [[nodiscard]] static auto Format(std::format_string<const Args&...> fmt,
+  [[nodiscard]] static auto Format(fmt::format_string<const Args&...> fmt,
                                    const Args&... args) -> String {
-    String result = Uninitialized(std::formatted_size(fmt, args...));
-    std::format_to(result.ptr_, fmt, args...);
+    String result = Uninitialized(fmt::formatted_size(fmt, args...));
+    fmt::format_to(result.ptr_, fmt, args...);
     return result;
   }
 
@@ -152,9 +152,9 @@ struct EncodedText {
 }  // namespace sqlextpp
 
 template <>
-struct std::formatter<sqlextpp::String> : std::formatter<std::string_view> {
+struct fmt::formatter<sqlextpp::String> : fmt::formatter<std::string_view> {
   constexpr auto format(const sqlextpp::String& str, auto& ctx) const {
-    return std::formatter<std::string_view>::format(str.view(), ctx);
+    return fmt::formatter<std::string_view>::format(str.view(), ctx);
   }
 };
 

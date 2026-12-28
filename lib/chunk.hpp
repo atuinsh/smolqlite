@@ -1,10 +1,11 @@
 #ifndef SMOLQLITE_CHUNK_HPP
 #define SMOLQLITE_CHUNK_HPP
 
+#include <fmt/format.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -172,6 +173,7 @@ struct Chunk {
 
   ByteBuffer decoded_;
   std::vector<Entry> entries_;
+  mutable std::size_t last_found_ = 0;
 };
 
 struct CorruptChunk final : public sqlextpp::exception::Base {
@@ -181,33 +183,33 @@ struct CorruptChunk final : public sqlextpp::exception::Base {
   [[nodiscard]] CorruptChunk(ConfigId config, std::int64_t chunk,
                              const CorruptChunk& cause)
       : sqlextpp::exception::Base(
-            std::format("chunk {} of _smolqlite_{}_chunks is corrupt: {}",
+            fmt::format("chunk {} of _smolqlite_{}_chunks is corrupt: {}",
                         chunk, config, cause.what())) {}
 };
 
 struct OversizedChunk final : public sqlextpp::exception::Base {
   [[nodiscard]] explicit OversizedChunk(std::size_t size)
       : sqlextpp::exception::Base(
-            std::format("it decodes to {} bytes, over the {} byte limit", size,
+            fmt::format("it decodes to {} bytes, over the {} byte limit", size,
                         Chunk::kMaxDecodedBytes)) {}
 
   [[nodiscard]] OversizedChunk(ConfigId config, std::int64_t chunk,
                                const OversizedChunk& cause)
-      : sqlextpp::exception::Base(std::format(
+      : sqlextpp::exception::Base(fmt::format(
             "chunk {} of _smolqlite_{}_chunks is too large to read: {}", chunk,
             config, cause.what())) {}
 };
 
 struct MissingChunk final : public sqlextpp::exception::Base {
   [[nodiscard]] MissingChunk(ConfigId config, std::int64_t chunk)
-      : sqlextpp::exception::Base(std::format(
+      : sqlextpp::exception::Base(fmt::format(
             "chunk {} of _smolqlite_{}_chunks is missing", chunk, config)) {}
 };
 
 struct UnencodableChunk final : public sqlextpp::exception::Base {
   [[nodiscard]] explicit UnencodableChunk(std::string_view reason)
       : sqlextpp::exception::Base(
-            std::format("cannot encode a chunk: {}", reason)) {}
+            fmt::format("cannot encode a chunk: {}", reason)) {}
 };
 
 template <Decompressor D>
@@ -241,7 +243,7 @@ auto Chunk::Decompress(std::span<const std::byte> stored, D& decoder)
     if (const auto written = decoder.Decompress(frame, decoded).size();
         written != size) {
       throw CorruptChunk{
-          std::format("it decoded to {} bytes, not the {} its frame records",
+          fmt::format("it decoded to {} bytes, not the {} its frame records",
                       written, size),
       };
     }

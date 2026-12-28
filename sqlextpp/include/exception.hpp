@@ -2,12 +2,12 @@
 #ifndef SQLEXTPP_EXCEPTION_HPP
 #define SQLEXTPP_EXCEPTION_HPP
 
+#include <fmt/format.h>
 #include <sqlite3ext.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <format>
 #include <functional>
 #include <new>
 #include <stdexcept>
@@ -45,7 +45,7 @@ struct Internal : public Base {
 struct OutdatedSqlite : public Base {
   template <typename T>
   [[nodiscard]] constexpr explicit OutdatedSqlite(const T& expected)
-      : Base(std::format("sqlite version too low. {} < {}",
+      : Base(fmt::format("sqlite version too low. {} < {}",
                          sqlite3_libversion(), expected)) {}
 };
 
@@ -60,7 +60,7 @@ struct TypeMismatch : public Base {
 struct OutOfRange : public Base {
   template <typename T>
   [[nodiscard]] constexpr OutOfRange(std::int64_t value, T min, T max)
-      : Base(std::format("{} out of range [{}, {}]", value, min, max)) {}
+      : Base(fmt::format("{} out of range [{}, {}]", value, min, max)) {}
 
   [[nodiscard]] OutOfRange(std::size_t argument, const OutOfRange& cause);
 };
@@ -73,7 +73,7 @@ struct InvalidFunctionArgument final : public Base {
   template <typename MsgT>
   [[nodiscard]] constexpr explicit InvalidFunctionArgument(
       std::string_view function, std::string_view argument, MsgT&& msg)
-      : Base(std::format("invalid value for {}({}): {}", function, argument,
+      : Base(fmt::format("invalid value for {}({}): {}", function, argument,
                          msg)) {}
 };
 
@@ -116,7 +116,7 @@ struct UnknownPragmaValue final : public Base {
   template <typename T>
   [[nodiscard]] constexpr UnknownPragmaValue(std::string_view column,
                                              const T& value)
-      : Base(std::format("unknown {} '{}'", column, value)) {}
+      : Base(fmt::format("unknown {} '{}'", column, value)) {}
 };
 
 }  // namespace exception
@@ -127,7 +127,7 @@ template <typename F>
   requires std::is_void_v<std::invoke_result_t<F>>
 [[nodiscard]] auto TryExcept(F&& callable, char** pzErrMsg = nullptr) noexcept
     -> int {
-  const auto msg = [&]<typename... Args>(std::format_string<const Args&...> fmt,
+  const auto msg = [&]<typename... Args>(fmt::format_string<const Args&...> fmt,
                                          const Args&... args) noexcept -> void {
     if (pzErrMsg == nullptr) {
       return;

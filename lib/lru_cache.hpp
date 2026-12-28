@@ -28,12 +28,15 @@ class LruCache {
   auto operator=(LruCache&&) noexcept -> LruCache& = default;
   ~LruCache() = default;
 
-  template <std::invocable F>
-    requires std::same_as<std::invoke_result_t<F>, V>
-  [[nodiscard]] auto GetOrInsert(const K& key, F&& make) -> const V& {
-    if (!entries_.empty() && entries_.front().Key == key) {
+  template <typename Source, std::invocable F>
+    requires std::constructible_from<K, const Source&> &&
+             std::same_as<std::invoke_result_t<F>, V>
+  [[nodiscard]] auto GetOrInsert(const Source& source, F&& make) -> const V& {
+    if (!entries_.empty() && entries_.front().Key == source) {
       return entries_.front().Value;
     }
+
+    const K key{source};
 
     if (const auto found = index_.find(key); found != index_.end()) {
       entries_.splice(entries_.begin(), entries_, found->second);

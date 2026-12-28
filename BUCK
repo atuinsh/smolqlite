@@ -19,6 +19,7 @@ cxx_library(
   exported_deps = [
     "//sqlextpp:sqlextpp",
     "//tpac:tpac",
+    "third_party//fmt:fmt",
   ],
   exported_headers = {
     path.removeprefix("lib/"): path
