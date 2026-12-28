@@ -247,6 +247,23 @@ TEST_CASE(
   CHECK(sessions.Mismatches() == std::nullopt);
 }
 
+TEST_CASE(
+    "an emptied table's chunks are reclaimed after the clock was set back") {
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  sessions.Pass(kDay.IdleTime());
+  sessions.Service();
+  REQUIRE(sessions.Tiers() == "'a:0,0 b:0,0'");
+
+  sessions.Write("DELETE FROM {0}");
+  sessions.Pass(-kWeek.IdleTime());
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime());
+  sessions.Service();
+  CHECK(sessions.Tiers() == "NULL");
+}
+
 TEST_CASE("a group idle past every tier moves straight to the last one") {
   const Sessions sessions{{kFresh, kWeek, kQuarter}};
   sessions.Write(kInsertSessionsSql);
