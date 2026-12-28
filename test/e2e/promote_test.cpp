@@ -9,6 +9,7 @@
 #include <ratio>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -262,6 +263,66 @@ TEST_CASE(
   sessions.Pass(kWeek.IdleTime());
   sessions.Service();
   CHECK(sessions.Tiers() == "NULL");
+}
+
+TEST_CASE("rows that replace deleted rows between two passes are not idle") {
+  const auto [remove,
+              insert] = GENERATE(table<std::string_view, std::string_view>({
+      {"DELETE FROM {0}", kInsertSessionsSql},
+      {"DELETE FROM {0} WHERE grp = 'b'; DELETE FROM {0}", kInsertSessionsSql},
+      {"DELETE FROM {0} WHERE ord > 20", kInsertNewestSql},
+  }));
+  CAPTURE(remove);
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime());
+  sessions.Service();
+  REQUIRE(sessions.Tiers() == "'a:1 b:1'");
+
+  sessions.Write(remove);
+  const auto kept = sessions.Int("SELECT count(*) FROM merged");
+  sessions.Write(insert);
+  sessions.Service();
+  CHECK(sessions.Int("SELECT count(*) FROM merged WHERE body_inline IS x''") ==
+        kept);
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE(
+    "a row that takes the rowid an older checkpoint points at is not idle") {
+  const Sessions sessions{{kDay, kWeek}};
+  const auto insert = [&](std::string_view group) -> void {
+    sessions.Write(std::format(
+        "INSERT INTO {{0}} (grp, ord, {{1}}) VALUES ('{}', 1, 'one row')",
+        group));
+  };
+  insert("a");
+  insert("b");
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime());
+  insert("c");
+  sessions.Service();
+
+  sessions.Write("DELETE FROM {0} WHERE grp IN ('b', 'c')");
+  insert("d");
+  sessions.Service();
+  CHECK(sessions.Int("SELECT count(*) FROM merged "
+                     "WHERE grp = 'd' AND body_inline IS x''") == 0);
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
+TEST_CASE("a table renamed with legacy_alter_table still takes writes") {
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+
+  sessions.Exec(
+      "PRAGMA legacy_alter_table = ON;"
+      "ALTER TABLE merged RENAME TO renamed;"
+      "DELETE FROM renamed;"
+      "INSERT INTO renamed (grp, ord, body_inline) VALUES ('a', 1, 'again');");
+  CHECK(sessions.Int("SELECT count(*) FROM renamed") == 1);
 }
 
 TEST_CASE("a group idle past every tier moves straight to the last one") {

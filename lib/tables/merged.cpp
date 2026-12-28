@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -147,7 +148,33 @@ WHEN NEW.{4} IS {5} AND NEW.{9} IS NOT {5}
       OR NEW.{3} IS NOT OLD.{3} COLLATE BINARY)
 BEGIN
   SELECT RAISE(ABORT, 'smolqlite: cannot write x'''' over a packed value');
+END;
+CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_newest_delete AFTER DELETE ON {1}
+WHEN {11} AND OLD.{12} < {14}
+ AND OLD.{12} = (SELECT counter FROM {13}
+                  ORDER BY time_ms DESC, rowid DESC LIMIT 1)
+BEGIN
+  UPDATE {13} SET counter = OLD.{12} - 0.5 WHERE counter = OLD.{12};
+END;
+CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_reuse_insert AFTER INSERT ON {1}
+WHEN {11}
+ AND (SELECT typeof(counter) = 'real' AND counter > NEW.{12} FROM {13}
+       ORDER BY time_ms DESC, rowid DESC LIMIT 1) IS TRUE
+BEGIN
+  UPDATE {13} SET counter = NEW.{12} - 0.5 WHERE counter >= NEW.{12};
 END;)";
+
+// SQLite hands out the rowids of the newest rows again once they are deleted.
+// A new row can only take a rowid that a checkpoint covers after the row that
+// the newest checkpoint points at is gone. That checkpoint then moves half a
+// rowid down, which covers the same rows but leaves it a real number, and the
+// next row to take a covered rowid lowers the checkpoints below itself.
+//
+// The triggers must not name the merged table: a rename under
+// `PRAGMA legacy_alter_table` leaves such a name behind, and every write fails.
+//
+// A double can only hold half a rowid below this.
+constexpr std::int64_t kHalvesEnd = 4'503'599'627'370'496;  // 2^52
 
 constexpr std::ptrdiff_t kObjects =
     std::ranges::distance(
@@ -198,6 +225,19 @@ enum class NameColumn : std::uint8_t {
       .value_or(false);
 }
 
+[[nodiscard]] auto IsRowid(sqlextpp::Sqlite3 db,
+                           const sqlextpp::Identifier& table,
+                           const sqlextpp::Identifier& counter) -> bool {
+  const auto schema = sqlextpp::TableSchema::FromDb(db, "main", table);
+  if (!schema || schema->WithoutRowid) {
+    return false;
+  }
+
+  const auto column = schema->Column(counter);
+  const auto alias = schema->RowidAlias();
+  return !column || (alias && alias->get().Idx == column->get().Idx);
+}
+
 }  // namespace
 
 Merged::Merged(sqlextpp::Sqlite3 db, ConfigId configId, const Names& names)
@@ -245,7 +285,9 @@ void Merged::CreateObjects(sqlextpp::Sqlite3 db, ConfigId configId,
                       names.Inline.Quoted(), kPackedMarker,
                       Dead{db, configId}.Name(), Chunks{db, configId}.Name(),
                       PackablePredicate(names.Inline), names.Column.Quoted(),
-                      counter)
+                      counter, IsRowid(db, names.Table, names.Counter) ? 1 : 0,
+                      names.Counter.Quoted(), Checkpoints{db, configId}.Name(),
+                      kHalvesEnd)
               .c_str());
 }
 
