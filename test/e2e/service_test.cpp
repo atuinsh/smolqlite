@@ -50,6 +50,39 @@ TEST_CASE("smolqlite_service prepares the chunk insert once across groups") {
   CHECK(db.Eval("(SELECT body FROM t WHERE grp = x'61')") == "'third'");
 }
 
+TEST_CASE("smolqlite_service prepares the chunk delete once across groups") {
+  int deletes = 0;
+  const smolqlite::sqlutils::Db db;
+  db.CreateTable("t");
+  db.Exec(
+      "INSERT INTO t (grp, ord, body) VALUES "
+      "('a', 1, 'first'), ('b', 1, 'second'), ('c', 1, 'third')");
+  db.Merge("t",
+           {kPackAll, {std::chrono::days{1}, kPackAll.ChunkSizeBytes(), 1}});
+  db.Service();
+  db.Exec(
+      "UPDATE _smolqlite_1_checkpoints SET time_ms = time_ms - 86400000;"
+      "UPDATE _smolqlite_1_chunks SET idle_since_ms = idle_since_ms - "
+      "86400000");
+
+  const auto count = [](void* data, int action, const char* table, const char*,
+                        const char*, const char*) -> int {
+    if (action == SQLITE_DELETE && table != nullptr &&
+        std::string_view{table} == "_smolqlite_1_chunks") {
+      ++*static_cast<int*>(data);
+    }
+    return SQLITE_OK;
+  };
+  REQUIRE(sqlite3_set_authorizer(db.Get(), count, &deletes) == SQLITE_OK);
+  db.Service();
+  REQUIRE(sqlite3_set_authorizer(db.Get(), nullptr, nullptr) == SQLITE_OK);
+
+  CHECK(deletes == 1);
+  CHECK(db.Int("SELECT count(*) FROM _smolqlite_1_chunks WHERE tier = 1") == 3);
+  CHECK(db.Eval("(SELECT group_concat(body, ' ' ORDER BY grp) FROM t)") ==
+        "'first second third'");
+}
+
 TEST_CASE("a write to a database another connection is writing fails busy") {
   const std::string sql =
       GENERATE("INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, 'x')",

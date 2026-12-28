@@ -1,7 +1,7 @@
 #include "sqlextpp/sql3/owned_value.hpp"
 
+#include <concepts>
 #include <cstddef>
-#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,7 +18,7 @@ OwnedValue::OwnedValue(const AnyValue& value)
             if constexpr (std::same_as<T, std::string_view>) {
               return std::string{alternative};
             } else if constexpr (std::same_as<T, std::span<const std::byte>>) {
-              return alternative | std::ranges::to<std::vector>();
+              return std::vector(alternative.begin(), alternative.end());
             } else {
               return alternative;
             }

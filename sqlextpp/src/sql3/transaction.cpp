@@ -1,8 +1,9 @@
 #include "sqlextpp/sql3/transaction.hpp"
 
+#include <fmt/format.h>
+
 #include <atomic>
 #include <cstdint>
-#include <format>
 #include <string>
 
 #include "sqlextpp/sql3/sqlite3.hpp"
@@ -36,12 +37,12 @@ auto Transaction::Sql::For(Sqlite3 db) -> Sql {
   }
 
   static constinit std::atomic<std::uint64_t> next_id = 0;
-  const auto name = std::format(
+  const auto name = fmt::format(
       "sqlextpp_{}", next_id.fetch_add(1, std::memory_order_relaxed));
   return {
-      .Begin = std::format("SAVEPOINT {}", name),
-      .Commit = std::format("RELEASE {}", name),
-      .Rollback = std::format("ROLLBACK TO {0}; RELEASE {0}", name),
+      .Begin = fmt::format("SAVEPOINT {}", name),
+      .Commit = fmt::format("RELEASE {}", name),
+      .Rollback = fmt::format("ROLLBACK TO {0}; RELEASE {0}", name),
   };
 }
 

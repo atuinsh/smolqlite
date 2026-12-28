@@ -62,6 +62,7 @@ struct File {
     std::ranges::copy(bytes,
                       Current.begin() + static_cast<std::ptrdiff_t>(offset));
     if (Dirty.size() < offset + bytes.size()) {
+      Dirty.reserve(Current.capacity());
       Dirty.resize(offset + bytes.size());
     }
 

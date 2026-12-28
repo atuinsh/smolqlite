@@ -53,8 +53,6 @@ struct NoDictionary {
 
 class ZstdDecodeContext {
  public:
-  ZstdDecodeContext();
-
   [[nodiscard]] static auto DecompressedSize(std::span<const std::byte> src)
       -> std::size_t;
   [[nodiscard]] static auto RequiredDictionary(std::span<const std::byte> src)

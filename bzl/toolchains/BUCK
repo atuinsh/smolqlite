@@ -146,7 +146,7 @@ cxx_toolchain(
   custom_tools = {"clang-tidy": ":llvm[clang-tidy]"},
   cxx_compiler = _CXX,
   cxx_compiler_allow_cache_upload = True,
-  cxx_compiler_flags = ["-std=c++26"] + _STDLIB + _COMPILE,
+  cxx_compiler_flags = ["-std=c++23"] + _STDLIB + _COMPILE,
   generate_linker_maps = False,
   linker = select({
     "DEFAULT": _CXX,

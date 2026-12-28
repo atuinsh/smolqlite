@@ -1,11 +1,11 @@
 #ifndef SMOLQLITE_FXNS_COLUMN_HPP
 #define SMOLQLITE_FXNS_COLUMN_HPP
 
+#include <fmt/format.h>
+
 #include <array>
 #include <chrono>
 #include <cstddef>
-#include <format>
-#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -26,15 +26,15 @@ namespace smolqlite::fxns {
 struct UnsupportedTable final : public sqlextpp::exception::Base {
   template <typename... Args>
   [[nodiscard]] constexpr UnsupportedTable(std::string_view table,
-                                           std::format_string<Args...> reason,
+                                           fmt::format_string<Args...> reason,
                                            Args&&... args)
       : sqlextpp::exception::Base(
-            std::format("cannot merge a column of {}: {}", table,
-                        std::format(reason, std::forward<Args>(args)...))) {}
+            fmt::format("cannot merge a column of {}: {}", table,
+                        fmt::format(reason, std::forward<Args>(args)...))) {}
 
   template <typename... Args>
   [[nodiscard]] constexpr UnsupportedTable(const sqlextpp::TableSchema& table,
-                                           std::format_string<Args...> reason,
+                                           fmt::format_string<Args...> reason,
                                            Args&&... args)
       : UnsupportedTable(std::string_view{table.Name}, reason,
                          std::forward<Args>(args)...) {}
@@ -84,7 +84,8 @@ struct MergeColumn {
     sqlextpp::Identifier Counter{std::string{kDefaultCounter}};
 
     /// The different storage tiers.
-    std::vector<Tier> Tiers = std::ranges::to<std::vector>(kDefaultTiers);
+    std::vector<Tier> Tiers =
+        std::vector(kDefaultTiers.begin(), kDefaultTiers.end());
 
     std::size_t CacheSizeBytes = kDefaultCacheSizeBytes;
 

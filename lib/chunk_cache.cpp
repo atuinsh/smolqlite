@@ -34,8 +34,9 @@ constexpr auto kChunkCaches = "smolqlite_chunk_caches";
 
 [[nodiscard]] auto CacheSizeBytes(sqlextpp::Sqlite3 db, ConfigId configId)
     -> std::size_t {
-  return tables::Config{db}
-      .Options(configId)
+  const tables::Config config{db};
+  config.RequireKnownFormat(configId);
+  return config.Options(configId)
       .transform([](const std::string& json) -> std::size_t {
         return fxns::MergeColumn::Options::FromJson(json).CacheSizeBytes;
       })
@@ -132,7 +133,7 @@ auto ChunkCache::Of(sqlextpp::Sqlite3 db, ConfigId configId)
     if (!tables::Chunks{db, configId}.Exists()) {
       return std::nullopt;
     }
-    found = caches.ByConfig.try_emplace(configId, db, configId).first;
+    found = caches.ByConfig.emplace(configId, ChunkCache{db, configId}).first;
   }
 
   auto& cache = found->second;
@@ -192,6 +193,10 @@ void ChunkCache::Remember(const sqlextpp::AnyValue& group, std::int64_t chunkId,
 
 void ChunkCache::Refresh() {
   if (const auto seen = SeenWrites::Of(db_); seen != seen_writes_) {
+    if (seen.Others != seen_writes_.Others) {
+      tables::Config{db_}.RequireKnownFormat(config_id_);
+    }
+
     Clear();
     seen_writes_ = seen;
   }
@@ -229,7 +234,7 @@ auto ChunkCache::Verified(std::int64_t chunkId) -> const Chunk& {
   const std::span<const std::byte> stored = *data;
   const auto verify = [this, chunkId, stored] -> VerifiedChunk {
     return {
-        .Stored = std::ranges::to<ByteBuffer>(stored),
+        .Stored = ByteBuffer(stored.begin(), stored.end()),
         .Decoded = chunks_.Decode(chunkId, stored, decoder_),
     };
   };

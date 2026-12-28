@@ -1,9 +1,9 @@
 #include "sqlextpp/exception.hpp"
 
+#include <fmt/format.h>
 #include <sqlite3ext.h>
 
 #include <cstddef>
-#include <format>
 #include <new>
 #include <string>
 #include <string_view>
@@ -37,16 +37,16 @@ constexpr auto Name(StorageClass type) noexcept -> std::string_view {
 }  // namespace
 
 InvalidIdentifier::InvalidIdentifier(std::string_view reason)
-    : Base(std::format("invalid identifier: {}", reason)) {}
+    : Base(fmt::format("invalid identifier: {}", reason)) {}
 
 WriteInProgress::WriteInProgress(std::string_view function,
                                  const Statement& writer)
-    : Base(std::format("cannot invoke {} while a write is in progress ({}); "
+    : Base(fmt::format("cannot invoke {} while a write is in progress ({}); "
                        "call it from its own SELECT",
                        function, writer.Sql())) {}
 
 AttachedDb::AttachedDb(std::string_view function)
-    : Base(std::format("cannot invoke {} when another database is attached; "
+    : Base(fmt::format("cannot invoke {} when another database is attached; "
                        "detach every attached database first",
                        function)) {}
 
@@ -54,29 +54,29 @@ TypeMismatch::TypeMismatch(StorageClass expected, StorageClass actual)
     : TypeMismatch(Name(expected), actual) {}
 
 TypeMismatch::TypeMismatch(std::string_view expected, StorageClass actual)
-    : Base(std::format("expected {}, got {}", expected, Name(actual))) {}
+    : Base(fmt::format("expected {}, got {}", expected, Name(actual))) {}
 
 TypeMismatch::TypeMismatch(std::size_t argument, const TypeMismatch& cause)
-    : Base(std::format("argument {}: {}", argument, cause.what())) {}
+    : Base(fmt::format("argument {}: {}", argument, cause.what())) {}
 
 OutOfRange::OutOfRange(std::size_t argument, const OutOfRange& cause)
-    : Base(std::format("argument {}: {}", argument, cause.what())) {}
+    : Base(fmt::format("argument {}: {}", argument, cause.what())) {}
 
 FunctionRegistration::FunctionRegistration(const char* name, const char* reason)
-    : Base(std::format("failed to register {}: {}", name, reason)) {}
+    : Base(fmt::format("failed to register {}: {}", name, reason)) {}
 
 Sqlite::Sqlite(sqlite3* db)
     : Base(sqlite3_errmsg(db)), code_(sqlite3_extended_errcode(db)) {}
 
 ParameterCount::ParameterCount(int parameters, std::size_t values)
-    : Base(std::format("query takes {} parameters, opened with {} values",
+    : Base(fmt::format("query takes {} parameters, opened with {} values",
                        parameters, values)) {}
 
 CursorOpen::CursorOpen()
     : Base("query opened while a cursor of it is still open") {}
 
 UnsupportedDbConfig::UnsupportedDbConfig(int option)
-    : Base(std::format("sqlite {} does not support db_config option {}",
+    : Base(fmt::format("sqlite {} does not support db_config option {}",
                        sqlite3_libversion(), option)) {}
 
 }  // namespace exception

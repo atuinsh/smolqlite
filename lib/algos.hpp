@@ -87,6 +87,16 @@ template <std::ranges::input_range R,
       std::default_sentinel);
 }
 
+template <typename C, std::ranges::input_range R>
+constexpr void AppendRange(C& container, const R& range) {
+  if constexpr (requires { container.append_range(range); }) {
+    container.append_range(range);
+  } else {
+    container.insert(container.end(), std::ranges::begin(range),
+                     std::ranges::end(range));
+  }
+}
+
 template <typename... Ts>
 // NOLINTNEXTLINE(misc-multiple-inheritance)
 struct Overloaded : Ts... {

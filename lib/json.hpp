@@ -1,9 +1,10 @@
 #ifndef SMOLQLITE_JSON_HPP
 #define SMOLQLITE_JSON_HPP
 
+#include <fmt/format.h>
+
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -26,10 +27,10 @@ namespace smolqlite::json {
 
 struct Error final : public std::runtime_error {
   template <typename... Args>
-  Error(std::string_view path, std::format_string<Args...> message,
+  Error(std::string_view path, fmt::format_string<Args...> message,
         Args&&... args)
       : std::runtime_error(
-            Message(path, std::format(message, std::forward<Args>(args)...))) {}
+            Message(path, fmt::format(message, std::forward<Args>(args)...))) {}
 
  private:
   [[nodiscard]] static auto Message(std::string_view path,

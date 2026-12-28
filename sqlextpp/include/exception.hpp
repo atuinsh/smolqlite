@@ -2,13 +2,12 @@
 #ifndef SQLEXTPP_EXCEPTION_HPP
 #define SQLEXTPP_EXCEPTION_HPP
 
+#include <fmt/format.h>
 #include <sqlite3ext.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <expected>
-#include <format>
 #include <functional>
 #include <new>
 #include <stdexcept>
@@ -46,7 +45,7 @@ struct Internal : public Base {
 struct OutdatedSqlite : public Base {
   template <typename T>
   [[nodiscard]] constexpr explicit OutdatedSqlite(const T& expected)
-      : Base(std::format("sqlite version too low. {} < {}",
+      : Base(fmt::format("sqlite version too low. {} < {}",
                          sqlite3_libversion(), expected)) {}
 };
 
@@ -61,7 +60,7 @@ struct TypeMismatch : public Base {
 struct OutOfRange : public Base {
   template <typename T>
   [[nodiscard]] constexpr OutOfRange(std::int64_t value, T min, T max)
-      : Base(std::format("{} out of range [{}, {}]", value, min, max)) {}
+      : Base(fmt::format("{} out of range [{}, {}]", value, min, max)) {}
 
   [[nodiscard]] OutOfRange(std::size_t argument, const OutOfRange& cause);
 };
@@ -74,7 +73,7 @@ struct InvalidFunctionArgument final : public Base {
   template <typename MsgT>
   [[nodiscard]] constexpr explicit InvalidFunctionArgument(
       std::string_view function, std::string_view argument, MsgT&& msg)
-      : Base(std::format("invalid value for {}({}): {}", function, argument,
+      : Base(fmt::format("invalid value for {}({}): {}", function, argument,
                          msg)) {}
 };
 
@@ -117,7 +116,7 @@ struct UnknownPragmaValue final : public Base {
   template <typename T>
   [[nodiscard]] constexpr UnknownPragmaValue(std::string_view column,
                                              const T& value)
-      : Base(std::format("unknown {} '{}'", column, value)) {}
+      : Base(fmt::format("unknown {} '{}'", column, value)) {}
 };
 
 }  // namespace exception
@@ -125,9 +124,10 @@ struct UnknownPragmaValue final : public Base {
 void ConsumeSqliteError(sqlite3* db, int err);
 
 template <typename F>
-auto TryExcept(F&& callable, char** pzErrMsg = nullptr) noexcept
-    -> std::expected<std::invoke_result_t<F>, int> {
-  const auto msg = [&]<typename... Args>(std::format_string<const Args&...> fmt,
+  requires std::is_void_v<std::invoke_result_t<F>>
+[[nodiscard]] auto TryExcept(F&& callable, char** pzErrMsg = nullptr) noexcept
+    -> int {
+  const auto msg = [&]<typename... Args>(fmt::format_string<const Args&...> fmt,
                                          const Args&... args) noexcept -> void {
     if (pzErrMsg == nullptr) {
       return;
@@ -141,28 +141,23 @@ auto TryExcept(F&& callable, char** pzErrMsg = nullptr) noexcept
   };
 
   try {
-    if constexpr (std::is_void_v<std::invoke_result_t<F>>) {
-      std::invoke(std::forward<F>(callable));
-      return {};
-    } else {
-      return std::invoke(std::forward<F>(callable));
-    }
-
+    std::invoke(std::forward<F>(callable));
+    return SQLITE_OK;
   } catch (const exception::Internal& err) {
     msg("sqlextpp had an internal error: {}", err.what());
-    return std::unexpected{SQLITE_INTERNAL};
+    return SQLITE_INTERNAL;
   } catch (const exception::Base& err) {
     msg("sqlextpp error: {}", err.what());
-    return std::unexpected{SQLITE_ERROR};
+    return SQLITE_ERROR;
   } catch (const std::bad_alloc&) {
     msg("out of memory");
-    return std::unexpected{SQLITE_NOMEM};
+    return SQLITE_NOMEM;
   } catch (const std::exception& err) {
     msg("{}", err.what());
-    return std::unexpected{SQLITE_ERROR};
+    return SQLITE_ERROR;
   } catch (...) {
     msg("unhandled exception. why are you throwing non-exceptions? evil.");
-    return std::unexpected{SQLITE_ERROR};
+    return SQLITE_ERROR;
   }
 }
 
