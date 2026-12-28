@@ -5,7 +5,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -157,8 +156,9 @@ BEGIN
   UPDATE {13} SET counter = OLD.{12} - 0.5 WHERE counter = OLD.{12};
 END;
 CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_reuse_insert AFTER INSERT ON {1}
-WHEN {11}
- AND (SELECT typeof(counter) = 'real' AND counter > NEW.{12} FROM {13}
+WHEN {11} AND NEW.{12} < {14}
+ AND (SELECT counter = NEW.{12}
+          OR (typeof(counter) = 'real' AND counter > NEW.{12}) FROM {13}
        ORDER BY time_ms DESC, rowid DESC LIMIT 1) IS TRUE
 BEGIN
   UPDATE {13} SET counter = NEW.{12} - 0.5 WHERE counter >= NEW.{12};
@@ -169,6 +169,10 @@ END;)";
 // the newest checkpoint points at is gone. That checkpoint then moves half a
 // rowid down, which covers the same rows but leaves it a real number, and the
 // next row to take a covered rowid lowers the checkpoints below itself.
+//
+// REPLACE doesn't fire the delete trigger, so a row inserted right where the
+// newest checkpoint points lowers it too. Replacing an older row counts as an
+// update: lowering the checkpoints would make every row above it look new.
 //
 // The triggers must not name the merged table: a rename under
 // `PRAGMA legacy_alter_table` leaves such a name behind, and every write fails.
@@ -228,14 +232,17 @@ enum class NameColumn : std::uint8_t {
 [[nodiscard]] auto IsRowid(sqlextpp::Sqlite3 db,
                            const sqlextpp::Identifier& table,
                            const sqlextpp::Identifier& counter) -> bool {
-  const auto schema = sqlextpp::TableSchema::FromDb(db, "main", table);
-  if (!schema || schema->WithoutRowid) {
-    return false;
-  }
-
-  const auto column = schema->Column(counter);
-  const auto alias = schema->RowidAlias();
-  return !column || (alias && alias->get().Idx == column->get().Idx);
+  const auto index =
+      [](const sqlextpp::ColumnSchema& column) -> sqlextpp::ColumnIdx {
+    return column.Idx;
+  };
+  return sqlextpp::TableSchema::FromDb(db, "main", table)
+      .transform([&](const sqlextpp::TableSchema& schema) -> bool {
+        const auto column = schema.Column(counter);
+        return !column ||
+               column.transform(index) == schema.RowidAlias().transform(index);
+      })
+      .value_or(false);
 }
 
 }  // namespace

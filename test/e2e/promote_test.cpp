@@ -312,6 +312,23 @@ TEST_CASE(
   CHECK(sessions.Mismatches() == std::nullopt);
 }
 
+TEST_CASE("a row that replaces the newest one in place is not idle") {
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime());
+
+  sessions.Write(
+      "INSERT OR REPLACE INTO {0} (rowid, grp, ord, {1}) "
+      "SELECT max(rowid), 'c', 1, 'fresh' FROM {0}");
+  sessions.Service();
+  CHECK(sessions.Int("SELECT count(*) FROM merged "
+                     "WHERE grp = 'c' AND body_inline IS x''") == 0);
+  CHECK(sessions.Int("SELECT count(*) FROM merged "
+                     "WHERE grp = 'a' AND body_inline IS x''") > 0);
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
 TEST_CASE("a table renamed with legacy_alter_table still takes writes") {
   const Sessions sessions{{kDay, kWeek}};
   sessions.Write(kInsertSessionsSql);
