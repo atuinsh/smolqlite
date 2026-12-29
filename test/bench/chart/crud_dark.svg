@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="348" viewBox="0 0 800 348" role="img">
 <title>Instructions per operation, relative to plain SQLite</title>
-<desc>Insert a group: smolqlite runs 1.8× the instructions of plain SQLite. Read a row: smolqlite runs 1.3× the instructions of plain SQLite. Read a group: smolqlite runs 2.0× the instructions of plain SQLite. Update a row: smolqlite runs 4.4× the instructions of plain SQLite. Delete a row: smolqlite runs 4.3× the instructions of plain SQLite. Delete a group: smolqlite runs 4.9× the instructions of plain SQLite.</desc>
+<desc>Insert a group: smolqlite runs 1.8× the instructions of plain SQLite. Read a row: smolqlite runs 1.3× the instructions of plain SQLite. Read a group: smolqlite runs 2.0× the instructions of plain SQLite. Update a row: smolqlite runs 4.4× the instructions of plain SQLite. Delete a row: smolqlite runs 4.4× the instructions of plain SQLite. Delete a group: smolqlite runs 5.1× the instructions of plain SQLite.</desc>
 <style>
 text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;font-size:12px;fill:#f0f6fc}
 .title{font-size:14px;font-weight:600}
@@ -12,28 +12,30 @@ text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Hel
 <text x="0" y="38" class="muted">Agent transcripts, 256 KiB chunks at level 3. Counted by Callgrind, log scale. Lower is better.</text>
 <line x1="116.8" y1="84" x2="116.8" y2="324" stroke="#3d444db3" stroke-width="1"/>
 <text x="116.8" y="342" class="muted tick" text-anchor="middle">1×</text>
-<line x1="390.37" y1="84" x2="390.37" y2="324" stroke="#3d444db3" stroke-width="1"/>
-<text x="390.37" y="342" class="muted tick" text-anchor="middle">2×</text>
+<line x1="308.01" y1="84" x2="308.01" y2="324" stroke="#3d444db3" stroke-width="1"/>
+<text x="308.01" y="342" class="muted tick" text-anchor="middle">2×</text>
+<line x1="560.79" y1="84" x2="560.79" y2="324" stroke="#3d444db3" stroke-width="1"/>
+<text x="560.79" y="342" class="muted tick" text-anchor="middle">5×</text>
 <line x1="752" y1="84" x2="752" y2="324" stroke="#3d444db3" stroke-width="1"/>
-<text x="752" y="342" class="muted tick" text-anchor="middle">5×</text>
+<text x="752" y="342" class="muted tick" text-anchor="middle">10×</text>
 <text x="0" y="108" class="name">Insert a group</text>
-<path d="M116.8,96H344.78A4,4 0 0 1 348.78,100V108A4,4 0 0 1 344.78,112H116.8Z" fill="#0576ff"/>
-<text x="354.78" y="108">1.8×</text>
+<path d="M116.8,96H274.95A4,4 0 0 1 278.95,100V108A4,4 0 0 1 274.95,112H116.8Z" fill="#0576ff"/>
+<text x="284.95" y="108">1.8×</text>
 <text x="0" y="148" class="name">Read a row</text>
-<path d="M116.8,136H216.35A4,4 0 0 1 220.35,140V148A4,4 0 0 1 216.35,152H116.8Z" fill="#0576ff"/>
-<text x="226.35" y="148">1.3×</text>
+<path d="M116.8,136H185.18A4,4 0 0 1 189.18,140V148A4,4 0 0 1 185.18,152H116.8Z" fill="#0576ff"/>
+<text x="195.18" y="148">1.3×</text>
 <text x="0" y="188" class="name">Read a group</text>
-<path d="M116.8,176H386.37A4,4 0 0 1 390.37,180V188A4,4 0 0 1 386.37,192H116.8Z" fill="#0576ff"/>
-<text x="396.37" y="188">2.0×</text>
+<path d="M116.8,176H304.01A4,4 0 0 1 308.01,180V188A4,4 0 0 1 304.01,192H116.8Z" fill="#0576ff"/>
+<text x="314.01" y="188">2.0×</text>
 <text x="0" y="228" class="name">Update a row</text>
-<path d="M116.8,216H697.55A4,4 0 0 1 701.55,220V228A4,4 0 0 1 697.55,232H116.8Z" fill="#0576ff"/>
-<text x="707.55" y="228">4.4×</text>
+<path d="M116.8,216H521.52A4,4 0 0 1 525.52,220V228A4,4 0 0 1 521.52,232H116.8Z" fill="#0576ff"/>
+<text x="531.52" y="228">4.4×</text>
 <text x="0" y="268" class="name">Delete a row</text>
-<path d="M116.8,256H688.47A4,4 0 0 1 692.47,260V268A4,4 0 0 1 688.47,272H116.8Z" fill="#0576ff"/>
-<text x="698.47" y="268">4.3×</text>
+<path d="M116.8,256H521.52A4,4 0 0 1 525.52,260V268A4,4 0 0 1 521.52,272H116.8Z" fill="#0576ff"/>
+<text x="531.52" y="268">4.4×</text>
 <text x="0" y="308" class="name">Delete a group</text>
-<path d="M116.8,296H740.03A4,4 0 0 1 744.03,300V308A4,4 0 0 1 740.03,312H116.8Z" fill="#0576ff"/>
-<text x="750.03" y="308">4.9×</text>
+<path d="M116.8,296H562.25A4,4 0 0 1 566.25,300V308A4,4 0 0 1 562.25,312H116.8Z" fill="#0576ff"/>
+<text x="572.25" y="308">5.1×</text>
 <line x1="116.8" y1="80" x2="116.8" y2="324" stroke="#9198a1" stroke-width="1.5" stroke-dasharray="6 4"/>
 <text x="116.8" y="74" class="muted" text-anchor="middle">plain SQLite, 1×</text>
 </svg>
