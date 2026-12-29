@@ -414,17 +414,6 @@ class Table final {
     }
 
     const auto row = PickRow();
-    // TODO(#129): replace this row too once smolqlite notices it. The
-    // conflict deletes the row that the newest checkpoint points at without
-    // firing the delete trigger, so new rows can take counters that the
-    // checkpoint covers, and those rows pack at once.
-    const auto newest = Query(
-        "SELECT counter FROM _smolqlite_1_checkpoints ORDER BY time_ms DESC, "
-        "rowid DESC LIMIT 1");
-    if (!newest.empty() && newest.at(0).at(0) == Value{row->first}) {
-      return;
-    }
-
     const auto [group, order] = std::pair{row->second.Group, row->second.Order};
     InsertRow("INSERT OR REPLACE", group, order, std::nullopt);
     Check();
