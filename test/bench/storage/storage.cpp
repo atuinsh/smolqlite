@@ -101,6 +101,10 @@ void PackThrough(const Db& db, std::size_t tier) {
   while (pending > 0) {
     db.Service();
     const auto next = db.Int(remaining);
+    // Rows that a chunk would not shrink stay inline.
+    if (next == pending && tier == 0) {
+      return;
+    }
     if (next >= pending) {
       throw std::runtime_error{std::format("no progress toward tier {}", tier)};
     }
@@ -185,8 +189,7 @@ auto MeasurePromotions(const std::filesystem::path& dataset, Writer& writer)
 
         PackThrough(db, static_cast<std::size_t>(index));
         const auto chunks = db.Int("SELECT count(*) FROM _smolqlite_1_chunks");
-        if (chunks == 0 ||
-            db.Int(std::format(
+        if (db.Int(std::format(
                 "SELECT count(*) FROM _smolqlite_1_chunks WHERE tier != {}",
                 index)) != 0) {
           throw std::runtime_error{

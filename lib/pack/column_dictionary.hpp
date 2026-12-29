@@ -24,12 +24,19 @@ class ColumnDictionary {
 
   void DropUnused(const tables::Chunks& chunks);
   void Removed(std::size_t bytes);
-  void Wrote(const tables::Chunks& chunks, std::size_t bytes);
+
+  /// Returns whether the write was the one that trained a dictionary.
+  [[nodiscard]] auto Wrote(const tables::Chunks& chunks, std::size_t bytes)
+      -> bool;
+
+  /// Whether a dictionary was trained during this pass.
+  [[nodiscard]] auto Trained() const noexcept -> bool { return trained_; }
 
  private:
   tables::Dictionaries dictionaries_;
   std::optional<ZstdDictionary> dictionary_;
   bool loaded_ = false;
+  bool trained_ = false;
   std::optional<std::size_t> bytes_until_training_;
 };
 

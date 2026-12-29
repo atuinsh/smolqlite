@@ -77,14 +77,15 @@ void ColumnDictionary::Removed(std::size_t bytes) {
   }
 }
 
-void ColumnDictionary::Wrote(const tables::Chunks& chunks, std::size_t bytes) {
+auto ColumnDictionary::Wrote(const tables::Chunks& chunks, std::size_t bytes)
+    -> bool {
   if (!bytes_until_training_) {
-    return;
+    return false;
   }
 
   if (bytes < *bytes_until_training_) {
     *bytes_until_training_ -= bytes;
-    return;
+    return false;
   }
 
   bytes_until_training_.reset();
@@ -92,7 +93,9 @@ void ColumnDictionary::Wrote(const tables::Chunks& chunks, std::size_t bytes) {
 
   if (dictionary_) {
     dictionaries_.Insert(*dictionary_);
+    trained_ = true;
   }
+  return dictionary_.has_value();
 }
 
 }  // namespace smolqlite::pack

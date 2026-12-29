@@ -34,8 +34,10 @@ void CreatePacked(const smolqlite::sqlutils::Db& db) {
   db.Merge("t", {kPackAll});
   db.Merge("other", {kPackAll});
   db.Exec(
-      "INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, 'packed');"
-      "INSERT INTO other (grp, ord, body_inline) VALUES ('g', 1, 'packed')");
+      "INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, "
+      "printf('%.64c', 'p'));"
+      "INSERT INTO other (grp, ord, body_inline) VALUES ('g', 1, "
+      "printf('%.64c', 'p'))");
   db.Service();
   db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES ('g', 2, 'inline')");
 }
@@ -69,7 +71,9 @@ TEST_CASE("a column with a newer format is neither read nor packed") {
   }
 
   SECTION("when the connection has cached the column") {
-    REQUIRE(db.Eval("(SELECT body FROM t WHERE ord = 1)") == "'packed'");
+    REQUIRE(
+        db.Eval("(SELECT body = printf('%.64c', 'p') FROM t WHERE ord = 1)") ==
+        "1");
     newer.Exec(kUpgradeSql);
   }
 
@@ -77,7 +81,7 @@ TEST_CASE("a column with a newer format is neither read nor packed") {
                     std::string{kNewerFormat});
   CHECK_THROWS_WITH(db.Service(), std::string{kNewerFormat});
   CHECK(db.Eval("(SELECT body_inline FROM t WHERE ord = 2)") == "'inline'");
-  CHECK(db.Eval("(SELECT body FROM other)") == "'packed'");
+  CHECK(db.Eval("(SELECT body = printf('%.64c', 'p') FROM other)") == "1");
 }
 
 TEST_CASE("smolqlite_column refuses a database with a newer format") {
@@ -104,7 +108,7 @@ TEST_CASE("a database from 0.1.0 stays readable, writable and packable") {
   CHECK(matches());
 
   db.Exec(R"(
-    INSERT INTO plain SELECT DISTINCT grp, 300, 'new' FROM plain;
+    INSERT INTO plain SELECT DISTINCT grp, 300, printf('%.64c', 'n') FROM plain;
     INSERT INTO small(grp, ord, body_inline) SELECT * FROM plain WHERE ord = 300;
     INSERT INTO trained(grp, ord, body_inline) SELECT * FROM plain WHERE ord = 300;
     UPDATE plain SET body = 'rewritten' WHERE ord = 103;

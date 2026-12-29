@@ -163,10 +163,12 @@ TEST_CASE("a merged table packs idle groups and reads like a plain table") {
                       "FROM plain WHERE grp = 'idle')") == "1");
 
   messages.Write(
-      "UPDATE {0} SET {1} = 'edited' WHERE grp = 'idle' AND ord = 7");
+      "UPDATE {0} SET {1} = printf('%.64c', 'e') WHERE grp = 'idle' AND ord = "
+      "7");
   messages.Write("DELETE FROM {0} WHERE grp = 'idle' AND ord = 8");
   messages.Write(
-      "INSERT INTO {0} (grp, ord, {1}) VALUES ('idle', 205, 'resumed')");
+      "INSERT INTO {0} (grp, ord, {1}) VALUES ('idle', 205, printf('%.64c', "
+      "'r'))");
   messages.Service();
   CHECK(messages.Packed() == "'busy:0 idle:200'");
   CHECK(messages.Mismatches() == std::nullopt);
@@ -183,7 +185,8 @@ TEST_CASE("a merged table takes a conflict clause at a key already dead") {
   Messages messages;
   messages.Merge();
   messages.Write(
-      "INSERT INTO {0} (grp, ord, {1}) VALUES ('g', 1, 'a'), ('g', 3, 'c')");
+      "INSERT INTO {0} (grp, ord, {1}) VALUES ('g', 1, printf('%.64c', 'a')), "
+      "('g', 3, printf('%.64c', 'c'))");
   messages.Service();
   messages.PassOneDay();
   messages.Service();
@@ -203,7 +206,9 @@ TEST_CASE("smolqlite_service packs past a merged table that was dropped") {
   const smolqlite::sqlutils::Db db;
   db.CreateTable("dropped");
   db.CreateTable("kept");
-  db.Exec("INSERT INTO kept (grp, ord, body) VALUES ('g', 1, 'packed')");
+  db.Exec(
+      "INSERT INTO kept (grp, ord, body) VALUES ('g', 1, printf('%.64c', "
+      "'p'))");
   db.Merge("dropped", {kPackAll});
   db.Merge("kept", {kPackAll});
   db.Exec("DROP TABLE dropped");
@@ -214,7 +219,7 @@ TEST_CASE("smolqlite_service packs past a merged table that was dropped") {
 
   db.Service();
   CHECK(db.Eval("(SELECT body_inline FROM kept)") == "X''");
-  CHECK(db.Eval("(SELECT body FROM kept)") == "'packed'");
+  CHECK(db.Eval("(SELECT body = printf('%.64c', 'p') FROM kept)") == "1");
   if (recreated) {
     CHECK(db.Eval("(SELECT body FROM dropped)") == "'plain'");
   }
@@ -228,7 +233,8 @@ TEST_CASE("promotion preserves text across a change of database encoding") {
   original.CreateTable("merged");
   original.CreateTable("plain");
   original.Exec(
-      "INSERT INTO plain VALUES ('g', 1, 'café'), ('g', 2, x'00ff');"
+      "INSERT INTO plain VALUES ('g', 1, replace(printf('%.64c', 'x'), 'x', "
+      "'café')), ('g', 2, x'00ff');"
       "INSERT INTO merged SELECT * FROM plain");
   original.Merge("merged", {kPackAll, kTier});
   original.Service();
@@ -237,7 +243,8 @@ TEST_CASE("promotion preserves text across a change of database encoding") {
   restored.Exec(Dump(original).c_str());
   REQUIRE(restored.Mismatches("plain", "merged") == std::nullopt);
   restored.Exec(
-      "INSERT INTO plain VALUES ('g', 3, '日本語');"
+      "INSERT INTO plain VALUES ('g', 3, replace(printf('%.64c', 'x'), 'x', "
+      "'日本語'));"
       "INSERT INTO merged (grp, ord, body_inline) SELECT * FROM plain WHERE "
       "ord = 3");
   restored.Service();

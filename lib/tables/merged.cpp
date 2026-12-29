@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -16,6 +17,7 @@
 #include "chunks.hpp"
 #include "config.hpp"
 #include "dead.hpp"
+#include "loose.hpp"
 #include "smolqlite/chunk.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
@@ -35,7 +37,7 @@ constexpr std::string_view kPackablePredicate =
     "{0} COLLATE BINARY >= '' AND {0} IS NOT {1}";
 
 constexpr std::string_view kIdleGroupsSql = R"(
-SELECT {2} FROM main.{1} AS packable INDEXED BY _smolqlite_{0}_inline
+SELECT {2}, {10} FROM main.{1} AS packable INDEXED BY _smolqlite_{0}_inline
  WHERE {6}
  GROUP BY {2} COLLATE BINARY
 HAVING max({4} > ?1) = 0
@@ -53,6 +55,39 @@ HAVING max({4} > ?1) = 0
           WHERE newer.{2} = packable.{2}
             AND newer.{2} = packable.{2} COLLATE BINARY
             AND newer.{4} > ?1))";
+
+constexpr std::string_view kTriedIdleGroupsSql = R"(
+SELECT idle.grp, idle.from_ord FROM (
+  SELECT packable.{2} AS grp,
+         iif(max(packable.{4}) <= tried.counter, tried.next_ord, {10})
+           AS from_ord
+    FROM main.{1} AS packable INDEXED BY _smolqlite_{0}_inline
+    LEFT JOIN main.{9} AS tried ON tried.grp = +packable.{2}
+   WHERE {6}
+   GROUP BY packable.{2} COLLATE BINARY
+  HAVING max(packable.{4} > ?1) = 0) AS idle
+ WHERE EXISTS (
+         SELECT 1 FROM main.{1} AS loose INDEXED BY _smolqlite_{0}_inline
+          WHERE loose.{2} = idle.grp
+            AND loose.{2} = idle.grp COLLATE BINARY
+            AND loose.{3} >= idle.from_ord
+            AND {6}
+            AND octet_length(loose.{5}) <= {8}
+            AND (SELECT chunk.last_ord >= loose.{3} FROM main.{7} AS chunk
+                  WHERE chunk.grp = +loose.{2} AND chunk.first_ord <= loose.{3}
+                  ORDER BY chunk.first_ord DESC LIMIT 1) IS NOT TRUE)
+   AND NOT EXISTS (
+         SELECT 1 FROM main.{1} AS newer
+          WHERE newer.{2} = idle.grp
+            AND newer.{2} = idle.grp COLLATE BINARY
+            AND newer.{4} > ?1))";
+
+template <typename... Args>
+[[nodiscard]] auto FormatIdleGroupsSql(bool tried, const Args&... args)
+    -> std::string {
+  return tried ? fmt::format(kTriedIdleGroupsSql, args...)
+               : fmt::format(kIdleGroupsSql, args...);
+}
 
 constexpr std::string_view kIdleGroupsInTierSql = R"(
 SELECT grp FROM main.{0} AS chunk
@@ -77,8 +112,32 @@ constexpr std::string_view kInlineRowsSql = R"(
 SELECT {3}, iif(octet_length({4}) <= {6}, CAST({4} AS BLOB), NULL),
        typeof({4}) = 'text'
   FROM main.{1} INDEXED BY _smolqlite_{0}_inline
- WHERE {2} = ?1 AND {2} = ?1 COLLATE BINARY AND {5}
+ WHERE {2} = ?1 AND {2} = ?1 COLLATE BINARY AND {3} >= ?2 AND {5}
  ORDER BY {3})";
+
+constexpr std::string_view kMarkTriedSql = R"(
+INSERT OR REPLACE INTO main.{6}(grp, next_ord, counter)
+SELECT ?1, iif(?2 < {7}, ?2 + 1, NULL), max({4})
+  FROM main.{1} INDEXED BY _smolqlite_{0}_inline
+ WHERE {2} = ?1 AND {2} = ?1 COLLATE BINARY AND {5}
+HAVING count(*) > 0)";
+
+// REPLACE fires neither the delete nor the update trigger, and the new row can
+// keep the counter of the old one, so inserts forget the group too.
+constexpr std::string_view kForgetTriedSql = R"(
+CREATE TRIGGER main.{0}_update AFTER UPDATE OF {2}, {3}, {4} ON {1}
+BEGIN
+  DELETE FROM {0} WHERE grp = OLD.{2};
+  DELETE FROM {0} WHERE grp = NEW.{2};
+END;
+CREATE TRIGGER main.{0}_insert AFTER INSERT ON {1}
+BEGIN
+  DELETE FROM {0} WHERE grp = NEW.{2};
+END;
+CREATE TRIGGER main.{0}_delete AFTER DELETE ON {1}
+BEGIN
+  DELETE FROM {0} WHERE grp = OLD.{2};
+END)";
 
 constexpr std::string_view kMarkPackedSql = R"(
 UPDATE main.{1} INDEXED BY _smolqlite_{0}_inline SET {4} = {6}
@@ -188,7 +247,7 @@ constexpr std::ptrdiff_t kObjects =
 constexpr std::string_view kObjectsSql = R"(
 SELECT count(*) FROM main.sqlite_schema
  WHERE type IN ('index', 'trigger') AND tbl_name = ?1 COLLATE NOCASE
-   AND name GLOB '_smolqlite_{0}_*')";
+   AND name GLOB '_smolqlite_{0}_*' AND name NOT GLOB '_smolqlite_{0}_loose_*')";
 
 // This is such a funny hack. The initial implementation of smolqlite had a bug
 // wherein renaming a table would cause all the smolqlite ops to fail, as they
@@ -249,11 +308,14 @@ enum class NameColumn : std::uint8_t {
 
 Merged::Merged(sqlextpp::Sqlite3 db, ConfigId configId, const Names& names)
     : db_(db),
-      idle_groups_sql_(fmt::format(
-          kIdleGroupsSql, configId, names.Table.Quoted(), names.Group.Quoted(),
+      loose_(db, configId),
+      tracks_loose_(loose_.Tracks(names.Table)),
+      idle_groups_sql_(FormatIdleGroupsSql(
+          tracks_loose_, configId, names.Table.Quoted(), names.Group.Quoted(),
           names.Order.Quoted(), names.Counter.Quoted(), names.Inline.Quoted(),
           PackablePredicate(names.Inline), Chunks{db, configId}.Name(),
-          Chunk::kMaxDecodedBytes)),
+          Chunk::kMaxDecodedBytes, loose_.Name(),
+          std::numeric_limits<std::int64_t>::min())),
       idle_groups_in_tier_sql_(fmt::format(
           kIdleGroupsInTierSql, Chunks{db, configId}.Name(),
           names.Table.Quoted(), names.Group.Quoted(), names.Counter.Quoted())),
@@ -271,7 +333,14 @@ Merged::Merged(sqlextpp::Sqlite3 db, ConfigId configId, const Names& names)
       mark_row_packed_sql_(fmt::format(
           kMarkRowPackedSql, names.Table.Quoted(), names.Group.Quoted(),
           names.Order.Quoted(), names.Inline.Quoted(),
-          PackablePredicate(names.Inline), kPackedMarker)) {}
+          PackablePredicate(names.Inline), kPackedMarker)),
+      mark_tried_sql_(fmt::format(
+          kMarkTriedSql, configId, names.Table.Quoted(), names.Group.Quoted(),
+          names.Order.Quoted(), names.Counter.Quoted(),
+          PackablePredicate(names.Inline), loose_.Name(), kEveryOrder)),
+      forget_tried_sql_(fmt::format(
+          kForgetTriedSql, loose_.Name(), names.Table.Quoted(),
+          names.Group.Quoted(), names.Order.Quoted(), names.Inline.Quoted())) {}
 
 auto Merged::InlineColumn(std::string_view column) -> sqlextpp::Identifier {
   return sqlextpp::Identifier{fmt::format("{}_inline", column)};
@@ -335,12 +404,12 @@ auto Merged::CurrentNames(sqlextpp::Sqlite3 db, ConfigId configId, Names stored)
 }
 
 auto Merged::IdleGroups(const sqlextpp::AnyValue& counter) const
-    -> sqlextpp::Select<sqlextpp::AnyValue> {
+    -> sqlextpp::Select<IdleGroup> {
   return {
       db_,
       idle_groups_sql_,
-      [](const sqlextpp::Cursor& row) -> sqlextpp::AnyValue {
-        return row.Any(0).value();
+      [](const sqlextpp::Cursor& row) -> IdleGroup {
+        return {.Group = row.Any(0).value(), .FromOrder = row.Int(1)};
       },
       counter,
   };
@@ -369,10 +438,20 @@ Merged::Writer::Writer(const Merged& table)
 Merged::Writer::RowMarker::RowMarker(const Merged& table)
     : Update(table.db_.Prepare(table.mark_row_packed_sql_)) {}
 
-auto Merged::Writer::InlineRows(const sqlextpp::AnyValue& group)
+Merged::Writer::TriedMarker::TriedMarker(const Merged& table)
+    : Upsert([&table] -> sqlextpp::Query {
+        if (!table.tracks_loose_) {
+          table.loose_.Create();
+          table.loose_.Clear();
+          sqlextpp::Sqlite3{table.db_}.Exec(table.forget_tried_sql_.c_str());
+        }
+        return table.db_.Prepare(table.mark_tried_sql_);
+      }()) {}
+
+auto Merged::Writer::InlineRows(const IdleGroup& idle)
     -> sqlextpp::Select<InlineRow>::Rows {
   return sqlextpp::Select<InlineRow>::Rows{
-      inline_rows_.Open(group),
+      inline_rows_.Open(idle.Group, idle.FromOrder),
       [](const sqlextpp::Cursor& row) -> InlineRow {
         return {
             .Order = row.Int(0),
@@ -393,6 +472,12 @@ void Merged::Writer::MarkPacked(const sqlextpp::AnyValue& group,
   }
 
   mark_packed_.Open(group, orders.First, orders.Last).Exec();
+}
+
+void Merged::Writer::MarkTried(const sqlextpp::AnyValue& group,
+                               std::int64_t throughOrder) {
+  auto& marker = tried_marker_ ? *tried_marker_ : tried_marker_.emplace(table_);
+  marker.Upsert.Open(group, throughOrder).Exec();
 }
 
 Merged::Rewriter::Rewriter(const Merged& table)

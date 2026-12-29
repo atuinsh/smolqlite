@@ -3,8 +3,8 @@
 
 #include "chunk_writer.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
+#include "smolqlite/tables/merged.hpp"
 #include "smolqlite/tier.hpp"
-#include "sqlextpp/sql3/any_value.hpp"
 
 namespace smolqlite::pack {
 
@@ -19,7 +19,7 @@ class InlinePacker {
       const tables::Checkpoints::Checkpoint& cutoff) -> bool;
 
  private:
-  [[nodiscard]] auto PackGroup(const sqlextpp::AnyValue& group,
+  [[nodiscard]] auto PackGroup(const tables::Merged::IdleGroup& idle,
                                const tables::Checkpoints::Checkpoint& cutoff)
       -> bool;
 

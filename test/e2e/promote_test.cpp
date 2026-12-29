@@ -140,7 +140,7 @@ TEST_CASE("promotion waits until the group's newest row is idle") {
   sessions.Service();
   sessions.Pass(kWeek.IdleTime());
   sessions.Write(
-      "INSERT INTO {0} (grp, ord, {1}) VALUES ('a', 41, 'one more message')");
+      "INSERT INTO {0} (grp, ord, {1}) VALUES ('a', 41, printf('%.64c', 'm'))");
   sessions.Service();
   CHECK(sessions.Tiers() == "'a:0,0,0 b:1'");
   CHECK(sessions.Mismatches() == std::nullopt);
@@ -161,7 +161,7 @@ TEST_CASE("promotion waits for a newer row that is not packed yet") {
 
   sessions.Pass(kWeek.IdleTime() - kDay.IdleTime());
   sessions.Write(
-      "INSERT INTO {0} (grp, ord, {1}) VALUES ('a', 41, 'one more message')");
+      "INSERT INTO {0} (grp, ord, {1}) VALUES ('a', 41, printf('%.64c', 'm'))");
   sessions.Service();
   CHECK(sessions.Tiers() == "'a:0,0 b:1'");
   CHECK(sessions.Mismatches() == std::nullopt);
@@ -294,9 +294,10 @@ TEST_CASE(
     "a row that takes the rowid an older checkpoint points at is not idle") {
   const Sessions sessions{{kDay, kWeek}};
   const auto insert = [&](std::string_view group) -> void {
-    sessions.Write(std::format(
-        "INSERT INTO {{0}} (grp, ord, {{1}}) VALUES ('{}', 1, 'one row')",
-        group));
+    sessions.Write(
+        std::format("INSERT INTO {{0}} (grp, ord, {{1}}) VALUES ('{}', 1, "
+                    "printf('%.64c', 'o'))",
+                    group));
   };
   insert("a");
   insert("b");
@@ -321,7 +322,7 @@ TEST_CASE("a row that replaces the newest one in place is not idle") {
 
   sessions.Write(
       "INSERT OR REPLACE INTO {0} (rowid, grp, ord, {1}) "
-      "SELECT max(rowid), 'c', 1, 'fresh' FROM {0}");
+      "SELECT max(rowid), 'c', 1, printf('%.64c', 'f') FROM {0}");
   sessions.Service();
   CHECK(sessions.Int("SELECT count(*) FROM merged "
                      "WHERE grp = 'c' AND body_inline IS x''") == 0);
@@ -341,15 +342,17 @@ TEST_CASE("rows that reuse the key that is the counter are not idle") {
                     .Counter = sqlextpp::Identifier{"seq"},
                     .Tiers = {kWeek},
                 });
-  db.Exec("INSERT INTO t (grp, body_inline) VALUES ('a', 'old'), ('a', 'old')");
+  db.Exec(
+      "INSERT INTO t (grp, body_inline) VALUES ('a', printf('%.64c', 'o')), "
+      "('a', printf('%.64c', 'o'))");
   db.Service();
   db.Exec("UPDATE _smolqlite_1_checkpoints SET time_ms = 0");
 
   db.Exec(
       "DELETE FROM t;"
-      "INSERT INTO t (grp, body_inline) VALUES ('b', 'new')");
+      "INSERT INTO t (grp, body_inline) VALUES ('b', printf('%.64c', 'n'))");
   db.Service();
-  CHECK(db.Eval("(SELECT body_inline FROM t)") == "'new'");
+  CHECK(db.Int("SELECT count(*) FROM t WHERE body_inline IS x''") == 0);
 }
 
 TEST_CASE("a table renamed with legacy_alter_table still takes writes") {
@@ -420,7 +423,7 @@ TEST_CASE("promotion leaves chunks already in its tier alone") {
 
   sessions.Write(
       "INSERT INTO {0} (grp, ord, {1}) "
-      "VALUES ('a', 0, 'one message before'), ('a', 41, 'one message after')");
+      "VALUES ('a', 0, printf('%.64c', 'b')), ('a', 41, printf('%.64c', 'a'))");
   sessions.Service();
   sessions.Pass(kWeek.IdleTime());
   sessions.Service();
@@ -471,7 +474,7 @@ TEST_CASE("promotion drops the bytes of deleted and overwritten rows") {
   sessions.Service();
   sessions.Write("DELETE FROM {0} WHERE grp = 'a' AND ord = 5");
   sessions.Write(
-      "UPDATE {0} SET {1} = 'replacement' WHERE grp = 'b' AND ord = 9");
+      "UPDATE {0} SET {1} = printf('%.64c', 'r') WHERE grp = 'b' AND ord = 9");
   CHECK(sessions.Holding("secret") == 2);
 
   sessions.Pass(kWeek.IdleTime());
@@ -492,7 +495,7 @@ TEST_CASE("a key whose entry promotion dropped packs again") {
   CHECK(sessions.Tiers() == "'a:1 b:1'");
 
   sessions.Write(
-      "INSERT INTO {0} (grp, ord, {1}) VALUES ('a', 1, 'written again')");
+      "INSERT INTO {0} (grp, ord, {1}) VALUES ('a', 1, printf('%.64c', 'w'))");
   sessions.Service();
   CHECK(sessions.Tiers() == "'a:0,1 b:1'");
   CHECK(sessions.Eval("(SELECT body_inline FROM merged "
@@ -578,12 +581,13 @@ TEST_CASE("promotion matches sparse markers and preserves text and blobs") {
   const Sessions sessions{{kFresh, kWeek}};
   sessions.Write(
       "INSERT INTO {0} (grp, ord, {1}) VALUES "
-      "('g', -1, 'first'), ('g', 1, x''), ('g', 2, x'00ff'), "
+      "('g', -1, 'first ' || printf('%.256c', 'f')), ('g', 1, x''), ('g', 2, "
+      "x'00ff'), "
       "('g', 3, ''), ('g', 4, 'last')");
   sessions.Service();
   sessions.Write(
       "INSERT OR REPLACE INTO {0} (grp, ord, {1}) "
-      "VALUES ('g', -1, 'replaced')");
+      "VALUES ('g', -1, printf('%.256c', 'r'))");
   sessions.Service();
   sessions.Pass(kWeek.IdleTime());
   sessions.Service();
@@ -629,7 +633,7 @@ TEST_CASE("a service deadline is shared across columns and tiers") {
         db.CreateTable(table);
         db.Merge(table, {kFresh, kWeek});
         db.Exec(std::format("INSERT INTO {} (grp, ord, body_inline) "
-                            "VALUES ('g', 1, 'hello')",
+                            "VALUES ('g', 1, printf('%.64c', 'h'))",
                             table)
                     .c_str());
       });

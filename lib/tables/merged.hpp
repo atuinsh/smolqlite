@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -10,6 +11,7 @@
 
 #include "checkpoints.hpp"
 #include "chunks.hpp"
+#include "loose.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 #include "sqlextpp/sql3/identifier.hpp"
 #include "sqlextpp/sql3/query.hpp"
@@ -31,6 +33,9 @@ class Merged {
  public:
   static constexpr std::string_view kPackedMarker = "x''";
 
+  static constexpr std::int64_t kEveryOrder =
+      std::numeric_limits<std::int64_t>::max();
+
   struct Names {
     sqlextpp::Identifier Table;
     sqlextpp::Identifier Column;
@@ -41,6 +46,12 @@ class Merged {
 
     [[nodiscard]] friend auto operator==(const Names&, const Names&)
         -> bool = default;
+  };
+
+  struct IdleGroup {
+    sqlextpp::AnyValue Group;
+    /// The rows before this order were tried already and stay loose.
+    std::int64_t FromOrder;
   };
 
   struct InlineRow {
@@ -69,20 +80,27 @@ class Merged {
       -> Names;
 
   [[nodiscard]] auto IdleGroups(const sqlextpp::AnyValue& counter) const
-      -> sqlextpp::Select<sqlextpp::AnyValue>;
+      -> sqlextpp::Select<IdleGroup>;
 
   [[nodiscard]] auto IdleGroupsInTier(
       TierId tier, const Checkpoints::Checkpoint& cutoff) const
       -> sqlextpp::Select<sqlextpp::AnyValue>;
 
+  /// Let the next passes try every loose row again.
+  void ForgetTried() const { loose_.Clear(); }
+
   class Writer {
    public:
     explicit Writer(const Merged& table);
 
-    [[nodiscard]] auto InlineRows(const sqlextpp::AnyValue& group)
+    [[nodiscard]] auto InlineRows(const IdleGroup& idle)
         -> sqlextpp::Select<InlineRow>::Rows;
 
     void MarkPacked(const sqlextpp::AnyValue& group, Chunks::Range orders);
+
+    /// Leave the group's loose rows alone until the group changes. Rows after
+    /// `throughOrder` are still due.
+    void MarkTried(const sqlextpp::AnyValue& group, std::int64_t throughOrder);
 
    private:
     // IWYU pragma: no_forward_declare smolqlite::tables::Merged::Writer::RowMarker
@@ -92,10 +110,18 @@ class Merged {
       sqlextpp::Query Update;
     };
 
+    // IWYU pragma: no_forward_declare smolqlite::tables::Merged::Writer::TriedMarker
+    struct TriedMarker {
+      explicit TriedMarker(const Merged& table);
+
+      sqlextpp::Query Upsert;
+    };
+
     const Merged& table_;
     sqlextpp::Query inline_rows_;
     sqlextpp::Query mark_packed_;
     std::optional<RowMarker> row_marker_;
+    std::optional<TriedMarker> tried_marker_;
   };
 
   class Rewriter {
@@ -112,12 +138,16 @@ class Merged {
 
  private:
   sqlextpp::Sqlite3 db_;
+  Loose loose_;
+  bool tracks_loose_;
   std::string idle_groups_sql_;
   std::string idle_groups_in_tier_sql_;
   std::string packed_orders_sql_;
   std::string inline_rows_sql_;
   std::string mark_packed_sql_;
   std::string mark_row_packed_sql_;
+  std::string mark_tried_sql_;
+  std::string forget_tried_sql_;
 };
 
 }  // namespace smolqlite::tables
