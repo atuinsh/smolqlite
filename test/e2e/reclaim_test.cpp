@@ -112,7 +112,11 @@ TEST_CASE("a chunk goes away once all of its rows are deleted") {
 TEST_CASE("a chunk loses the bytes of its deleted and overwritten rows") {
   const std::string write =
       GENERATE("DELETE FROM {0} WHERE grp = 'a' AND ord = 40",
-               "UPDATE {0} SET {1} = 'replaced' WHERE grp = 'a' AND ord = 40");
+               "UPDATE {0} SET {1} = 'replaced' WHERE grp = 'a' AND ord = 40",
+               "INSERT OR REPLACE INTO {0} (grp, ord, {1}) "
+               "VALUES ('a', 40, 'replaced')",
+               "INSERT INTO {0} (grp, ord, {1}) VALUES ('c', 1, 'moved');"
+               "UPDATE OR REPLACE {0} SET grp = 'a', ord = 40 WHERE grp = 'c'");
   const bool promoted = GENERATE(false, true);
   CAPTURE(write, promoted);
   const Notes notes{{kFresh, kWeek}};
@@ -155,6 +159,37 @@ TEST_CASE("rows written again at deleted keys are packed") {
                    "WHERE body_inline IS NOT x''") == 0);
   CHECK(notes.Holding("first") == 0);
   CHECK(notes->Eval(kExtents) == "'a:0:1-40 b:0:1-40'");
+  CHECK(notes.Mismatches() == std::nullopt);
+}
+
+TEST_CASE("a chunk goes away once REPLACE overwrites all of its rows") {
+  const Notes notes{{kFresh, kWeek}};
+  notes.Fill("first");
+  notes->Service();
+
+  notes.Write(
+      "INSERT OR REPLACE INTO {0} (grp, ord, {1}) "
+      "SELECT grp, ord, 'second' FROM {0}");
+  notes.Write("DELETE FROM {0}");
+  notes->Service();
+  CHECK(notes->Int("SELECT count(*) FROM _smolqlite_1_chunks") == 0);
+  CHECK(notes->Int(kDeadCount) == 0);
+}
+
+TEST_CASE("a late row inside a chunk's range leaves the chunk alone") {
+  const Notes notes{{kFresh, kWeek}};
+  notes.Fill("note");
+  notes.Write("DELETE FROM {0} WHERE ord = 20");
+  notes->Service();
+  const auto untouched =
+      notes->Int("SELECT id FROM _smolqlite_1_chunks WHERE grp = 'a'");
+
+  notes.Write("INSERT INTO {0} (grp, ord, {1}) VALUES ('a', 20, 'late')");
+  REQUIRE(notes->Int(kDeadCount) == 1);
+  notes->Service();
+  CHECK(notes->Int("SELECT id FROM _smolqlite_1_chunks WHERE grp = 'a'") ==
+        untouched);
+  CHECK(notes->Int(kDeadCount) == 0);
   CHECK(notes.Mismatches() == std::nullopt);
 }
 

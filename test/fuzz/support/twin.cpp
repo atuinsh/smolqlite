@@ -47,7 +47,9 @@ constexpr std::string_view kLastingSchemaSql =
     "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT GLOB "
     "'_smolqlite_*_loose*' AND name NOT GLOB '_smolqlite_*_dictionaries' "
     "AND name NOT GLOB '_smolqlite_*_newest_delete' "
-    "AND name NOT GLOB '_smolqlite_*_reuse_insert' ORDER BY 1, 2";
+    "AND name NOT GLOB '_smolqlite_*_reuse_insert' "
+    "AND name NOT GLOB '_smolqlite_[0-9]_insert' "
+    "AND name NOT GLOB '_smolqlite_[0-9]_move' ORDER BY 1, 2";
 constexpr std::int64_t kOrders = 24;
 constexpr std::int64_t kUniques = 5;
 constexpr std::int64_t kMaxTimeoutMs =
@@ -792,6 +794,15 @@ struct Twin::Statement {
   std::optional<std::pair<Value, Value>> Key;
   bool Sorted = false;
 };
+
+auto Schema::HasOtherKey() const -> bool {
+  const auto is_key = [](std::string_view sql) -> bool {
+    return sql.contains("UNIQUE") || sql.contains("PRIMARY KEY");
+  };
+  return Unique || Shape == Layout::kOrderIsRowid ||
+         std::ranges::any_of(Bodies, is_key, &BodyColumn::Declaration) ||
+         std::ranges::any_of(Clauses, is_key);
+}
 
 auto Schema::Generate(FuzzedDataProvider& fdp, Hazards risk, Journal journal)
     -> Schema {
@@ -1577,9 +1588,10 @@ auto Twin::Pair(const Connection& db, const Statement& statement) -> bool {
   }
 
   // TODO(#130): finish these tables too once smolqlite notices the rows that
-  // REPLACE deletes without firing a trigger. Their chunks never shrink.
-  leaks_chunks_ = leaks_chunks_ || (smol.Ok() && !schema_.RecursiveTriggers &&
-                                    smol_sql.contains("REPLACE"));
+  // REPLACE deletes at another key than the one it writes.
+  leaks_chunks_ =
+      leaks_chunks_ || (smol.Ok() && !schema_.RecursiveTriggers &&
+                        schema_.HasOtherKey() && smol_sql.contains("REPLACE"));
   const bool refused = !smol.Ok() && converted_ && IsRefusal(smol);
   const bool rolled_back = in_transaction && db.IsAutocommit();
   if (smol.Ok() || (!refused && !rolled_back)) {
@@ -3016,13 +3028,15 @@ auto Twin::PlantDictionary(const Connection& db, std::int64_t config) const
 }
 
 auto Twin::Downgrade(const Connection& db) -> bool {
-  // Every release so far made the other triggers. These two came with #125,
-  // and _loose came with #51.
+  // Every release so far made the other triggers. _loose came with
+  // #51, and the rest of these triggers came after it.
   std::vector<std::string> statements = {"BEGIN"};
   for (const std::int64_t config : MergedConfigs()) {
     for (const std::string_view trigger : {
              "newest_delete",
              "reuse_insert",
+             "insert",
+             "move",
              "loose_update",
              "loose_insert",
              "loose_delete",

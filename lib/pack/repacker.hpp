@@ -2,9 +2,13 @@
 #define SMOLQLITE_PACK_REPACKER_HPP
 
 #include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
 
 #include "chunk_builder.hpp"
 #include "chunk_writer.hpp"
+#include "smolqlite/chunk.hpp"
 #include "smolqlite/compressors/zstd.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/dictionaries.hpp"
@@ -31,9 +35,24 @@ class Repacker {
               const tables::Chunks::Source& source, std::ptrdiff_t gap,
               ChunkBuilder& pending);
 
+  /// Rewrite a chunk without its dead rows, or keep it if every row is live.
+  void Reclaim(const sqlextpp::AnyValue& group,
+               const tables::Chunks::Source& source);
+
   void Flush(const sqlextpp::AnyValue& group, const ChunkBuilder& pending);
 
  private:
+  [[nodiscard]] auto LiveOrders(const sqlextpp::AnyValue& group,
+                                tables::Chunks::Range orders)
+      -> std::vector<std::int64_t>;
+
+  [[nodiscard]] auto Decode(const tables::Chunks::Extent& extent) -> Chunk;
+
+  void Rewrite(const sqlextpp::AnyValue& group,
+               const tables::Chunks::Source& source, const Chunk& chunk,
+               std::span<const std::int64_t> live, std::ptrdiff_t gap,
+               ChunkBuilder& pending);
+
   ColumnPass& pass_;
   ChunkWriter writer_;
   ZstdDecoder<tables::Dictionaries> decoder_;
