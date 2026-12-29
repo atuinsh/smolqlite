@@ -133,7 +133,7 @@ auto ChunkCache::Of(sqlextpp::Sqlite3 db, ConfigId configId)
     if (!tables::Chunks{db, configId}.Exists()) {
       return std::nullopt;
     }
-    found = caches.ByConfig.try_emplace(configId, db, configId).first;
+    found = caches.ByConfig.emplace(configId, ChunkCache{db, configId}).first;
   }
 
   auto& cache = found->second;

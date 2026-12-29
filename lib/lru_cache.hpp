@@ -23,9 +23,9 @@ class LruCache {
       : budget_bytes_(budgetBytes) {}
 
   LruCache(const LruCache&) = delete;
-  LruCache(LruCache&&) = delete;
+  LruCache(LruCache&&) = default;
   auto operator=(const LruCache&) -> LruCache& = delete;
-  auto operator=(LruCache&&) -> LruCache& = delete;
+  auto operator=(LruCache&&) -> LruCache& = default;
   ~LruCache() = default;
 
   template <typename Source, std::invocable F>
