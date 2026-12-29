@@ -42,7 +42,10 @@ namespace {
 constexpr std::string_view kOptions = R"({
   "group": "grp",
   "order": "ord",
-  "tiers": [{"idle_time_ms": 0, "chunk_size_bytes": 4096, "level": 1}],
+  "tiers": [
+    {"idle_time_ms": 0, "chunk_size_bytes": 4096, "level": 1},
+    {"idle_time_ms": 200, "chunk_size_bytes": 32768, "level": 3}
+  ],
   "cache_size_bytes": 65536
 })";
 constexpr int kBusyTimeoutMs = 60'000;

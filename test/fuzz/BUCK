@@ -1,6 +1,10 @@
 cxx_library(
   name = "support",
-  srcs = glob(["support/*.cpp"], exclude = ["support/replay.cpp"]),
+  srcs = glob(["support/*.cpp"], exclude = ["support/clock.cpp", "support/replay.cpp"]) + select({
+    "DEFAULT": ["support/clock.cpp"],
+    # The clock is inline in the headers there, so nothing can replace it.
+    "config//os:windows": [],
+  }),
   exported_deps = [
     "//:extension",
     "//:lib",
@@ -20,10 +24,22 @@ _HARNESSES = {
   "column": [],
   "concurrent": [],
   "crash": [],
+  "dictionary": [],
   "differential": [],
   "faults": [],
+  "idle": [],
   "options_json": [],
 }
+
+# Each input stores a megabyte, which makes the default too slow for CI.
+_RANDOM_INPUTS = {"dictionary": 5}
+
+_TEST_ONLY = ["constraints//:fuzzer[none]"]
+_STOPS_CLOCK = select({
+  "DEFAULT": [],
+  # Nothing meets this constraint, so the target is skipped.
+  "config//os:windows": ["config//os:none"],
+})
 
 [
   cxx_binary(
@@ -43,7 +59,7 @@ _HARNESSES = {
 cxx_test(
   name = "soak_test",
   srcs = ["soak.cpp"],
-  target_compatible_with = ["constraints//:fuzzer[none]"],
+  target_compatible_with = _TEST_ONLY,
   deps = [":support"],
 )
 
@@ -59,8 +75,8 @@ cxx_test(
   cxx_test(
     name = name + "_test",
     srcs = [name + ".cpp", "support/replay.cpp"],
-    args = ["--seeded", "$(location :{}_corpus)".format(name)],
-    target_compatible_with = ["constraints//:fuzzer[none]"],
+    args = ["--seeded={}".format(_RANDOM_INPUTS.get(name, 200)), "$(location :{}_corpus)".format(name)],
+    target_compatible_with = _TEST_ONLY + (_STOPS_CLOCK if name == "idle" else []),
     deps = [":support"] + deps,
   )
   for name, deps in _HARNESSES.items()
