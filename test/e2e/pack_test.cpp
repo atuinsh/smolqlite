@@ -86,33 +86,32 @@ TEST_CASE("smolqlite_service writes a chunk back after its rows change") {
 }
 
 TEST_CASE("loose rows are tried again once a dictionary is trained") {
-  constexpr std::string_view kLoose =
-      "SELECT count(*) FROM t WHERE grp = -1 AND body_inline IS NOT x''";
   constexpr std::string_view kText =
       "The build finished, and every test in the suite passed on the first "
       "attempt.";
+  // The loose row comes first, in a group of its own or in the group whose
+  // later rows train the dictionary.
+  const auto* const group = GENERATE("1 + i / 8", "0");
+  CAPTURE(group);
   const smolqlite::sqlutils::Db db;
   db.CreateTable("t");
   db.Merge("t", {kPackAll});
   db.Exec(
-      std::format("INSERT INTO t (grp, ord, body_inline) VALUES (-1, 1, '{}')",
+      std::format("INSERT INTO t (grp, ord, body_inline) VALUES (0, -1, '{}')",
                   kText)
           .c_str());
   db.Service();
-  REQUIRE(db.Int(kLoose) == 1);
+  REQUIRE(db.Int("SELECT count(*) FROM t WHERE body_inline IS x''") == 0);
 
   db.Exec(std::format(R"(
     WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 1200)
     INSERT INTO t (grp, ord, body_inline)
-    SELECT i / 8, i, '{}' || hex(randomblob(2048)) FROM n)",
-                      kText)
+    SELECT {}, i, '{}' || hex(randomblob(2048)) FROM n)",
+                      group, kText)
               .c_str());
   db.Service();
   REQUIRE(db.Int("SELECT count(*) FROM _smolqlite_1_dictionaries") == 1);
-
-  db.Exec("INSERT INTO t (grp, ord, body_inline) VALUES (-2, 1, zeroblob(64))");
-  db.Service();
-  CHECK(db.Int(kLoose) == 0);
+  CHECK(db.Int("SELECT count(*) FROM t WHERE body_inline IS NOT x''") == 0);
 }
 
 TEST_CASE("a table created anew forgets the loose rows of the old one") {

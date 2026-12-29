@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "chunk_builder.hpp"
+#include "column_dictionary.hpp"
 #include "column_pass.hpp"
 #include "smolqlite/algos.hpp"
 #include "smolqlite/chunk.hpp"
@@ -69,6 +70,7 @@ auto InlinePacker::PackGroup(const tables::Merged::IdleGroup& idle,
         };
       });
 
+  const bool trained = pass_.Dictionary.Trained();
   bool rejected = false;
   std::int64_t reached = tables::Merged::kEveryOrder;
   const bool finished =
@@ -85,7 +87,8 @@ auto InlinePacker::PackGroup(const tables::Merged::IdleGroup& idle,
                             reached = orders.Last;
                             return !pass_.Expired();
                           });
-  if (rejected) {
+  // A dictionary that this group trained can shrink the rows before it.
+  if (rejected && pass_.Dictionary.Trained() == trained) {
     merged.MarkTried(group, finished ? tables::Merged::kEveryOrder : reached);
   }
 

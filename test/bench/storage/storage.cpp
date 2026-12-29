@@ -99,9 +99,6 @@ void PackThrough(const Db& db, std::size_t tier) {
       tier == 0 ? std::string{kInline} : std::format(kBelowTier, tier);
   auto pending = db.Int(remaining);
   while (pending > 0) {
-    // A pass without writes since the last one is skipped, and rows left inline
-    // before a dictionary was trained are due again.
-    db.Exec("UPDATE _smolqlite_1_checkpoints SET time_ms = time_ms");
     db.Service();
     const auto next = db.Int(remaining);
     // Rows that a chunk would not shrink stay inline.

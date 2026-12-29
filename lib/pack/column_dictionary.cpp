@@ -93,6 +93,7 @@ auto ColumnDictionary::Wrote(const tables::Chunks& chunks, std::size_t bytes)
 
   if (dictionary_) {
     dictionaries_.Insert(*dictionary_);
+    trained_ = true;
   }
   return dictionary_.has_value();
 }
