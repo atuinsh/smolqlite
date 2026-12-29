@@ -20,8 +20,10 @@ _HARNESSES = {
   "column": [],
   "concurrent": [],
   "crash": [],
+  "dictionary": [],
   "differential": [],
   "faults": [],
+  "idle": [],
   "options_json": [],
 }
 

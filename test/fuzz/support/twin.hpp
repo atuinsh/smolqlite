@@ -90,6 +90,9 @@ struct Schema {  // NOLINT(clang-analyzer-optin.performance.Padding)
   std::vector<std::string> Pragmas;
   /// `SQLITE_DBCONFIG_*` options every connection sets after opening.
   std::vector<std::pair<int, bool>> DbConfigs;
+  /// Whether to give each merged column a trained dictionary up front, since a
+  /// fuzz input rarely stores enough for smolqlite to train its own.
+  bool Dictionary;
   /// Smolqlite tables outside `main` that every connection sees, which
   /// smolqlite must never read: TEMP tables named like smolqlite's own.
   enum class Decoy : std::uint8_t { kNone, kTemp } Decoys;
@@ -157,6 +160,13 @@ class Twin final {
   [[nodiscard]] auto Write(const Connection& db) -> bool;
   [[nodiscard]] auto Read(const Connection& db) -> bool;
   [[nodiscard]] auto Service(const Connection& db) -> bool;
+  /// Let every row go idle, run service until it has nothing left to do, and
+  /// require that it reclaimed every dead row, moved every chunk to the last
+  /// tier, and left only rows loose that a chunk would not shrink. Only for
+  /// connections without faults or open transactions.
+  void Finish(const Connection& db);
+  /// Write enough rows at once for smolqlite to train a dictionary.
+  [[nodiscard]] auto WriteBulk(const Connection& db) -> bool;
   /// Copy the database, require the copy to hold the same rows and work, and
   /// sometimes corrupt the copy's chunks to see that reads notice.
   [[nodiscard]] auto Copy(const Connection& db) -> bool;
@@ -170,6 +180,8 @@ class Twin final {
   [[nodiscard]] auto Advance(OpenRead& read, std::size_t rows) const -> bool;
   /// Move every checkpoint back in time, as if the tables sat idle that long.
   [[nodiscard]] auto Elapse(const Connection& db) const -> bool;
+  [[nodiscard]] auto Elapse(const Connection& db, std::int64_t elapsedMs) const
+      -> bool;
 
   /// Roll back whatever an interrupted step left open, then check that an
   /// interrupted conversion changed nothing.
@@ -205,6 +217,12 @@ class Twin final {
     /// `Convert`.
     std::vector<std::vector<Row>> Schemas;
   };
+
+  /// The ids of the columns that smolqlite has merged.
+  [[nodiscard]] auto MergedConfigs() const -> std::vector<std::int64_t>;
+  [[nodiscard]] auto StoresDictionary(const Connection& db,
+                                      std::int64_t config) const
+      -> std::optional<bool>;
 
   [[nodiscard]] auto Pair(const Connection& db, const Statement& statement)
       -> bool;
@@ -248,11 +266,28 @@ class Twin final {
       -> Outcome;
   /// The statements that rebuild a table the way sqlite documents for changes
   /// ALTER TABLE cannot make, recreating its indexes, triggers and every view.
-  [[nodiscard]] auto Rebuild(const Connection& db, const Names& names) const
+  /// Leaves smolqlite's own objects out unless `keep_internal`.
+  [[nodiscard]] auto Rebuild(const Connection& db, const Names& names,
+                             bool keep_internal) const
       -> std::optional<std::vector<std::string>>;
+  /// Corrupt or delete the dictionary that `copy`'s chunks were packed with.
+  [[nodiscard]] auto TamperDictionary(const Connection& copy,
+                                      std::int64_t config) const -> bool;
   /// Call smolqlite in a way it must refuse, and require nothing to change.
   [[nodiscard]] auto Misuse(const Connection& db) -> bool;
   /// Require `sql` to fail; false if the failure was a tolerated fault.
+  /// Give the merged column `config` a dictionary trained at startup.
+  [[nodiscard]] auto PlantDictionary(const Connection& db,
+                                     std::int64_t config) const -> bool;
+  /// Turn smolqlite's objects into the ones that an older release made.
+  [[nodiscard]] auto Downgrade(const Connection& db) -> bool;
+  void RequireLooseRowsStayLoose(const Connection& db, std::size_t body,
+                                 std::int64_t config) const;
+  [[nodiscard]] auto WhileAttached(const Connection& db,
+                                   std::span<const Value> merge_call) const
+      -> bool;
+  [[nodiscard]] auto RefuseNewerFormat(const Connection& copy,
+                                       std::int64_t config) const -> bool;
   [[nodiscard]] auto Refused(const Connection& db, std::string_view sql,
                              std::span<const Value> params = {}) const -> bool;
   [[nodiscard]] auto MergeInternal(const Connection& db) const -> bool;
@@ -260,6 +295,11 @@ class Twin final {
                                      std::span<const Value> merge_call) const
       -> bool;
   [[nodiscard]] auto ReadDirectly(const Connection& db) const -> bool;
+  /// Require `_smolqlite_read` to keep a byte order mark that starts a value.
+  [[nodiscard]] auto ReadsMarkedText(const Connection& db,
+                                     const Value& config) const -> bool;
+  [[nodiscard]] auto ServiceFor(const Connection& db,
+                                std::int64_t timeout_ms) const -> bool;
   /// Convert inside a transaction or, with `savepoint`, a savepoint, roll it
   /// back, and require the table as it was; false if a fault interrupted it.
   [[nodiscard]] auto ConvertAndRollBack(const Connection& db, bool savepoint)

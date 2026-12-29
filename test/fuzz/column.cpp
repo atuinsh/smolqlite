@@ -54,5 +54,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
     Violation("the final service runs without faults", "");
   }
 
+  twin.Finish(*db);
+
   return 0;
 }

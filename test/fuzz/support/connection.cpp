@@ -24,6 +24,7 @@
 
 extern "C" auto sqlite3_smolqlite_init(sqlite3* db, char** pzErrMsg,
                                        const sqlite3_api_routines* pApi) -> int;
+#include "fuzz/phrases.hpp"
 
 namespace smolqlite::fuzz {
 
@@ -211,6 +212,13 @@ void ReplaceBom(sqlite3_context* context, int /*argc*/, sqlite3_value** argv) {
   *replaced = kReplacement;
   sqlite3_result_text16(context, replaced, bytes, sqlite3_free);
 }
+/// `fuzz_phrase(seed, size)`: the same `PhraseBytes` for the same arguments.
+void Phrase(sqlite3_context* context, int /*argc*/, sqlite3_value** argv) {
+  const auto seed = static_cast<std::uint64_t>(sqlite3_value_int64(argv[0]));
+  const auto size = static_cast<std::size_t>(sqlite3_value_int64(argv[1]));
+  const std::string bytes = PhraseBytes(seed, size);
+  sqlite3_result_blob64(context, bytes.data(), bytes.size(), SQLITE_TRANSIENT);
+}
 // NOLINTEND(misc-const-correctness)
 
 auto RegisterReplaceBom(sqlite3* db, char** /*error*/,
@@ -224,6 +232,13 @@ auto RegisterReplaceBom(sqlite3* db, char** /*error*/,
                                  &PassThrough, nullptr, nullptr, nullptr);
   if (code != SQLITE_OK) {
     return code;
+  }
+
+  if (const int phrase = sqlite3_create_function_v2(
+          db, "fuzz_phrase", 2, SQLITE_UTF8 | kFlags, nullptr, &Phrase, nullptr,
+          nullptr, nullptr);
+      phrase != SQLITE_OK) {
+    return phrase;
   }
 
   return sqlite3_create_function_v2(db, kName, 1, SQLITE_UTF16 | kFlags,
@@ -482,6 +497,7 @@ auto Connection::TriggersEnabled() const noexcept -> bool {
 }
 
 void RegisterExtension() {
+  static_cast<void>(TrainedDictionary());
   sqlite3_auto_extension(reinterpret_cast<void (*)()>(&sqlite3_smolqlite_init));
   sqlite3_auto_extension(reinterpret_cast<void (*)()>(&RegisterReplaceBom));
 }
