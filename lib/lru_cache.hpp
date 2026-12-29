@@ -19,13 +19,13 @@ concept Weighed = requires(const V& value) {
 template <typename K, Weighed V, typename Hash = std::hash<K>>
 class LruCache {
  public:
-  [[nodiscard]] explicit LruCache(std::size_t budgetBytes) noexcept
+  [[nodiscard]] explicit LruCache(std::size_t budgetBytes)
       : budget_bytes_(budgetBytes) {}
 
   LruCache(const LruCache&) = delete;
-  LruCache(LruCache&&) noexcept = default;
+  LruCache(LruCache&&) = delete;
   auto operator=(const LruCache&) -> LruCache& = delete;
-  auto operator=(LruCache&&) noexcept -> LruCache& = default;
+  auto operator=(LruCache&&) -> LruCache& = delete;
   ~LruCache() = default;
 
   template <typename Source, std::invocable F>
