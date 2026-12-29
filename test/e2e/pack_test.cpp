@@ -50,6 +50,8 @@ TEST_CASE("smolqlite_service packs loose rows again once their group changes") {
   const char* const change = GENERATE(
       "INSERT INTO t (grp, ord, body_inline) SELECT grp, 2, body_inline FROM t",
       "UPDATE t SET body_inline = zeroblob(64)",
+      "INSERT OR REPLACE INTO t (rowid, grp, ord, body_inline) "
+      "SELECT rowid, grp, ord, zeroblob(64) FROM t",
       "DELETE FROM t; "
       "INSERT INTO t (grp, ord, body_inline) VALUES ('g', 1, zeroblob(64))");
   CAPTURE(change);

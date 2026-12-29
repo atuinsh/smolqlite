@@ -122,10 +122,16 @@ SELECT ?1, iif(?2 < {7}, ?2 + 1, NULL), max({4})
  WHERE {2} = ?1 AND {2} = ?1 COLLATE BINARY AND {5}
 HAVING count(*) > 0)";
 
+// REPLACE fires neither the delete nor the update trigger, and the new row can
+// keep the counter of the old one, so inserts forget the group too.
 constexpr std::string_view kForgetTriedSql = R"(
 CREATE TRIGGER main.{0}_update AFTER UPDATE OF {2}, {3}, {4} ON {1}
 BEGIN
   DELETE FROM {0} WHERE grp = OLD.{2};
+  DELETE FROM {0} WHERE grp = NEW.{2};
+END;
+CREATE TRIGGER main.{0}_insert AFTER INSERT ON {1}
+BEGIN
   DELETE FROM {0} WHERE grp = NEW.{2};
 END;
 CREATE TRIGGER main.{0}_delete AFTER DELETE ON {1}
