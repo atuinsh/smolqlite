@@ -331,6 +331,29 @@ TEST_CASE("a row that replaces the newest one in place is not idle") {
   CHECK(sessions.Mismatches() == std::nullopt);
 }
 
+TEST_CASE("rows that reuse the rowid of a replaced row are not idle") {
+  const std::string_view remove =
+      GENERATE("DELETE FROM {0}", "DELETE FROM {0} WHERE grp = 'b'");
+  CAPTURE(remove);
+  const Sessions sessions{{kDay, kWeek}};
+  sessions.Write(kInsertSessionsSql);
+  sessions.Service();
+  sessions.Pass(kWeek.IdleTime());
+
+  // The row that the checkpoint points at moves to a new rowid.
+  sessions.Write(
+      "INSERT OR REPLACE INTO {0} (grp, ord, {1}) "
+      "SELECT grp, ord, printf('%.64c', 'r') FROM {0} "
+      "ORDER BY rowid DESC LIMIT 1");
+  sessions.Write(remove);
+  sessions.Write(
+      "INSERT INTO {0} (grp, ord, {1}) VALUES ('c', 1, printf('%.64c', 'n'))");
+  sessions.Service();
+  CHECK(sessions.Int("SELECT count(*) FROM merged "
+                     "WHERE grp = 'c' AND body_inline IS x''") == 0);
+  CHECK(sessions.Mismatches() == std::nullopt);
+}
+
 TEST_CASE("rows that reuse the key that is the counter are not idle") {
   const smolqlite::sqlutils::Db db;
   db.Exec(

@@ -209,10 +209,11 @@ BEGIN
 END;
 CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_newest_delete AFTER DELETE ON {1}
 WHEN {11} AND OLD.{12} < {14}
- AND OLD.{12} = (SELECT counter FROM {13}
-                  ORDER BY time_ms DESC, rowid DESC LIMIT 1)
+ AND (SELECT counter = OLD.{12}
+          OR (typeof(counter) = 'integer' AND counter < OLD.{12}) FROM {13}
+       ORDER BY time_ms DESC, rowid DESC LIMIT 1) IS TRUE
 BEGIN
-  UPDATE {13} SET counter = OLD.{12} - 0.5 WHERE counter = OLD.{12};
+  UPDATE {13} SET counter = min(CAST(counter AS REAL), OLD.{12} - 0.5);
 END;
 CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_reuse_insert AFTER INSERT ON {1}
 WHEN {11} AND NEW.{12} < {14}
@@ -230,8 +231,12 @@ END;)";
 // next row to take a covered rowid lowers the checkpoints below itself.
 //
 // REPLACE doesn't fire the delete trigger, so a row inserted right where the
-// newest checkpoint points lowers it too. Replacing an older row counts as an
-// update: lowering the checkpoints would make every row above it look new.
+// newest checkpoint points lowers it too. REPLACE can also move that row to a
+// new rowid above the checkpoint, so deleting any row above it turns it into a
+// real number as well. That updates every checkpoint, because a subquery that
+// finds the newest one makes SQLite build a temporary table. Replacing an older
+// row counts as an update: lowering the checkpoints would make every row above
+// it look new.
 //
 // The triggers must not name the merged table: a rename under
 // `PRAGMA legacy_alter_table` leaves such a name behind, and every write fails.
