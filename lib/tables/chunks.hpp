@@ -45,6 +45,7 @@ class Chunks {
     Range Orders;
     TierId Tier;
     std::chrono::sys_time<std::chrono::milliseconds> IdleSince;
+    std::int64_t RowCount;
     std::span<const std::byte> Data;
   };
 
@@ -60,6 +61,10 @@ class Chunks {
   [[nodiscard]] auto Empty() const -> bool;
 
   void EnsureTiering(const Checkpoints::Checkpoint& first);
+
+  /// Chunks from before row counts keep `NULL`, and so do the chunks that an
+  /// older release writes.
+  void EnsureRowCounts();
 
   [[nodiscard]] auto Data(std::int64_t chunkId) const
       -> sqlextpp::Select<std::span<const std::byte>>;

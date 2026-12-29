@@ -1,7 +1,5 @@
 #include "promoter.hpp"
 
-#include <fmt/format.h>
-
 #include <algorithm>
 #include <compare>
 #include <cstddef>
@@ -9,13 +7,10 @@
 #include <functional>
 #include <ranges>
 #include <span>
-#include <string>
-#include <string_view>
 #include <vector>
 
 #include "column_pass.hpp"
 #include "repacker.hpp"
-#include "smolqlite/chunk.hpp"
 #include "smolqlite/tables/checkpoints.hpp"
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/merged.hpp"
@@ -23,31 +18,6 @@
 #include "sqlextpp/sql3/any_value.hpp"
 
 namespace smolqlite::pack {
-
-namespace {
-
-void ValidateRanges(std::span<const tables::Chunks::Source> sources) {
-  const auto orders = sources |
-                      std::views::transform(&tables::Chunks::Source::Chunk) |
-                      std::views::transform(&tables::Chunks::Extent::Orders);
-  if (std::ranges::any_of(orders, [](tables::Chunks::Range range) -> bool {
-        return range.First > range.Last;
-      })) {
-    throw CorruptChunk{"a chunk's order range is reversed"};
-  }
-
-  const auto overlaps = [](tables::Chunks::Range left,
-                           tables::Chunks::Range right) -> bool {
-    return left.Last >= right.First;
-  };
-  if (const auto overlap = std::ranges::adjacent_find(orders, overlaps);
-      overlap != orders.end()) {
-    throw CorruptChunk{fmt::format("a group's chunk ranges overlap at order {}",
-                                   overlap[1].First)};
-  }
-}
-
-}  // namespace
 
 auto Promoter::PromoteIdleGroups(const tables::Checkpoints::Checkpoint& cutoff)
     -> bool {
@@ -64,7 +34,7 @@ auto Promoter::PromoteIdleGroups(const tables::Checkpoints::Checkpoint& cutoff)
 
 auto Promoter::PromoteGroup(const sqlextpp::AnyValue& group) -> bool {
   const auto sources = pass_.ChunkRewriteQueries().Sources(group);
-  ValidateRanges(sources);
+  Repacker::ValidateRanges(sources);
 
   auto pending = repacker_.NewChunk();
   std::ptrdiff_t gap = 0;

@@ -8,6 +8,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "chunk_builder.hpp"
@@ -25,6 +26,40 @@ Repacker::Repacker(ColumnPass& pass, TierId target, const Tier& tier)
       writer_(pass, target, tier),
       decoder_(pass.Chunks.Decoder()) {}
 
+void Repacker::ValidateRanges(std::span<const tables::Chunks::Source> sources) {
+  const auto orders = sources |
+                      std::views::transform(&tables::Chunks::Source::Chunk) |
+                      std::views::transform(&tables::Chunks::Extent::Orders);
+  if (std::ranges::any_of(orders, [](tables::Chunks::Range range) -> bool {
+        return range.First > range.Last;
+      })) {
+    throw CorruptChunk{"a chunk's order range is reversed"};
+  }
+
+  const auto overlaps = [](tables::Chunks::Range left,
+                           tables::Chunks::Range right) -> bool {
+    return left.Last >= right.First;
+  };
+  if (const auto overlap = std::ranges::adjacent_find(orders, overlaps);
+      overlap != orders.end()) {
+    throw CorruptChunk{fmt::format("a group's chunk ranges overlap at order {}",
+                                   overlap[1].First)};
+  }
+}
+
+auto Repacker::Intact(std::span<const tables::Chunks::Source> sources,
+                      const tables::Chunks::Extent& extent) -> bool {
+  try {
+    ValidateRanges(sources);
+    static_cast<void>(Decode(extent));
+    return true;
+  } catch (const CorruptChunk&) {
+    return false;
+  } catch (const OversizedChunk&) {
+    return false;
+  }
+}
+
 void Repacker::Repack(const sqlextpp::AnyValue& group,
                       const tables::Chunks::Source& source, std::ptrdiff_t gap,
                       ChunkBuilder& pending) {
@@ -37,12 +72,12 @@ void Repacker::Repack(const sqlextpp::AnyValue& group,
   Rewrite(group, source, Decode(source.Chunk), live, gap, pending);
 }
 
-void Repacker::Reclaim(const sqlextpp::AnyValue& group,
-                       const tables::Chunks::Source& source) {
+auto Repacker::Reclaim(const sqlextpp::AnyValue& group,
+                       const tables::Chunks::Source& source) -> bool {
   const auto live = LiveOrders(group, source.Chunk.Orders);
   if (live.empty()) {
     pass_.Retire(group, source);
-    return;
+    return true;
   }
 
   const auto chunk = Decode(source.Chunk);
@@ -53,12 +88,13 @@ void Repacker::Reclaim(const sqlextpp::AnyValue& group,
       });
   if (std::ranges::includes(live, orders)) {
     pass_.DeadQueries().Forget(group, source.Chunk.Orders);
-    return;
+    return false;
   }
 
   auto pending = NewChunk();
   Rewrite(group, source, chunk, live, 0, pending);
   Flush(group, pending);
+  return true;
 }
 
 auto Repacker::LiveOrders(const sqlextpp::AnyValue& group,

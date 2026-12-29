@@ -19,6 +19,10 @@ class Reclaimer {
 
   [[nodiscard]] auto ReclaimDeadRows() -> bool;
 
+  /// Check the next few chunks for rows that went away without a trigger, such
+  /// as a row that `REPLACE` deletes at another key than the one it writes.
+  [[nodiscard]] auto ReclaimLostRows() -> bool;
+
  private:
   [[nodiscard]] auto ReclaimGroup(const sqlextpp::AnyValue& group) -> bool;
 

@@ -108,6 +108,19 @@ SELECT {2} FROM main.{0}
    AND {2} BETWEEN ?2 AND ?3
  ORDER BY {2})";
 
+constexpr std::string_view kAnySql = "SELECT 1 FROM main.{0} LIMIT 1";
+
+constexpr std::string_view kCensusSql = R"(
+SELECT id, grp, row_count,
+       (SELECT count(*) FROM main.{1} AS packed
+         WHERE packed.{2} = chunk.grp
+           AND packed.{2} = chunk.grp COLLATE BINARY
+           AND packed.{4} IS {5}
+           AND packed.{3} BETWEEN chunk.first_ord AND chunk.last_ord)
+  FROM main.{0} AS chunk
+ WHERE id > ?1
+ ORDER BY id)";
+
 constexpr std::string_view kInlineRowsSql = R"(
 SELECT {3}, iif(octet_length({4}) <= {6}, CAST({4} AS BLOB), NULL),
        typeof({4}) = 'text'
@@ -350,6 +363,11 @@ Merged::Merged(sqlextpp::Sqlite3 db, ConfigId configId, const Names& names)
       packed_orders_sql_(fmt::format(kPackedOrdersSql, names.Table.Quoted(),
                                      names.Group.Quoted(), names.Order.Quoted(),
                                      names.Inline.Quoted(), kPackedMarker)),
+      any_sql_(fmt::format(kAnySql, names.Table.Quoted())),
+      census_sql_(fmt::format(kCensusSql, Chunks{db, configId}.Name(),
+                              names.Table.Quoted(), names.Group.Quoted(),
+                              names.Order.Quoted(), names.Inline.Quoted(),
+                              kPackedMarker)),
       inline_rows_sql_(fmt::format(
           kInlineRowsSql, configId, names.Table.Quoted(), names.Group.Quoted(),
           names.Order.Quoted(), names.Inline.Quoted(),
@@ -455,6 +473,30 @@ auto Merged::IdleGroupsInTier(TierId tier,
       tier.Value,
       static_cast<std::int64_t>(cutoff.Time.time_since_epoch().count()),
       cutoff.Counter.View(),
+  };
+}
+
+auto Merged::Empty() const -> bool {
+  return !db_.Prepare(any_sql_).Open().Step();
+}
+
+auto Merged::CensusAfter(std::int64_t chunkId) const
+    -> sqlextpp::Select<Census> {
+  return {
+      db_,
+      census_sql_,
+      [](const sqlextpp::Cursor& row) -> Census {
+        return {
+            .ChunkId = row.Int(0),
+            .Group = row.Any(1).value(),
+            .RowCount = row.Any(2).transform(
+                [&row](const sqlextpp::AnyValue&) -> std::int64_t {
+                  return row.Int(2);
+                }),
+            .Packed = row.Int(3),
+        };
+      },
+      chunkId,
   };
 }
 

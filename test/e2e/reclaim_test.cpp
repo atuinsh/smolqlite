@@ -176,6 +176,87 @@ TEST_CASE("a chunk goes away once REPLACE overwrites all of its rows") {
   CHECK(notes->Int(kDeadCount) == 0);
 }
 
+TEST_CASE("a chunk loses the row that REPLACE moves to another key") {
+  const Notes notes{{kFresh, kWeek}};
+  notes.Fill("note");
+  notes->Service();
+  REQUIRE(notes.Holding("note 40 of a") == 1);
+
+  notes.Write(
+      "INSERT OR REPLACE INTO {0} (rowid, grp, ord, {1}) "
+      "SELECT rowid, 'c', 1, 'moved' FROM {0} WHERE grp = 'a' AND ord = 40");
+  REQUIRE(notes->Int(kDeadCount) == 0);
+  notes->Service();
+  CHECK(notes.Holding("note 40 of a") == 0);
+  CHECK(notes.Mismatches() == std::nullopt);
+}
+
+TEST_CASE("a chunk with a corrupt range or data is not taken for a lost one") {
+  const std::string_view corrupt = GENERATE(
+      "UPDATE _smolqlite_1_chunks SET first_ord = 1000, last_ord = 1001",
+      "UPDATE _smolqlite_1_chunks SET first_ord = 50",
+      "UPDATE _smolqlite_1_chunks SET row_count = 41, data = x'00'");
+  CAPTURE(corrupt);
+  const Notes notes{{kFresh}};
+  notes.Fill("note");
+  notes->Service();
+  notes->Exec(std::string{corrupt}.c_str());
+
+  notes->Exec(
+      "INSERT INTO merged (grp, ord, body_inline) VALUES ('c', 1, 'c')");
+  notes->Service();
+  CHECK(notes->Int("SELECT count(*) FROM _smolqlite_1_chunks "
+                   "WHERE grp IN ('a', 'b')") == 2);
+}
+
+TEST_CASE("the chunks of a table that REPLACE and DELETE emptied go away") {
+  const Notes notes{{kFresh, kWeek}};
+  notes->Exec(R"(
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 30)
+    INSERT INTO merged (grp, ord, body_inline)
+    SELECT i, 1, printf('%d %.64c', i, 'x') FROM n)");
+  notes->Service();
+  REQUIRE(notes->Int("SELECT count(*) FROM _smolqlite_1_chunks") == 30);
+
+  notes->Exec(
+      "INSERT OR REPLACE INTO merged (rowid, grp, ord, body_inline) "
+      "SELECT rowid, grp, 2, 'moved' FROM merged;"
+      "DELETE FROM merged");
+  REQUIRE(notes->Int(kDeadCount) == 0);
+  notes->Service();
+  CHECK(notes->Int("SELECT count(*) FROM _smolqlite_1_chunks") == 0);
+}
+
+TEST_CASE("the passes check every chunk of a large table in turn") {
+  const bool counted = GENERATE(true, false);
+  CAPTURE(counted);
+  const Notes notes{{kFresh, kWeek}};
+  notes->Exec(R"(
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 30)
+    INSERT INTO merged (grp, ord, body_inline)
+    SELECT i, 1, printf('%d %.64c', i, 'x') FROM n)");
+  notes->Service();
+  if (!counted) {
+    notes->Exec("UPDATE _smolqlite_1_chunks SET row_count = NULL");
+  }
+
+  notes->Exec(
+      "INSERT OR REPLACE INTO merged (rowid, grp, ord, body_inline) "
+      "SELECT rowid, 'moved', 1, 'moved' FROM merged WHERE grp = 25");
+  const auto leaked = [&] -> std::int64_t {
+    return notes->Int(
+        "SELECT count(*) FROM _smolqlite_1_chunks WHERE grp = 25");
+  };
+  notes->Service();
+  REQUIRE(leaked() == 1);
+  constexpr int kPasses = 5;
+  for (int pass = 0; pass < kPasses; ++pass) {
+    notes->Exec("UPDATE merged SET body_inline = 'again' WHERE grp = 'moved'");
+    notes->Service();
+  }
+  CHECK(leaked() == 0);
+}
+
 TEST_CASE("a late row inside a chunk's range leaves the chunk alone") {
   const Notes notes{{kFresh, kWeek}};
   notes.Fill("note");

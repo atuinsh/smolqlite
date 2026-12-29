@@ -10,6 +10,7 @@
 #include "smolqlite/tables/chunks.hpp"
 #include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tables/merged.hpp"
+#include "smolqlite/tables/sweep.hpp"
 #include "sqlextpp/sql3/any_value.hpp"
 
 namespace sqlextpp {
@@ -27,6 +28,7 @@ struct ColumnPass {
   tables::Merged Merged;
   tables::Chunks Chunks;
   tables::Dead Dead;
+  tables::Sweep Sweep;
   ColumnDictionary Dictionary;
   ChunkCache& Cache;
   sqlextpp::TextEncoding Encoding;

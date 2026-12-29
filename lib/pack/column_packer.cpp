@@ -17,9 +17,10 @@ auto ColumnPacker::Pack(ColumnPass& pass, const Schedule& schedule) const
     -> bool {
   const auto& cutoffs = schedule.Cutoffs;
   pass.Chunks.EnsureTiering(cutoffs.front());
+  pass.Chunks.EnsureRowCounts();
 
   Reclaimer reclaimer{pass, tiers_};
-  if (!reclaimer.ReclaimDeadRows()) {
+  if (!reclaimer.ReclaimDeadRows() || !reclaimer.ReclaimLostRows()) {
     return false;
   }
   pass.Dictionary.DropUnused(pass.Chunks);

@@ -192,13 +192,9 @@ class Table final {
       Violation("an idle table keeps no dead row", Literal(dead));
     }
 
-    // TODO(#130): check an empty table too after a row moved. smolqlite doesn't
-    // notice that its old key is gone, and no pass visits the chunks of an empty
-    // table that has no dead rows.
     const auto early = Query(std::format(
-        "SELECT grp, tier FROM _smolqlite_1_chunks WHERE tier <> {}{}",
-        tiers_ - 1,
-        moved_by_replace_ ? " AND EXISTS (SELECT 1 FROM items)" : ""));
+        "SELECT grp, tier FROM _smolqlite_1_chunks WHERE tier <> {}",
+        tiers_ - 1));
     if (!early.empty()) {
       Violation("an idle chunk reaches the last tier", Literal(early));
     }
@@ -398,7 +394,6 @@ class Table final {
     const auto counter = newest->first;
     const auto group = fdp_.ConsumeBool() ? newest->second.Group : PickGroup();
     state_.Rows.erase(newest);
-    moved_by_replace_ = moved_by_replace_ || HasRowidCounter();
     InsertRow("INSERT OR REPLACE", group, ++state_.LastOrder,
               HasRowidCounter() ? std::optional{counter} : std::nullopt);
     if (!HasRowidCounter()) {
@@ -539,7 +534,6 @@ class Table final {
   std::size_t tiers_;
   std::unique_ptr<Connection> db_;
   bool merged_ = false;
-  bool moved_by_replace_ = false;
   State state_;
   Packed packed_;
   std::optional<std::pair<State, Packed>> before_;

@@ -43,6 +43,10 @@ class ChunkBuilder {
     return bytes_.size();
   }
 
+  [[nodiscard]] auto RowCount() const noexcept -> std::int64_t {
+    return std::ssize(rows_);
+  }
+
   [[nodiscard]] auto IdleSince() const noexcept { return idle_since_; }
 
   [[nodiscard]] auto Build() const -> Chunk;

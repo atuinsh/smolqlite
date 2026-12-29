@@ -60,6 +60,19 @@ class Merged {
     std::optional<std::span<const std::byte>> Bytes;
   };
 
+  /// A chunk, and how many of the rows in its order range are still packed.
+  struct Census {
+    std::int64_t ChunkId;
+    sqlextpp::AnyValue Group;
+    std::optional<std::int64_t> RowCount;
+    std::int64_t Packed;
+
+    /// Whether the chunk may hold a row that is gone from the table.
+    [[nodiscard]] auto Lost() const -> bool {
+      return Packed != RowCount.value_or(Packed) || Packed == 0;
+    }
+  };
+
   Merged(sqlextpp::Sqlite3 db, ConfigId configId, const Names& names);
 
   [[nodiscard]] static auto InlineColumn(std::string_view column)
@@ -85,6 +98,12 @@ class Merged {
   [[nodiscard]] auto IdleGroupsInTier(
       TierId tier, const Checkpoints::Checkpoint& cutoff) const
       -> sqlextpp::Select<sqlextpp::AnyValue>;
+
+  [[nodiscard]] auto Empty() const -> bool;
+
+  /// Count the packed rows of each chunk after `chunkId`, in the order of ids.
+  [[nodiscard]] auto CensusAfter(std::int64_t chunkId) const
+      -> sqlextpp::Select<Census>;
 
   /// Let the next passes try every loose row again.
   void ForgetTried() const { loose_.Clear(); }
@@ -143,6 +162,8 @@ class Merged {
   std::string idle_groups_sql_;
   std::string idle_groups_in_tier_sql_;
   std::string packed_orders_sql_;
+  std::string any_sql_;
+  std::string census_sql_;
   std::string inline_rows_sql_;
   std::string mark_packed_sql_;
   std::string mark_row_packed_sql_;
