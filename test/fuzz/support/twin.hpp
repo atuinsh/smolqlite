@@ -344,6 +344,7 @@ class Twin final {
   std::uint64_t next_name_ = 0;
   TextEncoding encoding_;
   bool converted_ = false;
+  bool leaks_chunks_ = false;
   std::int64_t next_sequence_ = 1;
   std::vector<std::string> savepoints_;
   std::uint64_t next_savepoint_ = 0;

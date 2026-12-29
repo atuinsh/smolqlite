@@ -1576,6 +1576,10 @@ auto Twin::Pair(const Connection& db, const Statement& statement) -> bool {
     return false;
   }
 
+  // TODO(#130): finish these tables too once smolqlite notices the rows that
+  // REPLACE deletes without firing a trigger. Their chunks never shrink.
+  leaks_chunks_ = leaks_chunks_ || (smol.Ok() && !schema_.RecursiveTriggers &&
+                                    smol_sql.contains("REPLACE"));
   const bool refused = !smol.Ok() && converted_ && IsRefusal(smol);
   const bool rolled_back = in_transaction && db.IsAutocommit();
   if (smol.Ok() || (!refused && !rolled_back)) {
@@ -3073,6 +3077,10 @@ auto Twin::WriteBulk(const Connection& db) -> bool {
 }
 
 void Twin::Finish(const Connection& db) {
+  if (leaks_chunks_) {
+    return;
+  }
+
   // The first pass records the newest rows' counters, and the second one packs
   // those rows. Dropping a chunk of dead rows can free the loose rows that it
   // spanned, so the third pass packs those and the fourth one promotes them.
