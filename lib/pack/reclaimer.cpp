@@ -25,10 +25,7 @@ auto Reclaimer::ReclaimDeadRows() -> bool {
 auto Reclaimer::ReclaimGroup(const sqlextpp::AnyValue& group) -> bool {
   return std::ranges::all_of(pass_.Chunks.DeadSources(group),
                              [&](const tables::Chunks::Source& source) -> bool {
-                               auto& repacker = RepackerFor(source.Tier);
-                               auto pending = repacker.NewChunk();
-                               repacker.Repack(group, source, 0, pending);
-                               repacker.Flush(group, pending);
+                               RepackerFor(source.Tier).Reclaim(group, source);
                                return !pass_.Expired();
                              });
 }

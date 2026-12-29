@@ -148,6 +148,9 @@ constexpr std::string_view kMarkRowPackedSql = R"(
 UPDATE main.{0} SET {3} = {5}
  WHERE {1} = ?1 AND {1} = ?1 COLLATE BINARY AND {2} = ?2 AND {4})";
 
+// REPLACE doesn't fire the delete trigger for the row that it deletes, so a row
+// written at a key that a chunk covers marks that key as dead too. The chunk may
+// never have held the key, which the reclaimer finds out.
 constexpr std::string_view kCreateObjectsSql = R"(
 CREATE INDEX IF NOT EXISTS main._smolqlite_{0}_names ON {1}({9}, {4}, {2}, {3}{10})
 WHERE 0;
@@ -169,6 +172,26 @@ WHEN OLD.{4} IS {5} AND NEW.{4} IS NOT {5}
        ORDER BY first_ord DESC LIMIT 1) IS TRUE
 BEGIN
   INSERT INTO {6}(grp, ord) VALUES (OLD.{2}, OLD.{3})
+  ON CONFLICT DO NOTHING;
+END;
+CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_insert AFTER INSERT ON {1}
+WHEN NEW.{4} IS NOT {5}
+ AND (SELECT last_ord >= NEW.{3} FROM {7}
+       WHERE grp = NEW.{2} AND first_ord <= NEW.{3}
+       ORDER BY first_ord DESC LIMIT 1) IS TRUE
+BEGIN
+  INSERT INTO {6}(grp, ord) VALUES (NEW.{2}, NEW.{3})
+  ON CONFLICT DO NOTHING;
+END;
+CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_move AFTER UPDATE OF {2}, {3} ON {1}
+WHEN NEW.{4} IS NOT {5}
+ AND (NEW.{2} IS NOT OLD.{2} COLLATE BINARY
+      OR NEW.{3} IS NOT OLD.{3} COLLATE BINARY)
+ AND (SELECT last_ord >= NEW.{3} FROM {7}
+       WHERE grp = NEW.{2} AND first_ord <= NEW.{3}
+       ORDER BY first_ord DESC LIMIT 1) IS TRUE
+BEGIN
+  INSERT INTO {6}(grp, ord) VALUES (NEW.{2}, NEW.{3})
   ON CONFLICT DO NOTHING;
 END;
 CREATE TRIGGER IF NOT EXISTS main._smolqlite_{0}_rekey BEFORE UPDATE OF {2}, {3} ON {1}

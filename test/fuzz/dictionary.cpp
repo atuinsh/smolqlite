@@ -30,8 +30,6 @@ constexpr int kMaxSteps = 12;
   schema.PageSize = kPageSize;
   schema.CacheSize = kCacheSize;
   schema.Dictionary = false;
-  // Every bulk write is a REPLACE, which leaks chunks without this (#130).
-  schema.RecursiveTriggers = true;
   return schema;
 }
 

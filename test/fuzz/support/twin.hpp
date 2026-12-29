@@ -97,6 +97,9 @@ struct Schema {  // NOLINT(clang-analyzer-optin.performance.Padding)
   /// smolqlite must never read: TEMP tables named like smolqlite's own.
   enum class Decoy : std::uint8_t { kNone, kTemp } Decoys;
 
+  /// Whether `REPLACE` can delete a row at another key than the one it writes.
+  [[nodiscard]] auto HasOtherKey() const -> bool;
+
   [[nodiscard]] static auto Generate(FuzzedDataProvider& fdp, Hazards risk,
                                      Journal journal) -> Schema;
 };
