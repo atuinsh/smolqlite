@@ -1,5 +1,6 @@
 #include "fuzz/clock.hpp"
 
+// IWYU pragma: no_include <bits/types/sigset_t.h>
 // IWYU pragma: no_include <sys/_types/_sigset_t.h>
 // IWYU pragma: no_include <sys/signal.h>
 #include <chrono>
