@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="894.8" height="528" viewBox="0 0 894.8 528" role="img">
 <title>Database size, relative to plain SQLite</title>
-<desc>Agent transcripts (255.96 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 41.82 MiB · 16.34%, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 36.30 MiB · 14.18%, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 34.53 MiB · 13.49%, zstd per row (Level 3) 108.37 MiB · 42.34%. Transcripts (16/group) (256.50 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 40.62 MiB · 15.84%, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 33.55 MiB · 13.08%, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 30.81 MiB · 12.01%, zstd per row (Level 3) 108.96 MiB · 42.48%. Chat (103.73 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 49.52 MiB · 47.74%, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 46.68 MiB · 45.00%, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 45.18 MiB · 43.55%, zstd per row (Level 3) 56.71 MiB · 54.67%. Random blobs (8.69 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 11.11 MiB · 127.92%, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 11.11 MiB · 127.92%, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 11.11 MiB · 127.92%, zstd per row (Level 3) 9.62 MiB · 110.79%.</desc>
+<desc>Agent transcripts (255.96 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 41.83 MiB · 16.34%, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 36.30 MiB · 14.18%, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 34.54 MiB · 13.49%, zstd per row (Level 3) 108.37 MiB · 42.34%. Transcripts (16/group) (256.50 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 40.61 MiB · 15.83%, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 33.56 MiB · 13.08%, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 30.81 MiB · 12.01%, zstd per row (Level 3) 108.96 MiB · 42.48%. Chat (103.73 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 49.56 MiB · 47.78%, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 46.74 MiB · 45.06%, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 45.21 MiB · 43.58%, zstd per row (Level 3) 56.71 MiB · 54.67%. Random blobs (8.69 MiB uncompressed) — smolqlite tier 0 (Day 1 · 256 KiB · zstd 3) 11.11 MiB · 127.92%, smolqlite tier 1 (Day 7 · 1 MiB · zstd 9) 11.11 MiB · 127.92%, smolqlite tier 2 (custom) (Day 30 · 4 MiB · zstd 19) 11.11 MiB · 127.92%, zstd per row (Level 3) 9.62 MiB · 110.79%.</desc>
 <style>
 text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;font-size:12px;fill:#1f2328}
 .title{font-size:14px;font-weight:600}
@@ -32,32 +32,32 @@ text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Hel
 <text x="752" y="522" class="muted tick" text-anchor="middle">150%</text>
 <text x="0" y="172" class="name">Agent transcripts</text>
 <text x="0" y="188" class="muted">255.96 MiB uncompressed</text>
-<path d="M181.6,140H239.74A4,4 0 0 1 243.74,144V152A4,4 0 0 1 239.74,156H181.6Z" fill="#006edb"/>
-<text x="249.74" y="152">41.82 MiB · 16.34%</text>
+<path d="M181.6,140H239.75A4,4 0 0 1 243.75,144V152A4,4 0 0 1 239.75,156H181.6Z" fill="#006edb"/>
+<text x="249.75" y="152">41.83 MiB · 16.34%</text>
 <path d="M181.6,158H231.53A4,4 0 0 1 235.53,162V170A4,4 0 0 1 231.53,174H181.6Z" fill="#008572"/>
 <text x="241.53" y="170">36.30 MiB · 14.18%</text>
-<path d="M181.6,176H228.9A4,4 0 0 1 232.9,180V188A4,4 0 0 1 228.9,192H181.6Z" fill="#8250df"/>
-<text x="238.9" y="188">34.53 MiB · 13.49%</text>
+<path d="M181.6,176H228.91A4,4 0 0 1 232.91,180V188A4,4 0 0 1 228.91,192H181.6Z" fill="#8250df"/>
+<text x="238.91" y="188">34.54 MiB · 13.49%</text>
 <path d="M181.6,194H338.6A4,4 0 0 1 342.6,198V206A4,4 0 0 1 338.6,210H181.6Z" fill="#eb670f"/>
 <text x="348.6" y="206">108.37 MiB · 42.34%</text>
 <text x="0" y="266" class="name">Transcripts (16/group)</text>
 <text x="0" y="282" class="muted">256.50 MiB uncompressed</text>
-<path d="M181.6,234H237.82A4,4 0 0 1 241.82,238V246A4,4 0 0 1 237.82,250H181.6Z" fill="#006edb"/>
-<text x="247.82" y="246">40.62 MiB · 15.84%</text>
+<path d="M181.6,234H237.81A4,4 0 0 1 241.81,238V246A4,4 0 0 1 237.81,250H181.6Z" fill="#006edb"/>
+<text x="247.81" y="246">40.61 MiB · 15.83%</text>
 <path d="M181.6,252H227.35A4,4 0 0 1 231.35,256V264A4,4 0 0 1 227.35,268H181.6Z" fill="#008572"/>
-<text x="237.35" y="264">33.55 MiB · 13.08%</text>
-<path d="M181.6,270H223.27A4,4 0 0 1 227.27,274V282A4,4 0 0 1 223.27,286H181.6Z" fill="#8250df"/>
-<text x="233.27" y="282">30.81 MiB · 12.01%</text>
+<text x="237.35" y="264">33.56 MiB · 13.08%</text>
+<path d="M181.6,270H223.28A4,4 0 0 1 227.28,274V282A4,4 0 0 1 223.28,286H181.6Z" fill="#8250df"/>
+<text x="233.28" y="282">30.81 MiB · 12.01%</text>
 <path d="M181.6,288H339.14A4,4 0 0 1 343.14,292V300A4,4 0 0 1 339.14,304H181.6Z" fill="#eb670f"/>
 <text x="349.14" y="300">108.96 MiB · 42.48%</text>
 <text x="0" y="360" class="name">Chat</text>
 <text x="0" y="376" class="muted">103.73 MiB uncompressed</text>
-<path d="M181.6,328H359.14A4,4 0 0 1 363.14,332V340A4,4 0 0 1 359.14,344H181.6Z" fill="#006edb"/>
-<text x="369.14" y="340">49.52 MiB · 47.74%</text>
-<path d="M181.6,346H348.73A4,4 0 0 1 352.73,350V358A4,4 0 0 1 348.73,362H181.6Z" fill="#008572"/>
-<text x="358.73" y="358">46.68 MiB · 45.00%</text>
-<path d="M181.6,364H343.22A4,4 0 0 1 347.22,368V376A4,4 0 0 1 343.22,380H181.6Z" fill="#8250df"/>
-<text x="353.22" y="376">45.18 MiB · 43.55%</text>
+<path d="M181.6,328H359.28A4,4 0 0 1 363.28,332V340A4,4 0 0 1 359.28,344H181.6Z" fill="#006edb"/>
+<text x="369.28" y="340">49.56 MiB · 47.78%</text>
+<path d="M181.6,346H348.95A4,4 0 0 1 352.95,350V358A4,4 0 0 1 348.95,362H181.6Z" fill="#008572"/>
+<text x="358.95" y="358">46.74 MiB · 45.06%</text>
+<path d="M181.6,364H343.33A4,4 0 0 1 347.33,368V376A4,4 0 0 1 343.33,380H181.6Z" fill="#8250df"/>
+<text x="353.33" y="376">45.21 MiB · 43.58%</text>
 <path d="M181.6,382H385.49A4,4 0 0 1 389.49,386V394A4,4 0 0 1 385.49,398H181.6Z" fill="#eb670f"/>
 <text x="395.49" y="394">56.71 MiB · 54.67%</text>
 <text x="0" y="454" class="name">Random blobs</text>
