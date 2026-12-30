@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <ranges>
 #include <utility>
 #include <vector>
@@ -105,7 +104,7 @@ auto Reclaimer::ReclaimLostRows() -> bool {
         return pass_.Expired();
       });
   const bool finished =
-      last == suspects.end() || std::next(last) == suspects.end();
+      last == suspects.end() || last->ChunkId == suspects.back().ChunkId;
   // The chunk may have kept loose rows in its range from being packed.
   if (changed) {
     pass_.Merged.ForgetTried();

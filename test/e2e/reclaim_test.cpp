@@ -1,3 +1,5 @@
+#include <sqlite3.h>
+
 #include <catch2/catch_amalgamated.hpp>
 
 #include <algorithm>
@@ -8,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -29,6 +32,38 @@ constexpr std::string_view kExtents = R"((
 
 constexpr std::string_view kDeadCount =
     "SELECT count(*) FROM _smolqlite_1_dead";
+
+constexpr std::string_view kSweep =
+    "(SELECT format('%d-%d', after_id, through_id) FROM _smolqlite_1_sweep)";
+
+constexpr std::chrono::milliseconds kPassTimeout{500};
+
+/// Uses up the time of a pass whenever the sweep starts to check a suspect.
+class SlowSuspects final {
+ public:
+  explicit SlowSuspects(sqlite3* db) : db_(db) {
+    sqlite3_trace_v2(db_, SQLITE_TRACE_STMT, &Delay, nullptr);
+  }
+
+  SlowSuspects(const SlowSuspects&) = delete;
+  SlowSuspects(SlowSuspects&&) = delete;
+  auto operator=(const SlowSuspects&) -> SlowSuspects& = delete;
+  auto operator=(SlowSuspects&&) -> SlowSuspects& = delete;
+
+  ~SlowSuspects() { sqlite3_trace_v2(db_, 0, nullptr, nullptr); }
+
+ private:
+  static auto Delay(unsigned /*event*/, void* /*context*/, void* /*statement*/,
+                    void* sql) -> int {
+    if (std::string_view{static_cast<const char*>(sql)}.contains(
+            "idle_since_ms, length(data) FROM")) {
+      std::this_thread::sleep_for(kPassTimeout);
+    }
+    return 0;
+  }
+
+  sqlite3* db_;
+};
 
 class Notes final {
  public:
@@ -226,6 +261,29 @@ TEST_CASE("a chunk with x'' values in its range does not stop packing") {
   }
   CHECK(notes->Int("SELECT count(*) FROM merged "
                    "WHERE grp = 'c' AND body_inline IS x''") == 1);
+  CHECK(notes.Mismatches() == std::nullopt);
+}
+
+TEST_CASE("an interrupted sweep continues after the last chunk it checked") {
+  const Notes notes{{kFresh}};
+  notes.Fill("note");
+  notes.Write("UPDATE {0} SET {1} = x'' WHERE grp = 'a' AND ord = 20");
+  notes->Service();
+  REQUIRE(notes->Eval(kExtents) == "'a:0:1-40 b:0:1-40'");
+  notes.Write(
+      "INSERT OR REPLACE INTO {0} (rowid, grp, ord, {1}) "
+      "SELECT rowid, 'c', 1, 'moved' FROM {0} WHERE grp = 'b' AND ord = 40");
+
+  const auto pass =
+      std::format("SELECT smolqlite_service({})", kPassTimeout.count());
+  const SlowSuspects slow{notes->Get()};
+  notes->Exec(pass.c_str());
+  CHECK(notes->Eval(kSweep) == "'1-2'");
+  CHECK(notes.Holding("note 40 of b") == 1);
+
+  notes->Exec(pass.c_str());
+  CHECK(notes->Eval(kSweep) == "'0-0'");
+  CHECK(notes.Holding("note 40 of b") == 0);
   CHECK(notes.Mismatches() == std::nullopt);
 }
 
