@@ -42,10 +42,12 @@ constexpr std::string_view kRefusedOrder =
     "smolqlite: order values must be integers";
 constexpr std::string_view kRefusedMarker =
     "smolqlite: cannot write x'' over a packed value";
-/// Leaves out what a service pass creates the first time it needs it.
+/// Leaves out what a service pass creates or alters the first time it needs it.
 constexpr std::string_view kLastingSchemaSql =
-    "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT GLOB "
+    "SELECT type, name, tbl_name, iif(name GLOB '_smolqlite_[0-9]_chunks', "
+    "NULL, sql) FROM sqlite_schema WHERE name NOT GLOB "
     "'_smolqlite_*_loose*' AND name NOT GLOB '_smolqlite_*_dictionaries' "
+    "AND name NOT GLOB '_smolqlite_*_sweep' "
     "AND name NOT GLOB '_smolqlite_*_newest_delete' "
     "AND name NOT GLOB '_smolqlite_*_reuse_insert' "
     "AND name NOT GLOB '_smolqlite_[0-9]_insert' "
@@ -794,15 +796,6 @@ struct Twin::Statement {
   std::optional<std::pair<Value, Value>> Key;
   bool Sorted = false;
 };
-
-auto Schema::HasOtherKey() const -> bool {
-  const auto is_key = [](std::string_view sql) -> bool {
-    return sql.contains("UNIQUE") || sql.contains("PRIMARY KEY");
-  };
-  return Unique || Shape == Layout::kOrderIsRowid ||
-         std::ranges::any_of(Bodies, is_key, &BodyColumn::Declaration) ||
-         std::ranges::any_of(Clauses, is_key);
-}
 
 auto Schema::Generate(FuzzedDataProvider& fdp, Hazards risk, Journal journal)
     -> Schema {
@@ -1587,11 +1580,6 @@ auto Twin::Pair(const Connection& db, const Statement& statement) -> bool {
     return false;
   }
 
-  // TODO(#130): finish these tables too once smolqlite notices the rows that
-  // REPLACE deletes at another key than the one it writes.
-  leaks_chunks_ =
-      leaks_chunks_ || (smol.Ok() && !schema_.RecursiveTriggers &&
-                        schema_.HasOtherKey() && smol_sql.contains("REPLACE"));
   const bool refused = !smol.Ok() && converted_ && IsRefusal(smol);
   const bool rolled_back = in_transaction && db.IsAutocommit();
   if (smol.Ok() || (!refused && !rolled_back)) {
@@ -3028,8 +3016,8 @@ auto Twin::PlantDictionary(const Connection& db, std::int64_t config) const
 }
 
 auto Twin::Downgrade(const Connection& db) -> bool {
-  // Every release so far made the other triggers. _loose came with
-  // #51, and the rest of these triggers came after it.
+  // Every release so far made the other triggers. _loose came with #51, and the
+  // rest of these objects came after it.
   std::vector<std::string> statements = {"BEGIN"};
   for (const std::int64_t config : MergedConfigs()) {
     for (const std::string_view trigger : {
@@ -3047,11 +3035,24 @@ auto Twin::Downgrade(const Connection& db) -> bool {
 
     statements.push_back(
         std::format("DROP TABLE IF EXISTS main._smolqlite_{}_loose", config));
+    statements.push_back(
+        std::format("DROP TABLE IF EXISTS main._smolqlite_{}_sweep", config));
   }
 
   statements.emplace_back("COMMIT");
   if (const Outcome outcome = RunAll(db, statements); !outcome.Ok()) {
     Violation("an older release's objects are restored", outcome.Message);
+  }
+
+  // sqlite can't drop a column from every schema that the fuzzer makes. The
+  // chunks look as old without their counts.
+  for (const std::int64_t config : MergedConfigs()) {
+    const std::string chunks = std::format("main._smolqlite_{}_chunks", config);
+    if (!db.Run(std::format("ALTER TABLE {} DROP COLUMN row_count", chunks))
+             .Ok()) {
+      static_cast<void>(
+          db.Run(std::format("UPDATE {} SET row_count = NULL", chunks)));
+    }
   }
 
   return Check(db);
@@ -3090,11 +3091,55 @@ auto Twin::WriteBulk(const Connection& db) -> bool {
   return Pair(db, statement);
 }
 
-void Twin::Finish(const Connection& db) {
-  if (leaks_chunks_) {
-    return;
+auto Twin::Ages(const Connection& db) const -> bool {
+  const auto ageless = Meta(
+      db, std::format(
+              "SELECT 1 FROM (SELECT count(*) AS rows, max({}) AS newest "
+              "FROM main.{}) WHERE rows > 0 AND newest IS NULL",
+              Quote(schema_.Counter.value_or("rowid")), Quote(schema_.Table)));
+  if (!ageless) {
+    Violation("a finished database reads", "");
   }
 
+  return ageless->empty();
+}
+
+auto Twin::LostRows(const Connection& db) const -> bool {
+  const auto& configs = config_ids_ | std::views::enumerate;
+  return std::ranges::any_of(configs, [&](const auto& entry) -> bool {
+    const auto& [body, config] = entry;
+    if (!config) {
+      return false;
+    }
+
+    // Passes leave a table alone if it has neither rows nor chunks, so an older
+    // release's chunks table may still lack the counts.
+    const auto counts = Meta(
+        db, std::format("SELECT 1 FROM pragma_table_info('_smolqlite_{}_chunks'"
+                        ", 'main') WHERE name = 'row_count'",
+                        *config));
+    const std::string_view count =
+        counts && !counts->empty() ? "ifnull(row_count, 1)" : "1";
+    const auto lost = Meta(
+        db,
+        std::format("SELECT 1 FROM main._smolqlite_{0}_chunks AS chunk WHERE "
+                    "{5} > (SELECT count(*) FROM main.{1} AS row "
+                    "WHERE row.{2} = chunk.grp AND row.{2} = chunk.grp COLLATE "
+                    "BINARY AND row.{3} BETWEEN first_ord AND last_ord AND "
+                    "row.{4} IS x'') LIMIT 1",
+                    *config, Quote(schema_.Table), Quote(schema_.Group),
+                    Quote(schema_.Order),
+                    Quote(inline_names_.at(static_cast<std::size_t>(body))),
+                    count));
+    if (!lost) {
+      Violation("a finished database reads", "");
+    }
+
+    return !lost->empty();
+  });
+}
+
+void Twin::RunIdlePasses(const Connection& db) const {
   // The first pass records the newest rows' counters, and the second one packs
   // those rows. Dropping a chunk of dead rows can free the loose rows that it
   // spanned, so the third pass packs those and the fourth one promotes them.
@@ -3103,6 +3148,24 @@ void Twin::Finish(const Connection& db) {
     if (!Elapse(db, kDayMs) || !ServiceFor(db, kMaxTimeoutMs)) {
       Violation("a finishing pass runs without faults", "");
     }
+  }
+}
+
+void Twin::Finish(const Connection& db) {
+  RunIdlePasses(db);
+  // Rows only age by their counter, so a table without one is never idle.
+  if (!Ages(db)) {
+    return;
+  }
+
+  // A pass only checks a few chunks for rows that REPLACE deleted.
+  constexpr int kMaxSweeps = 100;
+  for (int sweep = 0; LostRows(db); ++sweep) {
+    if (sweep == kMaxSweeps) {
+      Violation("the passes find every lost row", "");
+    }
+
+    RunIdlePasses(db);
   }
 
   const auto query = [&](const std::string& sql) -> std::vector<Row> {
@@ -3115,16 +3178,6 @@ void Twin::Finish(const Connection& db) {
   };
   for (const auto& [body, config] : std::views::enumerate(config_ids_)) {
     if (!config) {
-      continue;
-    }
-
-    // Rows only age by their counter, so a table without one is never idle.
-    const std::string counter = Quote(schema_.Counter.value_or("rowid"));
-    const auto ageless = query(
-        std::format("SELECT 1 FROM (SELECT count(*) AS rows, max({}) AS newest "
-                    "FROM main.{}) WHERE rows > 0 AND newest IS NULL",
-                    counter, Quote(schema_.Table)));
-    if (!ageless.empty()) {
       continue;
     }
 

@@ -97,9 +97,6 @@ struct Schema {  // NOLINT(clang-analyzer-optin.performance.Padding)
   /// smolqlite must never read: TEMP tables named like smolqlite's own.
   enum class Decoy : std::uint8_t { kNone, kTemp } Decoys;
 
-  /// Whether `REPLACE` can delete a row at another key than the one it writes.
-  [[nodiscard]] auto HasOtherKey() const -> bool;
-
   [[nodiscard]] static auto Generate(FuzzedDataProvider& fdp, Hazards risk,
                                      Journal journal) -> Schema;
 };
@@ -284,6 +281,15 @@ class Twin final {
                                      std::int64_t config) const -> bool;
   /// Turn smolqlite's objects into the ones that an older release made.
   [[nodiscard]] auto Downgrade(const Connection& db) -> bool;
+
+  /// Run passes a day apart, until a table without lost rows is settled.
+  void RunIdlePasses(const Connection& db) const;
+
+  /// Whether the merged table's rows can become idle.
+  [[nodiscard]] auto Ages(const Connection& db) const -> bool;
+
+  /// Whether a chunk still holds a row that is gone from the table.
+  [[nodiscard]] auto LostRows(const Connection& db) const -> bool;
   void RequireLooseRowsStayLoose(const Connection& db, std::size_t body,
                                  std::int64_t config) const;
   [[nodiscard]] auto WhileAttached(const Connection& db,
@@ -347,7 +353,6 @@ class Twin final {
   std::uint64_t next_name_ = 0;
   TextEncoding encoding_;
   bool converted_ = false;
-  bool leaks_chunks_ = false;
   std::int64_t next_sequence_ = 1;
   std::vector<std::string> savepoints_;
   std::uint64_t next_savepoint_ = 0;

@@ -56,6 +56,7 @@ void ChunkWriter::Insert(const sqlextpp::AnyValue& group,
       .Orders = builder.Orders(),
       .Tier = tier_id_,
       .IdleSince = builder.IdleSince(),
+      .RowCount = builder.RowCount(),
       .Data = data,
   });
 

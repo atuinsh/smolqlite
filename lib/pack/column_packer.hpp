@@ -17,6 +17,7 @@
 #include "smolqlite/tables/dead.hpp"
 #include "smolqlite/tables/dictionaries.hpp"
 #include "smolqlite/tables/merged.hpp"
+#include "smolqlite/tables/sweep.hpp"
 #include "smolqlite/tier.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 
@@ -90,6 +91,7 @@ class ColumnPacker {
         .Merged = tables::Merged{db_, config_id_, names},
         .Chunks = tables::Chunks{db_, config_id_},
         .Dead = tables::Dead{db_, config_id_},
+        .Sweep = tables::Sweep{db_, config_id_},
         .Dictionary = ColumnDictionary{tables::Dictionaries{db_, config_id_}},
         .Cache = cache,
         .Encoding = encoding_,

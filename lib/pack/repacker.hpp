@@ -27,17 +27,25 @@ class Repacker {
  public:
   Repacker(ColumnPass& pass, TierId target, const Tier& tier);
 
+  /// Throw if a group's chunks overlap, or if a range is reversed.
+  static void ValidateRanges(std::span<const tables::Chunks::Source> sources);
+
   [[nodiscard]] auto NewChunk() const -> ChunkBuilder {
     return writer_.NewChunk();
   }
+
+  /// Whether the group's ranges are valid and the chunk decodes to its own.
+  [[nodiscard]] auto Intact(std::span<const tables::Chunks::Source> sources,
+                            const tables::Chunks::Extent& extent) -> bool;
 
   void Repack(const sqlextpp::AnyValue& group,
               const tables::Chunks::Source& source, std::ptrdiff_t gap,
               ChunkBuilder& pending);
 
   /// Rewrite a chunk without its dead rows, or keep it if every row is live.
-  void Reclaim(const sqlextpp::AnyValue& group,
-               const tables::Chunks::Source& source);
+  /// Return whether the chunk changed.
+  auto Reclaim(const sqlextpp::AnyValue& group,
+               const tables::Chunks::Source& source) -> bool;
 
   void Flush(const sqlextpp::AnyValue& group, const ChunkBuilder& pending);
 

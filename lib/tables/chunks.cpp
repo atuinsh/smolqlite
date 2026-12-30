@@ -38,6 +38,7 @@ CREATE TABLE main.{0}(
   first_ord INTEGER NOT NULL,
   last_ord INTEGER NOT NULL,
   tier INTEGER NOT NULL,
+  row_count INTEGER,
   data BLOB NOT NULL,
   idle_since_ms INTEGER NOT NULL);
 CREATE INDEX main.{0}_grp
@@ -45,6 +46,9 @@ CREATE INDEX main.{0}_grp
 
 constexpr std::string_view kAddIdleSinceSql = R"(
 ALTER TABLE main.{0} ADD COLUMN idle_since_ms INTEGER NOT NULL DEFAULT {1})";
+
+constexpr std::string_view kAddRowCountSql =
+    "ALTER TABLE main.{0} ADD COLUMN row_count INTEGER";
 
 constexpr std::string_view kTierIndexSql = R"(
 CREATE INDEX main.{0}_tier
@@ -54,6 +58,10 @@ constexpr std::string_view kExistsSql =
     "SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = ?1";
 
 constexpr std::string_view kAnySql = "SELECT 1 FROM main.{0} LIMIT 1";
+
+constexpr std::string_view kNewestIdSql = "SELECT max(id) FROM main.{0}";
+
+constexpr std::string_view kClearSql = "DELETE FROM main.{0}";
 
 constexpr std::string_view kDataSql = "SELECT data FROM main.{0} WHERE id = ?1";
 
@@ -87,8 +95,8 @@ SELECT id, first_ord, last_ord, tier, idle_since_ms, length(data)
  ORDER BY first_ord, id)";
 
 constexpr std::string_view kInsertSql = R"(
-INSERT INTO main.{0}(grp, first_ord, last_ord, tier, idle_since_ms, data)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+INSERT INTO main.{0}(grp, first_ord, last_ord, tier, idle_since_ms, row_count, data)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
 RETURNING id)";
 
 constexpr std::string_view kDeleteSql = "DELETE FROM main.{0} WHERE id = ?1";
@@ -143,6 +151,17 @@ auto Chunks::Empty() const -> bool {
   return !db_.Prepare(fmt::format(kAnySql, Name())).Open().Step();
 }
 
+auto Chunks::NewestId() const -> std::int64_t {
+  auto newest = db_.Prepare(fmt::format(kNewestIdSql, Name()));
+  auto found = newest.Open();
+  static_cast<void>(found.Step());
+  return found.Int(0);
+}
+
+void Chunks::Clear() const {
+  db_.Prepare(fmt::format(kClearSql, Name())).Open().Exec();
+}
+
 void Chunks::EnsureTiering(const Checkpoints::Checkpoint& first) {
   const auto name = Name();
   if (db_.HasColumn(name, sqlextpp::Identifier{"idle_since_ms"})) {
@@ -155,6 +174,13 @@ void Chunks::EnsureTiering(const Checkpoints::Checkpoint& first) {
       fmt::format(kAddIdleSinceSql, name, first.Time.time_since_epoch().count())
           .c_str());
   db_.Exec(fmt::format(kTierIndexSql, name).c_str());
+}
+
+void Chunks::EnsureRowCounts() {
+  const auto name = Name();
+  if (!db_.HasColumn(name, sqlextpp::Identifier{"row_count"})) {
+    db_.Exec(fmt::format(kAddRowCountSql, name).c_str());
+  }
 }
 
 auto Chunks::Data(std::int64_t chunkId) const
@@ -241,7 +267,7 @@ auto Chunks::Writer::Insert(const Entry& entry) -> std::int64_t {
   auto inserted = insert_.Open(
       entry.Group, entry.Orders.First, entry.Orders.Last, entry.Tier.Value,
       static_cast<std::int64_t>(entry.IdleSince.time_since_epoch().count()),
-      entry.Data);
+      entry.RowCount, entry.Data);
   if (!inserted.Step()) {
     throw sqlextpp::exception::Internal{};
   }
