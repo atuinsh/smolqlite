@@ -2592,10 +2592,7 @@ auto Twin::Copy(const Connection& db) -> bool {
   RemoveCopy();
   const Kind kind = Pick(fdp_, kKinds);
   const auto copied = [&] -> std::optional<Outcome> {
-    // SQLite 3.54.1's VACUUM INTO resolves an index's table through TEMP
-    // first, so a TEMP decoy steals main's indexes from the copy.
-    const bool shadowed = schema_.Decoys == Schema::Decoy::kTemp;
-    switch (kind == Kind::kVacuumInto && shadowed ? Kind::kBackup : kind) {
+    switch (kind) {
       case Kind::kVacuumInto:
         return db.Run(std::format("VACUUM INTO '{}'", kCopyPath));
       case Kind::kBackup: {

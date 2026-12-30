@@ -241,13 +241,13 @@ TEST_CASE("an order that overflows to REAL is refused as a non-integer") {
   db.CreateTable("t");
   db.Merge("t", {kPackAll});
   db.Exec(std::format("INSERT INTO t (grp, ord, body_inline) "
-                      "VALUES ('g', -9223372036854775808, {})",
+                      "VALUES ('g', 9223372036854775807, {})",
                       body)
               .c_str());
 
-  CHECK_THROWS_WITH(db.Exec("UPDATE t SET ord = ord - 2"),
+  CHECK_THROWS_WITH(db.Exec("UPDATE t SET ord = ord + 2"),
                     "smolqlite: order values must be integers");
-  CHECK(db.Eval("(SELECT ord FROM t)") == "-9223372036854775808");
+  CHECK(db.Eval("(SELECT ord FROM t)") == "9223372036854775807");
 }
 
 // A plain table skips these rows. Once a table has a generated column, sqlite

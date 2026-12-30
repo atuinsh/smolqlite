@@ -1,8 +1,8 @@
-_VERSION = "3540100"
+_VERSION = "3550000"
 
 http_archive(
   name = "autoconf",
-  sha256 = "926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e",
+  sha256 = "1d9c4569215c99f8e8e1c4a8aa405a89105de45bb1ce010a6bfba9dfa74049e8",
   strip_prefix = "sqlite-autoconf-" + _VERSION,
   sub_targets = ["shell.c", "sqlite3.c", "sqlite3.h", "sqlite3ext.h"],
   urls = ["https://sqlite.org/2026/sqlite-autoconf-{}.tar.gz".format(_VERSION)],
