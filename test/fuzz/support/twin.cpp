@@ -3091,33 +3091,81 @@ auto Twin::WriteBulk(const Connection& db) -> bool {
   return Pair(db, statement);
 }
 
-auto Twin::SweepPasses(const Connection& db) const -> std::int64_t {
-  constexpr std::int64_t kSweptChunks = 8;
-  std::int64_t passes = 0;
-  for (const std::int64_t config : MergedConfigs()) {
-    const auto chunks = Meta(
+auto Twin::Ages(const Connection& db) const -> bool {
+  const auto ageless = Meta(
+      db, std::format(
+              "SELECT 1 FROM (SELECT count(*) AS rows, max({}) AS newest "
+              "FROM main.{}) WHERE rows > 0 AND newest IS NULL",
+              Quote(schema_.Counter.value_or("rowid")), Quote(schema_.Table)));
+  if (!ageless) {
+    Violation("a finished database reads", "");
+  }
+
+  return ageless->empty();
+}
+
+auto Twin::LostRows(const Connection& db) const -> bool {
+  const auto& configs = config_ids_ | std::views::enumerate;
+  return std::ranges::any_of(configs, [&](const auto& entry) -> bool {
+    const auto& [body, config] = entry;
+    if (!config) {
+      return false;
+    }
+
+    // Passes leave a table alone if it has neither rows nor chunks, so an older
+    // release's chunks table may still lack the counts.
+    const auto counts = Meta(
+        db, std::format("SELECT 1 FROM pragma_table_info('_smolqlite_{}_chunks'"
+                        ", 'main') WHERE name = 'row_count'",
+                        *config));
+    const std::string_view count =
+        counts && !counts->empty() ? "ifnull(row_count, 1)" : "1";
+    const auto lost = Meta(
         db,
-        std::format("SELECT count(*) FROM main._smolqlite_{}_chunks", config));
-    if (!chunks) {
+        std::format("SELECT 1 FROM main._smolqlite_{0}_chunks AS chunk WHERE "
+                    "{5} > (SELECT count(*) FROM main.{1} AS row "
+                    "WHERE row.{2} = chunk.grp AND row.{2} = chunk.grp COLLATE "
+                    "BINARY AND row.{3} BETWEEN first_ord AND last_ord AND "
+                    "row.{4} IS x'') LIMIT 1",
+                    *config, Quote(schema_.Table), Quote(schema_.Group),
+                    Quote(schema_.Order),
+                    Quote(inline_names_.at(static_cast<std::size_t>(body))),
+                    count));
+    if (!lost) {
       Violation("a finished database reads", "");
     }
 
-    passes += std::get<std::int64_t>(chunks->at(0).at(0)) / kSweptChunks;
-  }
-
-  return passes;
+    return !lost->empty();
+  });
 }
 
-void Twin::Finish(const Connection& db) {
+void Twin::RunIdlePasses(const Connection& db) const {
   // The first pass records the newest rows' counters, and the second one packs
   // those rows. Dropping a chunk of dead rows can free the loose rows that it
   // spanned, so the third pass packs those and the fourth one promotes them.
-  constexpr std::int64_t kSettlingPasses = 4;
-  const std::int64_t passes = kSettlingPasses + SweepPasses(db);
-  for (std::int64_t pass = 0; pass < passes; ++pass) {
+  constexpr int kPasses = 4;
+  for (int pass = 0; pass < kPasses; ++pass) {
     if (!Elapse(db, kDayMs) || !ServiceFor(db, kMaxTimeoutMs)) {
       Violation("a finishing pass runs without faults", "");
     }
+  }
+}
+
+void Twin::Finish(const Connection& db) {
+  RunIdlePasses(db);
+  // Rows only age by their counter, so a table without one is never idle.
+  if (!Ages(db)) {
+    return;
+  }
+
+  // A pass only checks a few chunks for rows that REPLACE deleted.
+  constexpr int kMaxSweeps = 100;
+  for (int sweep = 0; LostRows(db); ++sweep) {
+    if (sweep == kMaxSweeps) {
+      Violation("the passes find every lost row", "");
+    }
+
+    RunIdlePasses(db);
   }
 
   const auto query = [&](const std::string& sql) -> std::vector<Row> {
@@ -3130,16 +3178,6 @@ void Twin::Finish(const Connection& db) {
   };
   for (const auto& [body, config] : std::views::enumerate(config_ids_)) {
     if (!config) {
-      continue;
-    }
-
-    // Rows only age by their counter, so a table without one is never idle.
-    const std::string counter = Quote(schema_.Counter.value_or("rowid"));
-    const auto ageless = query(
-        std::format("SELECT 1 FROM (SELECT count(*) AS rows, max({}) AS newest "
-                    "FROM main.{}) WHERE rows > 0 AND newest IS NULL",
-                    counter, Quote(schema_.Table)));
-    if (!ageless.empty()) {
       continue;
     }
 

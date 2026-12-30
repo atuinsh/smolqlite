@@ -16,10 +16,20 @@ class Sweep {
 
   [[nodiscard]] auto Name() const -> std::string;
 
-  /// The last chunk checked, or 0 to start over.
-  [[nodiscard]] auto Position() const -> std::int64_t;
+  /// The chunks that a round still has to check. The round ends at the chunk
+  /// that was the newest one when it began, so new chunks can't prolong it.
+  struct Round {
+    std::int64_t After = 0;
+    std::int64_t Through = 0;
 
-  void MoveTo(std::int64_t chunkId) const;
+    [[nodiscard]] friend auto operator==(const Round&, const Round&)
+        -> bool = default;
+  };
+
+  /// The unfinished round, or an empty one if the last round finished.
+  [[nodiscard]] auto Current() const -> Round;
+
+  void Save(const Round& round) const;
 
  private:
   [[nodiscard]] auto Exists() const -> bool;

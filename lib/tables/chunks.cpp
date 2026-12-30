@@ -59,6 +59,10 @@ constexpr std::string_view kExistsSql =
 
 constexpr std::string_view kAnySql = "SELECT 1 FROM main.{0} LIMIT 1";
 
+constexpr std::string_view kNewestIdSql = "SELECT max(id) FROM main.{0}";
+
+constexpr std::string_view kClearSql = "DELETE FROM main.{0}";
+
 constexpr std::string_view kDataSql = "SELECT data FROM main.{0} WHERE id = ?1";
 
 constexpr std::string_view kNewestSql =
@@ -145,6 +149,17 @@ auto Chunks::Exists() const -> bool {
 
 auto Chunks::Empty() const -> bool {
   return !db_.Prepare(fmt::format(kAnySql, Name())).Open().Step();
+}
+
+auto Chunks::NewestId() const -> std::int64_t {
+  auto newest = db_.Prepare(fmt::format(kNewestIdSql, Name()));
+  auto found = newest.Open();
+  static_cast<void>(found.Step());
+  return found.Int(0);
+}
+
+void Chunks::Clear() const {
+  db_.Prepare(fmt::format(kClearSql, Name())).Open().Exec();
 }
 
 void Chunks::EnsureTiering(const Checkpoints::Checkpoint& first) {

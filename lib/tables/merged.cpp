@@ -28,6 +28,7 @@
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
 #include "sqlextpp/sql3/storage_class.hpp"
+#include "sweep.hpp"
 
 namespace smolqlite::tables {
 
@@ -118,7 +119,7 @@ SELECT id, grp, row_count,
            AND packed.{4} IS {5}
            AND packed.{3} BETWEEN chunk.first_ord AND chunk.last_ord)
   FROM main.{0} AS chunk
- WHERE id > ?1
+ WHERE id > ?1 AND id <= ?2
  ORDER BY id)";
 
 constexpr std::string_view kInlineRowsSql = R"(
@@ -480,7 +481,7 @@ auto Merged::Empty() const -> bool {
   return !db_.Prepare(any_sql_).Open().Step();
 }
 
-auto Merged::CensusAfter(std::int64_t chunkId) const
+auto Merged::CensusOf(const Sweep::Round& round) const
     -> sqlextpp::Select<Census> {
   return {
       db_,
@@ -496,7 +497,8 @@ auto Merged::CensusAfter(std::int64_t chunkId) const
             .Packed = row.Int(3),
         };
       },
-      chunkId,
+      round.After,
+      round.Through,
   };
 }
 

@@ -282,8 +282,14 @@ class Twin final {
   /// Turn smolqlite's objects into the ones that an older release made.
   [[nodiscard]] auto Downgrade(const Connection& db) -> bool;
 
-  /// How many passes it takes to check every chunk for lost rows.
-  [[nodiscard]] auto SweepPasses(const Connection& db) const -> std::int64_t;
+  /// Run passes a day apart, until a table without lost rows is settled.
+  void RunIdlePasses(const Connection& db) const;
+
+  /// Whether the merged table's rows can become idle.
+  [[nodiscard]] auto Ages(const Connection& db) const -> bool;
+
+  /// Whether a chunk still holds a row that is gone from the table.
+  [[nodiscard]] auto LostRows(const Connection& db) const -> bool;
   void RequireLooseRowsStayLoose(const Connection& db, std::size_t body,
                                  std::int64_t config) const;
   [[nodiscard]] auto WhileAttached(const Connection& db,

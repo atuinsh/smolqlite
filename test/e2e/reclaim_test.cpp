@@ -195,7 +195,9 @@ TEST_CASE("a chunk with a corrupt range or data is not taken for a lost one") {
   const std::string_view corrupt = GENERATE(
       "UPDATE _smolqlite_1_chunks SET first_ord = 1000, last_ord = 1001",
       "UPDATE _smolqlite_1_chunks SET first_ord = 50",
-      "UPDATE _smolqlite_1_chunks SET row_count = 41, data = x'00'");
+      "UPDATE _smolqlite_1_chunks SET row_count = 41, data = x'00'",
+      "UPDATE _smolqlite_1_chunks SET row_count = 41, "
+      "data = x'0128b52ffda001000004'");
   CAPTURE(corrupt);
   const Notes notes{{kFresh}};
   notes.Fill("note");
@@ -255,6 +257,33 @@ TEST_CASE("the passes check every chunk of a large table in turn") {
     notes->Service();
   }
   CHECK(leaked() == 0);
+}
+
+TEST_CASE("new chunks don't keep the passes from checking old ones again") {
+  const Notes notes{{kFresh}};
+  const auto pack = [&](int first) -> void {
+    constexpr int kChunks = 12;
+    notes->Exec(std::format(R"(
+      WITH RECURSIVE n(i) AS (SELECT {0} UNION ALL SELECT i + 1 FROM n WHERE i < {0} + {1} - 1)
+      INSERT INTO merged (grp, ord, body_inline)
+      SELECT i, 1, printf('%d %.64c', i, 'x') FROM n)",
+                            first, kChunks)
+                    .c_str());
+    notes->Service();
+  };
+  constexpr int kStep = 100;
+  constexpr int kPasses = 8;
+  pack(kStep);
+  pack(2 * kStep);
+
+  notes->Exec(
+      "INSERT OR REPLACE INTO merged (rowid, grp, ord, body_inline) "
+      "SELECT rowid, 'moved', 1, 'moved' FROM merged WHERE grp = 100");
+  for (int pass = 0; pass < kPasses; ++pass) {
+    pack((3 + pass) * kStep);
+  }
+  CHECK(notes->Int("SELECT count(*) FROM _smolqlite_1_chunks "
+                   "WHERE grp = 100") == 0);
 }
 
 TEST_CASE("a late row inside a chunk's range leaves the chunk alone") {

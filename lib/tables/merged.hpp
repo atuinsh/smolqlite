@@ -17,6 +17,7 @@
 #include "sqlextpp/sql3/query.hpp"
 #include "sqlextpp/sql3/select.hpp"
 #include "sqlextpp/sql3/sqlite3.hpp"
+#include "sweep.hpp"
 
 namespace smolqlite {
 class ConfigId;
@@ -101,8 +102,8 @@ class Merged {
 
   [[nodiscard]] auto Empty() const -> bool;
 
-  /// Count the packed rows of each chunk after `chunkId`, in the order of ids.
-  [[nodiscard]] auto CensusAfter(std::int64_t chunkId) const
+  /// Count the packed rows of each chunk in the round, in the order of ids.
+  [[nodiscard]] auto CensusOf(const Sweep::Round& round) const
       -> sqlextpp::Select<Census>;
 
   /// Let the next passes try every loose row again.

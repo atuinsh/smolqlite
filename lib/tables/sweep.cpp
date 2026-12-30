@@ -2,7 +2,6 @@
 
 #include <fmt/format.h>
 
-#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -16,15 +15,17 @@ namespace {
 constexpr std::string_view kCreateSql = R"(
 CREATE TABLE IF NOT EXISTS main.{0}(
   id INTEGER PRIMARY KEY CHECK (id = 1),
-  chunk_id INTEGER NOT NULL))";
+  after_id INTEGER NOT NULL,
+  through_id INTEGER NOT NULL))";
 
 constexpr std::string_view kExistsSql =
     "SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = ?1";
 
-constexpr std::string_view kPositionSql = "SELECT chunk_id FROM main.{0}";
+constexpr std::string_view kCurrentSql =
+    "SELECT max(after_id), max(through_id) FROM main.{0}";
 
-constexpr std::string_view kMoveSql =
-    "INSERT OR REPLACE INTO main.{0}(id, chunk_id) VALUES (1, ?1)";
+constexpr std::string_view kSaveSql =
+    "INSERT OR REPLACE INTO main.{0} VALUES (1, ?1, ?2)";
 
 }  // namespace
 
@@ -41,23 +42,26 @@ auto Sweep::Exists() const -> bool {
   return exists.Open(name).Step();
 }
 
-auto Sweep::Position() const -> std::int64_t {
+auto Sweep::Current() const -> Round {
   if (!Exists()) {
-    return 0;
+    return {};
   }
 
-  auto position = db_.Prepare(fmt::format(kPositionSql, Name()));
-  auto found = position.Open();
-  return found.Step() ? found.Int(0) : 0;
+  auto current = db_.Prepare(fmt::format(kCurrentSql, Name()));
+  auto found = current.Open();
+  static_cast<void>(found.Step());
+  return {.After = found.Int(0), .Through = found.Int(1)};
 }
 
-void Sweep::MoveTo(std::int64_t chunkId) const {
-  if (chunkId == Position()) {
+void Sweep::Save(const Round& round) const {
+  if (round == Current()) {
     return;
   }
 
   sqlextpp::Sqlite3{db_}.Exec(fmt::format(kCreateSql, Name()).c_str());
-  db_.Prepare(fmt::format(kMoveSql, Name())).Open(chunkId).Exec();
+  db_.Prepare(fmt::format(kSaveSql, Name()))
+      .Open(round.After, round.Through)
+      .Exec();
 }
 
 }  // namespace smolqlite::tables

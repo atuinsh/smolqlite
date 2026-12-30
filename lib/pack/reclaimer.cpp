@@ -48,10 +48,18 @@ auto Reclaimer::ReclaimLostRows() -> bool {
     sqlextpp::OwnedValue Group;
   };
 
-  // No later pass visits an empty table, and counting its rows is cheap.
-  const bool empty = pass_.Merged.Empty();
+  // Every chunk is garbage, and no later pass visits an empty table.
+  if (pass_.Merged.Empty()) {
+    pass_.Chunks.Clear();
+    return true;
+  }
+
+  auto round = pass_.Sweep.Current();
+  if (round == tables::Sweep::Round{}) {
+    round.Through = pass_.Chunks.NewestId();
+  }
+
   std::vector<Suspect> suspects;
-  std::int64_t position = empty ? 0 : pass_.Sweep.Position();
   std::int64_t chunks = 0;
   std::int64_t rows = 0;
   const auto within_budget = [&](const tables::Merged::Census& census) -> bool {
@@ -62,13 +70,13 @@ auto Reclaimer::ReclaimLostRows() -> bool {
       });
     }
 
-    position = census.ChunkId;
+    round.After = census.ChunkId;
     ++chunks;
     rows += census.Packed;
-    return empty || (chunks < kSweptChunks && rows < kSweptRows);
+    return chunks < kSweptChunks && rows < kSweptRows;
   };
-  if (std::ranges::all_of(pass_.Merged.CensusAfter(position), within_budget)) {
-    position = 0;
+  if (std::ranges::all_of(pass_.Merged.CensusOf(round), within_budget)) {
+    round = {};
   }
 
   bool changed = false;
@@ -80,17 +88,13 @@ auto Reclaimer::ReclaimLostRows() -> bool {
         [](const tables::Chunks::Source& chunk) -> std::int64_t {
           return chunk.Chunk.Id;
         });
-    if (source == sources.end()) {
-      return true;
-    }
-
     // A corrupt range also counts too few rows, and those rows are live.
-    auto& repacker = RepackerFor(source->Tier);
-    if (!repacker.Intact(sources, source->Chunk)) {
+    if (source == sources.end() ||
+        !RepackerFor(source->Tier).Intact(sources, source->Chunk)) {
       return true;
     }
 
-    changed |= repacker.Reclaim(group, *source);
+    changed |= RepackerFor(source->Tier).Reclaim(group, *source);
     return !pass_.Expired();
   };
   const bool finished = std::ranges::all_of(suspects, reclaim);
@@ -101,7 +105,7 @@ auto Reclaimer::ReclaimLostRows() -> bool {
 
   // An interrupted pass checks the same chunks again.
   if (finished) {
-    pass_.Sweep.MoveTo(position);
+    pass_.Sweep.Save(round);
   }
 
   return finished;
