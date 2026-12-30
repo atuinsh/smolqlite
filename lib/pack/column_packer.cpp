@@ -20,9 +20,12 @@ auto ColumnPacker::Pack(ColumnPass& pass, const Schedule& schedule) const
   pass.Chunks.EnsureRowCounts();
 
   Reclaimer reclaimer{pass, tiers_};
-  if (!reclaimer.ReclaimDeadRows() || !reclaimer.ReclaimLostRows()) {
+  if (!reclaimer.ReclaimDeadRows()) {
     return false;
   }
+  // Packing goes on even if the sweep ran out of time. A sweep that finds
+  // suspects in every pass would otherwise keep every row loose.
+  const bool swept = reclaimer.ReclaimLostRows();
   pass.Dictionary.DropUnused(pass.Chunks);
 
   const bool trained = pass.Dictionary.Trained();
@@ -46,8 +49,9 @@ auto ColumnPacker::Pack(ColumnPass& pass, const Schedule& schedule) const
 
   // Rows that stayed loose before this pass trained a dictionary can shrink
   // now, and the next pass is skipped if nothing is written until then.
-  return pass.Dictionary.Trained() == trained ||
-         inline_packer.PackIdleGroups(cutoffs.front());
+  const bool packed = pass.Dictionary.Trained() == trained ||
+                      inline_packer.PackIdleGroups(cutoffs.front());
+  return packed && swept;
 }
 
 }  // namespace smolqlite::pack

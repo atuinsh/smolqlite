@@ -211,6 +211,24 @@ TEST_CASE("a chunk with a corrupt range or data is not taken for a lost one") {
                    "WHERE grp IN ('a', 'b')") == 2);
 }
 
+TEST_CASE("a chunk with x'' values in its range does not stop packing") {
+  const Notes notes{{kFresh}};
+  notes.Fill("note");
+  notes.Write("UPDATE {0} SET {1} = x'' WHERE ord = 20");
+  notes->Service();
+  REQUIRE(notes->Eval(kExtents) == "'a:0:1-40 b:0:1-40'");
+
+  notes.Write(
+      "INSERT INTO {0} (grp, ord, {1}) VALUES ('c', 1, hex(zeroblob(500)))");
+  constexpr int kPasses = 3;
+  for (int pass = 0; pass < kPasses; ++pass) {
+    notes->Exec("SELECT smolqlite_service(0)");
+  }
+  CHECK(notes->Int("SELECT count(*) FROM merged "
+                   "WHERE grp = 'c' AND body_inline IS x''") == 1);
+  CHECK(notes.Mismatches() == std::nullopt);
+}
+
 TEST_CASE("the chunks of a table that REPLACE and DELETE emptied go away") {
   const Notes notes{{kFresh, kWeek}};
   notes->Exec(R"(

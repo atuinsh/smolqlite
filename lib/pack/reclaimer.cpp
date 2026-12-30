@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <ranges>
 #include <utility>
 #include <vector>
@@ -58,6 +59,7 @@ auto Reclaimer::ReclaimLostRows() -> bool {
   if (round == tables::Sweep::Round{}) {
     round.Through = pass_.Chunks.NewestId();
   }
+  const auto through = round.Through;
 
   std::vector<Suspect> suspects;
   std::int64_t chunks = 0;
@@ -73,14 +75,14 @@ auto Reclaimer::ReclaimLostRows() -> bool {
     round.After = census.ChunkId;
     ++chunks;
     rows += census.Packed;
-    return chunks < kSweptChunks && rows < kSweptRows;
+    return chunks < kSweptChunks && rows < kSweptRows && !pass_.Expired();
   };
   if (std::ranges::all_of(pass_.Merged.CensusOf(round), within_budget)) {
     round = {};
   }
 
   bool changed = false;
-  const auto reclaim = [&](const Suspect& suspect) -> bool {
+  const auto reclaim = [&](const Suspect& suspect) -> void {
     const auto group = suspect.Group.View();
     const auto sources = pass_.ChunkRewriteQueries().Sources(group);
     const auto source = std::ranges::find(
@@ -91,22 +93,30 @@ auto Reclaimer::ReclaimLostRows() -> bool {
     // A corrupt range also counts too few rows, and those rows are live.
     if (source == sources.end() ||
         !RepackerFor(source->Tier).Intact(sources, source->Chunk)) {
-      return true;
+      return;
     }
 
     changed |= RepackerFor(source->Tier).Reclaim(group, *source);
-    return !pass_.Expired();
   };
-  const bool finished = std::ranges::all_of(suspects, reclaim);
+
+  const auto last =
+      std::ranges::find_if(suspects, [&](const Suspect& suspect) -> bool {
+        reclaim(suspect);
+        return pass_.Expired();
+      });
+  const bool finished =
+      last == suspects.end() || std::next(last) == suspects.end();
   // The chunk may have kept loose rows in its range from being packed.
   if (changed) {
     pass_.Merged.ForgetTried();
   }
 
-  // An interrupted pass checks the same chunks again.
-  if (finished) {
-    pass_.Sweep.Save(round);
+  // A chunk that holds x'' values stays a suspect, so the next pass must not
+  // start with the same chunks again.
+  if (!finished) {
+    round = {.After = last->ChunkId, .Through = through};
   }
+  pass_.Sweep.Save(round);
 
   return finished;
 }
